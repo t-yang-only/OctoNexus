@@ -9,6 +9,7 @@ export const Protocol = {
     OpenAIChatCompletion: 1 << 1,
     OpenAIResponse: 1 << 2,
     AnthropicMessage: 1 << 3,
+    OpenAIImage: 1 << 4,
 } as const;
 
 // Dialect 是上游在标准协议之上的方言，决定出站转换器的厂商特化配置。
@@ -65,6 +66,9 @@ export type ChannelDetail = {
     openai_chat_completion_path: string;
     openai_response_path: string;
     anthropic_message_path: string;
+    openai_image_generation_path?: string;
+    openai_image_edit_path?: string;
+    openai_image_variation_path?: string;
     keys: ChannelKey[];
     models: string[]; // 上游模型名称；模型除名称外没有界面用得上的字段。
     grants: ChannelGrant[];
@@ -73,6 +77,7 @@ export type ChannelDetail = {
     param_override: string;
     channel_proxy: string;
     match_regex: string;
+    auto_group?: number;
 };
 
 // ChannelModelStats 是单个渠道模型的累计统计，自带名称。

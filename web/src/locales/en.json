@@ -82,7 +82,17 @@
             "success": "Copied",
             "failed": "Copy failed",
             "noContent": "Nothing to copy"
-        }
+        },
+        "save": "Save",
+        "cancel": "Cancel",
+        "saving": "Saving...",
+        "delete": "Delete",
+        "restore": "Restore",
+        "close": "Close",
+        "create": "Create",
+        "add": "Add",
+        "edit": "Edit",
+        "refresh": "Refresh"
     },
     "home": {
         "metric": {
@@ -356,7 +366,8 @@
             "empty": "No rules",
             "activate": "Set as active",
             "cooling": "Cooling {seconds}s",
-            "affinity": "Affinity {seconds}s"
+            "affinity": "Affinity {seconds}s",
+            "matchRegex": "Auto-group regex"
         },
         "detail": {
             "actions": {
@@ -388,7 +399,50 @@
             "items": "Member Order",
             "addItem": "Add Model",
             "autoAdd": "Auto Add",
-            "clear": "Clear"
+            "clear": "Clear",
+            "matchRegex": "Match Regex",
+            "matchRegexHint": "When set, auto grouping matches model names with this regex (ECMAScript) first, regardless of the selected modes. Existing members stay unchanged.",
+            "matchRegexInvalid": "Invalid regular expression"
+        },
+        "autoGroup": {
+            "trigger": "Auto Group",
+            "title": "Auto Group",
+            "description": "Configure automatic group membership for channels and projected channels.",
+            "close": "Close",
+            "retry": "Retry",
+            "loadFailed": "Failed to load auto-group config: {message}",
+            "loading": "Loading...",
+            "empty": "No channels available",
+            "noResults": "No matching channels",
+            "managed": "Site managed",
+            "sourceDisabled": "Disabled",
+            "modelsCount": "Models: {count}",
+            "effectiveMode": "Effective: {mode}",
+            "globalOverrideBadge": "Global override",
+            "searchPlaceholder": "Search channels / sites / models",
+            "global": {
+                "title": "Projected channel global mode",
+                "description": "When not Off, all managed projected channels follow this mode instead of their own setting."
+            },
+            "channels": {
+                "title": "Channels",
+                "count": "{count} total",
+                "configured": "{count} configured"
+            },
+            "buttons": {
+                "cancel": "Cancel",
+                "save": "Save",
+                "saving": "Saving...",
+                "runNow": "Run now",
+                "running": "Running..."
+            },
+            "toast": {
+                "saved": "Auto-group config saved",
+                "savedAndRun": "Saved and auto grouping executed",
+                "saveFailed": "Failed to save auto-group config",
+                "ran": "Auto grouping executed",
+                "runFailed": "Failed to run auto grouping"
+            }
         }
     },
     "model": {
@@ -528,7 +582,174 @@
             "backToStats": "Back to Stats",
             "grantClearAll": "Clear all models",
             "modelRemove": "Remove model",
-            "grantRemove": "Remove this key’s grant"
+            "grantRemove": "Remove this key’s grant",
+            "imageGenerationPath": "OpenAI Image Generation",
+            "imageEditPath": "OpenAI Image Edit",
+            "imageVariationPath": "OpenAI Image Variation",
+            "grantProtocols": "chat / response / message / image"
+        },
+        "tabs": {
+            "label": "Channel tabs",
+            "manual": "Manual",
+            "site": "Site"
+        },
+        "list": {
+            "allManaged": "All channels are managed by site projections",
+            "allManagedHint": "Open the Site tab to manage projected channels.",
+            "openSiteTab": "Open Site tab",
+            "empty": "No channels match the current filter"
+        }
+    },
+    "autoGroup": {
+        "mode": {
+            "none": "Off",
+            "fuzzy": "Fuzzy",
+            "exact": "Exact",
+            "regex": "Regex"
+        }
+    },
+    "siteChannel": {
+        "subtitle": "Site accounts and their projected channels, models and keys",
+        "loadFailed": "Failed to load site channels: {message}",
+        "retry": "Retry",
+        "empty": "No site accounts yet",
+        "emptyHint": "Add a site account in Site Management to project channels here.",
+        "filterEmpty": "No site channels match the current search",
+        "noAccounts": "This site has no accounts",
+        "siteEnabled": "Site enabled",
+        "siteDisabled": "Site disabled",
+        "accounts": "{count} accounts",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "route": {
+            "openai_chat": "OpenAI Chat",
+            "openai_response": "OpenAI Responses",
+            "anthropic": "Anthropic",
+            "gemini": "Gemini",
+            "volcengine": "Volcengine",
+            "openai_embedding": "Embedding",
+            "unknown": "Unknown",
+            "unprojected": "not projected"
+        },
+        "source": {
+            "sync_inferred": "Sync inferred",
+            "manual_override": "Manual override",
+            "runtime_learned": "Runtime learned",
+            "default_assigned": "Default assigned"
+        },
+        "syncStatus": {
+            "idle": "Idle",
+            "synced": "Synced",
+            "empty": "Empty",
+            "stale": "Stale",
+            "failed": "Failed",
+            "unresolved": "Unresolved",
+            "missing_key": "Missing key",
+            "removed": "Removed"
+        },
+        "account": {
+            "autoSync": "Auto sync",
+            "groups": "{count} groups",
+            "models": "{count} models",
+            "noGroups": "No groups in this account"
+        },
+        "group": {
+            "projectionDisabled": "Projection disabled",
+            "projectionSuspended": "Suspended",
+            "hasProjected": "Projected",
+            "noProjected": "No projected channel",
+            "keysSummary": "Keys {enabled}/{total}",
+            "maskedPending": "{count} masked pending",
+            "syncModels": "Synced models: {count}",
+            "lastSync": "Last sync: {time}",
+            "syncFailures": "Sync failures: {count}",
+            "enableProjection": "Enable projection",
+            "disableProjection": "Disable projection",
+            "createKey": "Quick create key",
+            "addManualModel": "Add manual model",
+            "editSourceKeys": "Edit keys",
+            "resetRoutes": "Reset routes",
+            "confirmResetRoutes": "Confirm reset",
+            "projectedChannels": "Projected channels",
+            "noProjectedChannels": "No projected channel",
+            "channelSettings": "Channel settings",
+            "autoGroupEffective": "Auto group: {mode}",
+            "globalOverride": "Global override",
+            "noParamOverride": "No param override",
+            "sourceKeys": "Source keys",
+            "noSourceKeys": "No source keys",
+            "models": "Models",
+            "noModels": "No models",
+            "manual": "Manual",
+            "sourceManual": "Manual model",
+            "modelDisabled": "Disabled",
+            "modelEnabled": "Enabled",
+            "projectedTo": "Projected to #{id}",
+            "unsupportedRoute": "Unsupported route",
+            "routeGuessed": "Guessed route",
+            "historySummary": "OK {success} / Fail {failure}",
+            "modelEnabledToggle": "Enable model",
+            "deleteManualModel": "Delete manual model",
+            "projectedKeys": "Projected keys",
+            "noProjectedKeys": "No projected keys",
+            "keyEnabled": "Enabled",
+            "keyDisabled": "Disabled",
+            "maskedPendingBadge": "Masked pending"
+        },
+        "dialog": {
+            "sourceKeys": {
+                "title": "Edit source keys",
+                "description": "Toggle, rename, replace tokens or delete source keys. Leave a token blank to keep it unchanged.",
+                "empty": "No source keys in this group yet",
+                "enabled": "Enable key",
+                "namePlaceholder": "Key name (optional)",
+                "keepTokenPlaceholder": "New token (leave blank to keep)",
+                "maskedTokenPlaceholder": "Enter matching full token",
+                "maskedPendingHint": "This token is masked pending. Enter the full token matching the masked pattern to replace it.",
+                "tokenPlaceholder": "Full token",
+                "tokenRequired": "Every added key requires a token",
+                "addKey": "Add source key"
+            },
+            "createKey": {
+                "title": "Quick create site key",
+                "description": "Create a new key on the upstream site for this group, then sync the account.",
+                "name": "Key name (optional)",
+                "namePlaceholder": "e.g. octopus",
+                "group": "Group",
+                "creating": "Creating..."
+            },
+            "addModel": {
+                "title": "Add manual model",
+                "modelName": "Model name",
+                "modelPlaceholder": "e.g. gpt-4o",
+                "routeType": "Route type",
+                "unsupportedHint": "Only OpenAI Chat, OpenAI Responses and Anthropic routes can be projected to channels.",
+                "group": "Group"
+            },
+            "settings": {
+                "title": "Projected channel settings",
+                "globalOverrideHint": "A projected global auto-group mode is active; the effective mode uses the global setting.",
+                "autoGroup": "Auto group mode",
+                "autoGroupHint": "Groups with match_regex always match by regex first; otherwise the selected mode applies.",
+                "paramOverride": "Param override (JSON object)",
+                "paramOverridePlaceholder": "{\"output_config\":{\"effort\":\"low\"}}",
+                "paramOverrideInvalid": "Invalid JSON",
+                "paramOverrideObject": "Param override must be a JSON object"
+            }
+        },
+        "toast": {
+            "actionFailed": "Action failed",
+            "projectionDisabled": "Group projection disabled",
+            "projectionEnabled": "Group projection enabled",
+            "routeUpdated": "Model route updated",
+            "modelDisabled": "Model disabled",
+            "modelEnabled": "Model enabled",
+            "modelDeleted": "Manual model deleted",
+            "routesReset": "Model routes reset",
+            "sourceKeysSaved": "Source keys saved",
+            "keyCreated": "Site key created",
+            "modelAdded": "Manual model added",
+            "settingsSaved": "Projected channel settings saved"
         }
     }
 }

@@ -15,10 +15,11 @@ import { getModelIcon } from '@/lib/model-icons';
 import type { GroupMode, GroupRelayConfig } from '@/api/group';
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
-import { matchesGroupName, memberKey, normalizeKey } from './utils';
+import { matchesGroupRule, memberKey, normalizeKey } from './utils';
 
 export type GroupEditorValues = {
     name: string;
+    match_regex: string;
     mode: GroupMode;
     relay_config: GroupRelayConfig;
     members: SelectedMember[];
@@ -40,6 +41,7 @@ const PROTOCOL_TAGS = [
     { bit: Protocol.OpenAIChatCompletion, label: 'Chat' },
     { bit: Protocol.OpenAIResponse, label: 'Response' },
     { bit: Protocol.AnthropicMessage, label: 'Message' },
+    { bit: Protocol.OpenAIImage, label: 'Image' },
 ];
 
 // FieldHelp 渲染配置字段的简短帮助提示。
@@ -308,6 +310,7 @@ export function GroupEditor({
 }: {
     initial?: {
         name?: string;
+        match_regex?: string;
         mode?: GroupMode;
         relay_config?: Partial<GroupRelayConfig>;
         members?: SelectedMember[];
@@ -332,6 +335,7 @@ export function GroupEditor({
     })), [grantCandidates]);
 
     const [groupName, setGroupName] = useState(initial?.name ?? '');
+    const [matchRegex, setMatchRegex] = useState(initial?.match_regex ?? '');
     const [mode, setMode] = useState<GroupMode>(initial?.mode ?? 'manual');
     const [relayConfig, setRelayConfig] = useState<GroupRelayConfig>(() => ({
         ...defaultRelayConfig,
@@ -342,10 +346,21 @@ export function GroupEditor({
 
     const groupKey = normalizeKey(groupName);
 
+    const regexInvalid = useMemo(() => {
+        const pattern = matchRegex.trim();
+        if (!pattern) return false;
+        try {
+            new RegExp(pattern);
+            return false;
+        } catch {
+            return true;
+        }
+    }, [matchRegex]);
+
     const matchedModelChannels = useMemo(() => {
         if (!groupKey) return [];
-        return grantMembers.filter((mc) => matchesGroupName(mc.name, groupKey));
-    }, [groupKey, grantMembers]);
+        return grantMembers.filter((mc) => matchesGroupRule(mc.name, groupKey, matchRegex));
+    }, [groupKey, grantMembers, matchRegex]);
 
     const handleAddMember = useCallback((channel: SelectedMember) => {
         const key = memberKey(channel);
@@ -385,13 +400,14 @@ export function GroupEditor({
         setRemovingIds(new Set());
     }, []);
 
-    const isValid = groupKey.length > 0 && selectedMembers.length > 0;
+    const isValid = groupKey.length > 0 && selectedMembers.length > 0 && !regexInvalid;
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (!isValid) return;
         onSubmit({
             name: groupName,
+            match_regex: matchRegex.trim(),
             mode,
             relay_config: relayConfig,
             members: selectedMembers,
@@ -432,6 +448,24 @@ export function GroupEditor({
                             </Select>
                         </Field>
                     </div>
+
+                    <Field>
+                        <FieldLabel htmlFor="group-match-regex">
+                            {t('form.matchRegex')}
+                            <FieldHelp text={t('form.matchRegexHint')} />
+                        </FieldLabel>
+                        <Input
+                            id="group-match-regex"
+                            value={matchRegex}
+                            onChange={(e) => setMatchRegex(e.target.value)}
+                            placeholder="^gpt-5\.4(-pro)?$"
+                            aria-invalid={regexInvalid}
+                            className="rounded-xl font-mono text-sm"
+                        />
+                        {regexInvalid && (
+                            <p className="text-xs text-destructive">{t('form.matchRegexInvalid')}</p>
+                        )}
+                    </Field>
 
                     <Tabs defaultValue="members" className="flex flex-1 min-h-0">
                         <TabsList className="grid w-full shrink-0 grid-cols-2">

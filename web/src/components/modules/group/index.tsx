@@ -3,6 +3,7 @@ import { ArrowUpAZ } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { GroupCard } from './Card';
 import { CreateDialogContent } from './Create';
+import { AutoGroupDialog } from './AutoGroupDialog';
 import { useRuntimeClock } from './MemberStatus';
 import { useGroupList } from '@/api/group';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
@@ -19,29 +20,32 @@ export function GroupActions() {
     const setFilter = usePageActionsStore((state) => state.setGroupFilter);
 
     return (
-        <PageActions
-            searchTerm={searchTerm}
-            onSearchTermChange={(value) => setSearchTerm('group', value)}
-            sortOptions={[
-                { value: 'asc', label: t('popover.nameAsc'), icon: ArrowUpAZ },
-                { value: 'desc', label: t('popover.nameDesc'), icon: ArrowUpAZ },
-            ]}
-            sortValue={sortOrder}
-            onSortChange={(value) => {
-                if (value === 'asc' || value === 'desc') setSort('group', value);
-            }}
-            filterOptions={[
-                { value: 'all', label: t('popover.filter.group.all') },
-                { value: 'with-members', label: t('popover.filter.group.withMembers') },
-                { value: 'empty', label: t('popover.filter.group.empty') },
-            ]}
-            filterValue={filter}
-            onFilterChange={(value) => {
-                if (value === 'all' || value === 'with-members' || value === 'empty') setFilter(value);
-            }}
-        >
-            <CreateDialogContent />
-        </PageActions>
+        <div className="flex items-center gap-2">
+            <AutoGroupDialog />
+            <PageActions
+                searchTerm={searchTerm}
+                onSearchTermChange={(value) => setSearchTerm('group', value)}
+                sortOptions={[
+                    { value: 'asc', label: t('popover.nameAsc'), icon: ArrowUpAZ },
+                    { value: 'desc', label: t('popover.nameDesc'), icon: ArrowUpAZ },
+                ]}
+                sortValue={sortOrder}
+                onSortChange={(value) => {
+                    if (value === 'asc' || value === 'desc') setSort('group', value);
+                }}
+                filterOptions={[
+                    { value: 'all', label: t('popover.filter.group.all') },
+                    { value: 'with-members', label: t('popover.filter.group.withMembers') },
+                    { value: 'empty', label: t('popover.filter.group.empty') },
+                ]}
+                filterValue={filter}
+                onFilterChange={(value) => {
+                    if (value === 'all' || value === 'with-members' || value === 'empty') setFilter(value);
+                }}
+            >
+                <CreateDialogContent />
+            </PageActions>
+        </div>
     );
 }
 

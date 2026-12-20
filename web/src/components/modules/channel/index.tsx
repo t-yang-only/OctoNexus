@@ -3,14 +3,19 @@ import { ArrowUpAZ } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useChannelStats } from '@/api/channel';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
+import { Button } from '@/components/ui/button';
 import { MorphingDialogDescription } from '@/components/ui/morphing-dialog';
+import { SiteChannelSection } from '@/components/modules/site-channel';
 import { Card } from './Card';
 import { ChannelForm } from './Form';
+import { ChannelTabSwitcher, useProjectedChannelIds } from './TabSwitcher';
+import { useChannelTabStore } from './tab-store';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 
 // ChannelActions 向稳定顶栏提供渠道页面的搜索、视图选项和创建入口。
 export function ChannelActions() {
     const t = useTranslations('toolbar');
+    const activeTab = useChannelTabStore((state) => state.activeTab);
     const searchTerm = usePageActionsStore((state) => state.searchTerms.channel || '');
     const layout = usePageActionsStore((state) => state.layouts.channel || 'grid');
     const sortOrder = usePageActionsStore((state) => state.sortOrders.channel === 'desc' ? 'desc' : 'asc');
@@ -44,27 +49,38 @@ export function ChannelActions() {
                 if (value === 'all' || value === 'enabled' || value === 'disabled') setFilter(value);
             }}
         >
-            <div className="w-screen max-w-full md:max-w-3xl flex flex-col">
-                <MorphingDialogDescription disableLayoutAnimation>
-                    <ChannelForm />
-                </MorphingDialogDescription>
-            </div>
+            {activeTab === 'manual' ? (
+                <div className="w-screen max-w-full md:max-w-3xl flex flex-col">
+                    <MorphingDialogDescription disableLayoutAnimation>
+                        <ChannelForm />
+                    </MorphingDialogDescription>
+                </div>
+            ) : null}
         </PageActions>
     );
 }
 
-// Channel 渲染渠道列表正文。
+// Channel 渲染渠道列表正文；Manual 标签展示普通渠道，Site 标签展示站点投影视图。
 export function Channel() {
-    const { data: statsData } = useChannelStats();
+    const t = useTranslations('channel.list');
+    const { data: statsData, isLoading } = useChannelStats();
+    const activeTab = useChannelTabStore((state) => state.activeTab);
+    const setActiveTab = useChannelTabStore((state) => state.setActiveTab);
+    const projectedIds = useProjectedChannelIds();
     const searchTerm = usePageActionsStore((state) => state.searchTerms.channel || '');
     const layout = usePageActionsStore((state) => state.layouts.channel || 'grid');
     const sortOrder = usePageActionsStore((state) => state.sortOrders.channel === 'desc' ? 'desc' : 'asc');
     const filter = usePageActionsStore((state) => state.channelFilter);
 
-    // 先按搜索词和启用状态过滤, 再按名称排序
+    const manualChannels = useMemo(
+        () => (statsData ?? []).filter((channel) => !projectedIds.has(channel.channel_id)),
+        [statsData, projectedIds],
+    );
+
+    // 先排除托管渠道，再按搜索词和启用状态过滤，最后按名称排序
     const visibleChannels = useMemo(() => {
         const term = searchTerm.toLowerCase().trim();
-        const matched = (statsData ?? []).filter((channel) => {
+        const matched = manualChannels.filter((channel) => {
             if (term && !channel.channel_name.toLowerCase().includes(term)) return false;
             if (filter === 'enabled') return channel.enabled;
             if (filter === 'disabled') return !channel.enabled;
@@ -76,18 +92,56 @@ export function Channel() {
                 ? a.channel_name.localeCompare(b.channel_name)
                 : b.channel_name.localeCompare(a.channel_name)
         );
-    }, [statsData, searchTerm, filter, sortOrder]);
+    }, [manualChannels, searchTerm, filter, sortOrder]);
+
+    const allManaged = !!statsData && statsData.length > 0 && manualChannels.length === 0;
 
     return (
-        <VirtualizedGrid
-            items={visibleChannels}
-            layout={layout}
-            columns={{ default: 1, sm: 2, md: 3, lg: 4, xl: 5, '2xl': 6 }}
-            estimateItemHeight={232}
-            getItemKey={(channel) => `channel-${channel.channel_id}`}
-            renderItem={(channel) => (
-                <Card channel={channel} />
-            )}
-        />
+        <div className="flex h-full min-h-0 flex-col">
+            <ChannelTabSwitcher className="shrink-0 pb-3" />
+            <div className="relative min-h-0 flex-1">
+                {activeTab === 'site' ? (
+                    <div className="flex h-full min-h-0 flex-col">
+                        {/* Site management is mounted by integration lead */}
+                        <SiteChannelSection searchTerm={searchTerm} />
+                    </div>
+                ) : visibleChannels.length === 0 ? (
+                    isLoading ? null : (
+                        <div className="flex h-full items-center justify-center">
+                            <div className="flex max-w-md flex-col items-center gap-3 rounded-3xl border border-border/70 bg-card/70 px-6 py-8 text-center">
+                                <p className="text-sm font-medium text-foreground">
+                                    {allManaged ? t('allManaged') : t('empty')}
+                                </p>
+                                {allManaged && (
+                                    <>
+                                        <p className="text-xs text-muted-foreground">{t('allManagedHint')}</p>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="secondary"
+                                            className="rounded-xl"
+                                            onClick={() => setActiveTab('site')}
+                                        >
+                                            {t('openSiteTab')}
+                                        </Button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    )
+                ) : (
+                    <VirtualizedGrid
+                        items={visibleChannels}
+                        layout={layout}
+                        columns={{ default: 1, sm: 2, md: 3, lg: 4, xl: 5, '2xl': 6 }}
+                        estimateItemHeight={232}
+                        getItemKey={(channel) => `channel-${channel.channel_id}`}
+                        renderItem={(channel) => (
+                            <Card channel={channel} />
+                        )}
+                    />
+                )}
+            </div>
+        </div>
     );
 }

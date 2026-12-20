@@ -35,6 +35,7 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
                 key={`edit-group-${group.id}`}
                 initial={{
                     name: group.name,
+                    match_regex: group.match_regex ?? '',
                     mode: group.mode,
                     relay_config: group.relay_config,
                     members: displayMembers,
@@ -111,6 +112,7 @@ export const GroupCard = memo(function GroupCard({ group, now }: { group: Group;
         const payload: GroupUpdateRequest & { id: number } = { id: group.id };
 
         if (values.name !== group.name) payload.name = values.name;
+        if (values.match_regex !== (group.match_regex ?? '')) payload.match_regex = values.match_regex;
         if (values.mode !== group.mode) payload.mode = values.mode;
         if (
             values.relay_config.member_max_attempts !== group.relay_config.member_max_attempts ||
@@ -139,7 +141,7 @@ export const GroupCard = memo(function GroupCard({ group, now }: { group: Group;
             },
             onError,
         });
-    }, [group.id, group.items, group.mode, group.name, group.relay_config, onSuccess, onError, updateGroup]);
+    }, [group.id, group.items, group.match_regex, group.mode, group.name, group.relay_config, onSuccess, onError, updateGroup]);
 
     return (
         <article className="flex flex-col rounded-3xl border border-border bg-card text-card-foreground p-4">
@@ -153,6 +155,18 @@ export const GroupCard = memo(function GroupCard({ group, now }: { group: Group;
                             {group.name}
                         </TooltipContent>
                     </Tooltip>
+                    {group.match_regex ? (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                                    {group.match_regex}
+                                </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" sideOffset={10} align="start">
+                                {t('card.matchRegex')}: {group.match_regex}
+                            </TooltipContent>
+                        </Tooltip>
+                    ) : null}
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
