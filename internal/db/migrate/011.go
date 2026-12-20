@@ -75,6 +75,13 @@ func migrateChannelGrants(db *gorm.DB) error {
 			return fmt.Errorf("failed to add channels.%s: %w", column.name, err)
 		}
 	}
+	// #361: v0.9.x 旧库的 channel_keys 为 (id, channel_id, enabled, channel_key, ...) 结构，
+	// 缺少当前模型要求的 name/key 列。若因表已存在而跳过建表，后续 AutoMigrate 会尝试追加
+	// 无默认值的 NOT NULL 列而失败。这里先读出旧凭据供回退，再删表并按当前模型重建。
+	legacyKeyByChannel, err := rebuildLegacyChannelKeysTable(db)
+	if err != nil {
+		return err
+	}
 	// 用 CreateTable 而非 AutoMigrate: AutoMigrate 会顺着 ChannelKey 的外键回溯到父表 Channel 并一并迁移,
 	// 从而重建 channels, 其 DROP TABLE 会级联清空 channel_models。CreateTable 只建这两张表, 且同样带上外键。
 	for _, table := range []any{&model.ChannelKey{}, &model.ChannelGrant{}} {
@@ -105,8 +112,24 @@ func migrateChannelGrants(db *gorm.DB) error {
 			Name string // 渠道名称。
 		}
 		channelRows := make([]legacyChannelRow, 0)
-		if err := tx.Table("channels").Order("id ASC").Find(&channelRows).Error; err != nil {
-			return fmt.Errorf("failed to read legacy channels: %w", err)
+		if hasPhysicalColumn(tx, "channels", "key") {
+			if err := tx.Table("channels").Order("id ASC").Find(&channelRows).Error; err != nil {
+				return fmt.Errorf("failed to read legacy channels: %w", err)
+			}
+		} else {
+			// 不含 key 列的旧库（如 v0.9.28）只读取实际存在的字段，凭据后续从旧 channel_keys 回退。
+			type legacyChannelRowWithoutKey struct {
+				ID   int    // 渠道主键。
+				Type string // 原上游服务提供方。
+				Name string // 渠道名称。
+			}
+			rows := make([]legacyChannelRowWithoutKey, 0)
+			if err := tx.Table("channels").Order("id ASC").Find(&rows).Error; err != nil {
+				return fmt.Errorf("failed to read legacy channels: %w", err)
+			}
+			for _, row := range rows {
+				channelRows = append(channelRows, legacyChannelRow{ID: row.ID, Type: row.Type, Name: row.Name})
+			}
 		}
 
 		protocolByChannel := make(map[int]model.Protocol, len(channelRows))
@@ -135,10 +158,15 @@ func migrateChannelGrants(db *gorm.DB) error {
 				}
 			}
 
-			// 原渠道级 key 为空时也建行, 保持模型与目标结构完整, 由用户后续补填。
+			// 原渠道级 key 为空时回退到旧 channel_keys 中该渠道的第一条非空凭据。
+			// 两者都为空时仍建行, 保持模型与目标结构完整, 由用户后续补填。
+			keyValue := row.Key
+			if strings.TrimSpace(keyValue) == "" {
+				keyValue = legacyKeyByChannel[row.ID]
+			}
 			channelKey := model.ChannelKey{
 				ChannelID:        row.ID,
-				ChannelKeyConfig: model.ChannelKeyConfig{Name: "default", Key: row.Key, Enabled: true},
+				ChannelKeyConfig: model.ChannelKeyConfig{Name: "default", Key: keyValue, Enabled: true},
 			}
 			if err := tx.Create(&channelKey).Error; err != nil {
 				return fmt.Errorf("failed to create channel_key for channel %d: %w", row.ID, err)
@@ -240,7 +268,10 @@ func migrateGroupItemsToGrants(db *gorm.DB, grantIDByModel map[int]int) error {
 	if err := db.Migrator().DropTable(&model.GroupItem{}); err != nil {
 		return fmt.Errorf("failed to drop legacy group_items: %w", err)
 	}
-	if err := db.AutoMigrate(&model.GroupItem{}); err != nil {
+	// 用 CreateTable 而非 AutoMigrate: AutoMigrate 会顺着 GroupItem 的关联自动迁移
+	// channel_grants/channel_models/channel_keys/channels; SQLite 重建父表时会触发级联删除,
+	// 清空刚写入的 channel_grants, 导致后续 group_items 外键约束失败。
+	if err := db.Migrator().CreateTable(&model.GroupItem{}); err != nil {
 		return fmt.Errorf("failed to create group_items: %w", err)
 	}
 	if len(items) > 0 {
@@ -248,11 +279,59 @@ func migrateGroupItemsToGrants(db *gorm.DB, grantIDByModel map[int]int) error {
 			return fmt.Errorf("failed to create migrated group_items: %w", err)
 		}
 	}
-	if len(discardedIDs) > 0 {
+	if len(discardedIDs) > 0 && hasPhysicalColumn(db, "groups", "active_item_id") {
 		if err := db.Model(&groupsTable{}).Where("active_item_id IN ?", discardedIDs).
 			Update("active_item_id", 0).Error; err != nil {
 			return fmt.Errorf("failed to clear discarded active items: %w", err)
 		}
 	}
 	return clearStaleActiveItems(db)
+}
+
+// rebuildLegacyChannelKeysTable 检测并重建旧版 channel_keys 表，返回每个渠道的第一条非空旧凭据。
+// 已是新结构（含 name/key 且没有 channel_key）时不做任何事，保持幂等。
+func rebuildLegacyChannelKeysTable(db *gorm.DB) (map[int]string, error) {
+	legacyKeys := make(map[int]string)
+	if !db.Migrator().HasTable("channel_keys") {
+		return legacyKeys, nil
+	}
+	hasChannelKey := hasPhysicalColumn(db, "channel_keys", "channel_key")
+	hasName := hasPhysicalColumn(db, "channel_keys", "name")
+	hasKey := hasPhysicalColumn(db, "channel_keys", "key")
+	if !hasChannelKey && hasName && hasKey {
+		return legacyKeys, nil
+	}
+
+	if hasChannelKey && hasPhysicalColumn(db, "channel_keys", "channel_id") {
+		type legacyChannelKeyRow struct {
+			ChannelID  int    // 所属渠道主键。
+			ChannelKey string // 旧凭据值。
+		}
+		rows := make([]legacyChannelKeyRow, 0)
+		query := db.Table("channel_keys")
+		if hasPhysicalColumn(db, "channel_keys", "id") {
+			query = query.Order("channel_id ASC, id ASC")
+		} else {
+			query = query.Order("channel_id ASC")
+		}
+		if err := query.Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("failed to read legacy channel_keys: %w", err)
+		}
+		for _, row := range rows {
+			if strings.TrimSpace(row.ChannelKey) == "" {
+				continue
+			}
+			if _, exists := legacyKeys[row.ChannelID]; !exists {
+				legacyKeys[row.ChannelID] = row.ChannelKey
+			}
+		}
+	}
+
+	if err := db.Migrator().DropTable("channel_keys"); err != nil {
+		return nil, fmt.Errorf("failed to drop legacy channel_keys: %w", err)
+	}
+	if err := db.Migrator().CreateTable(&model.ChannelKey{}); err != nil {
+		return nil, fmt.Errorf("failed to create channel_keys: %w", err)
+	}
+	return legacyKeys, nil
 }

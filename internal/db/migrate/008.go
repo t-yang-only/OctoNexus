@@ -16,6 +16,59 @@ func init() {
 	})
 }
 
+// channelsStatsV8 与 snapshotStatsMetrics 的列定义一致。
+// legacy.go 以未导出类型匿名嵌入统计字段，GORM 解析 schema 时会跳过这些字段，
+// 导致补列时找不到字段并报错；这里改为直接导出字段，仅用于 GORM 生成补列 DDL。
+type channelsStatsV8 struct {
+	InputToken     int64   `gorm:"bigint"`    // 累计输入 token。
+	OutputToken    int64   `gorm:"bigint"`    // 累计输出 token。
+	InputCost      float64 `gorm:"type:real"` // 累计输入费用。
+	OutputCost     float64 `gorm:"type:real"` // 累计输出费用。
+	WaitTime       int64   `gorm:"bigint"`    // 累计等待耗时。
+	RequestSuccess int64   `gorm:"bigint"`    // 累计成功请求数。
+	RequestFailed  int64   `gorm:"bigint"`    // 累计失败请求数。
+}
+
+func (channelsStatsV8) TableName() string { return "channels" }
+
+// channelModelStatsV8 仅用于给 channel_models 补齐统计列。
+type channelModelStatsV8 channelsStatsV8
+
+func (channelModelStatsV8) TableName() string { return "channel_models" }
+
+// channelModelsV8Full 用于首次创建 channel_models 表，包含完整统计列与指向 channels 的外键，
+// 使后续主 AutoMigrate 无需重建该表（SQLite 重建父表会触发级联删除 channel_grants）。
+type channelModelsV8Full struct {
+	ID             int            `gorm:"primaryKey"`
+	ChannelID      int            `gorm:"not null;index:idx_channel_model_name,unique"` // 所属渠道 ID。
+	Name           string         `gorm:"not null;index:idx_channel_model_name,unique"` // 上游模型名称。
+	Source         string         `gorm:"not null;default:auto"`                        // 模型来源。
+	Channel        *channelsTable `gorm:"foreignKey:ChannelID;references:ID;constraint:fk_channels_models,OnDelete:CASCADE"`
+	InputToken     int64          `gorm:"bigint"`    // 累计输入 token。
+	OutputToken    int64          `gorm:"bigint"`    // 累计输出 token。
+	InputCost      float64        `gorm:"type:real"` // 累计输入费用。
+	OutputCost     float64        `gorm:"type:real"` // 累计输出费用。
+	WaitTime       int64          `gorm:"bigint"`    // 累计等待耗时。
+	RequestSuccess int64          `gorm:"bigint"`    // 累计成功请求数。
+	RequestFailed  int64          `gorm:"bigint"`    // 累计失败请求数。
+}
+
+func (channelModelsV8Full) TableName() string { return "channel_models" }
+
+// legacyStatsColumnFields 列出统计字段名与物理列名的对应关系。
+var legacyStatsColumnFields = []struct {
+	field  string // GORM 模型字段名。
+	column string // 物理列名。
+}{
+	{"InputToken", "input_token"},
+	{"OutputToken", "output_token"},
+	{"InputCost", "input_cost"},
+	{"OutputCost", "output_cost"},
+	{"WaitTime", "wait_time"},
+	{"RequestSuccess", "request_success"},
+	{"RequestFailed", "request_failed"},
+}
+
 // channelModelKey 用渠道和名称唯一定位一条渠道模型记录。
 type channelModelKey struct {
 	ChannelID int    // 所属渠道主键。
@@ -36,8 +89,17 @@ func migrateChannelModels(db *gorm.DB) error {
 			return err
 		}
 		if !tx.Migrator().HasTable("channel_models") {
-			if err := tx.AutoMigrate(&channelModelsV8{}); err != nil {
+			if err := tx.Migrator().CreateTable(&channelModelsV8Full{}); err != nil {
 				return fmt.Errorf("failed to create channel_models: %w", err)
+			}
+		}
+		// 补齐快照模型里被 GORM 忽略的统计列，避免后续 011 读取 model.ChannelModel 缺列。
+		for _, column := range legacyStatsColumnFields {
+			if hasPhysicalColumn(tx, "channel_models", column.column) {
+				continue
+			}
+			if err := tx.Migrator().AddColumn(&channelModelStatsV8{}, column.field); err != nil {
+				return fmt.Errorf("failed to add channel_models stats column %s: %w", column.column, err)
 			}
 		}
 
@@ -213,12 +275,12 @@ func migrateChannelModels(db *gorm.DB) error {
 
 // migrateLegacyChannelStats 将旧渠道统计原值迁移到 channels 的内嵌统计字段。
 func migrateLegacyChannelStats(db *gorm.DB) error {
-	for _, field := range []string{"InputToken", "OutputToken", "InputCost", "OutputCost", "WaitTime", "RequestSuccess", "RequestFailed"} {
-		if db.Migrator().HasColumn(&channelsTable{}, field) {
+	for _, column := range legacyStatsColumnFields {
+		if hasPhysicalColumn(db, "channels", column.column) {
 			continue
 		}
-		if err := db.Migrator().AddColumn(&channelsTable{}, field); err != nil {
-			return fmt.Errorf("failed to add channels stats column %s: %w", field, err)
+		if err := db.Migrator().AddColumn(&channelsStatsV8{}, column.field); err != nil {
+			return fmt.Errorf("failed to add channels stats column %s: %w", column.column, err)
 		}
 	}
 	if !db.Migrator().HasTable("stats_channels") {
@@ -226,8 +288,14 @@ func migrateLegacyChannelStats(db *gorm.DB) error {
 	}
 
 	type legacyChannelStats struct {
-		ChannelID int `gorm:"column:channel_id"` // 所属渠道主键。
-		snapshotStatsMetrics
+		ChannelID      int     `gorm:"column:channel_id"`      // 所属渠道主键。
+		InputToken     int64   `gorm:"column:input_token"`     // 累计输入 token。
+		OutputToken    int64   `gorm:"column:output_token"`    // 累计输出 token。
+		InputCost      float64 `gorm:"column:input_cost"`      // 累计输入费用。
+		OutputCost     float64 `gorm:"column:output_cost"`     // 累计输出费用。
+		WaitTime       int64   `gorm:"column:wait_time"`       // 累计等待耗时。
+		RequestSuccess int64   `gorm:"column:request_success"` // 累计成功请求数。
+		RequestFailed  int64   `gorm:"column:request_failed"`  // 累计失败请求数。
 	}
 	stats := make([]legacyChannelStats, 0)
 	if err := db.Table("stats_channels").Order("channel_id ASC").Find(&stats).Error; err != nil {
@@ -318,12 +386,14 @@ func migrateLegacyGroupItems(db *gorm.DB, modelsByKey map[channelModelKey]*chann
 			return fmt.Errorf("failed to create migrated group_items: %w", err)
 		}
 	}
-	if len(invalidIDs) > 0 && db.Migrator().HasTable("groups") {
+	// 0.9.x 旧库的 groups 没有 active_item_id 列，补列由后续 AutoMigrate 完成，
+	// 这里必须先确认物理列存在，否则会直接报 no such column。
+	if len(invalidIDs) > 0 && db.Migrator().HasTable("groups") && hasPhysicalColumn(db, "groups", "active_item_id") {
 		if err := db.Model(&groupsTable{}).Where("active_item_id IN ?", invalidIDs).Update("active_item_id", 0).Error; err != nil {
 			return fmt.Errorf("failed to clear invalid active items: %w", err)
 		}
 	}
-	if db.Migrator().HasTable("groups") {
+	if db.Migrator().HasTable("groups") && hasPhysicalColumn(db, "groups", "active_item_id") {
 		if err := clearStaleActiveItems(db); err != nil {
 			return err
 		}
@@ -334,6 +404,9 @@ func migrateLegacyGroupItems(db *gorm.DB, modelsByKey map[channelModelKey]*chann
 // clearStaleActiveItems 把 active_item_id 指向已不存在或不属于本分组的成员的分组重置为 0。
 // groups 在 MySQL 8.0.2+ 和 TiDB 里是保留字，改用 GORM 模型让各方言自行加引号，避免拼接原始 SQL。
 func clearStaleActiveItems(db *gorm.DB) error {
+	if !db.Migrator().HasTable("groups") || !hasPhysicalColumn(db, "groups", "active_item_id") {
+		return nil
+	}
 	type groupActiveItem struct {
 		ID           int // 分组主键。
 		ActiveItemID int // 分组当前选中的成员主键。
