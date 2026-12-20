@@ -23,5 +23,18 @@ func init() {
 		AddRoute(
 			router.NewRoute("/messages", http.MethodPost).
 				Handle(relay.Forward(llm.APIFormatAnthropicMessage)),
+		).
+		// 图片接口没有对应的 axonhub APIFormat, 直接原样透传 JSON 或 multipart 正文。
+		AddRoute(
+			router.NewRoute("/images/generations", http.MethodPost).
+				Handle(relay.ForwardImage("generations")),
+		).
+		AddRoute(
+			router.NewRoute("/images/edits", http.MethodPost).
+				Handle(relay.ForwardImage("edits")),
+		).
+		AddRoute(
+			router.NewRoute("/images/variations", http.MethodPost).
+				Handle(relay.ForwardImage("variations")),
 		)
 }
