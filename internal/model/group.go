@@ -61,6 +61,7 @@ func NormalizeGroupRelayConfig(config *GroupRelayConfig) {
 type Group struct {
 	ID           int              `json:"id" gorm:"primaryKey"`                                                          // 分组主键。
 	Name         string           `json:"name" gorm:"unique;not null"`                                                   // 客户端请求使用的模型名称。
+	MatchRegex   string           `json:"match_regex" gorm:"column:match_regex"`                                         // 自动分组时匹配模型名称的正则表达式; 非空时优先于自动分组模式生效。
 	Mode         GroupMode        `json:"mode" gorm:"not null;default:manual" binding:"omitempty,oneof=manual failover"` // 选择成员的模式。
 	ActiveItemID int              `json:"active_item_id" gorm:"not null;default:0"`                                      // 手动模式指定的成员, 故障转移模式忽略该值, 0 表示未指定; 写入侧字段, 读取一律用响应中的 runtime.current_item_id, 出 JSON 仅为让备份转储带上它。
 	RelayConfig  GroupRelayConfig `json:"relay_config" gorm:"serializer:json"`                                           // 该分组的 Relay 路由配置。
@@ -89,6 +90,7 @@ type GroupItem struct {
 // 不收主键与当前成员: 分组主键由数据库分配, 当前成员在创建后另行指定。
 type GroupCreateRequest struct {
 	Name        string           `json:"name" binding:"required"`                        // 客户端请求使用的模型名称。
+	MatchRegex  *string          `json:"match_regex,omitempty"`                          // 自动分组时匹配模型名称的正则表达式。
 	Mode        GroupMode        `json:"mode" binding:"omitempty,oneof=manual failover"` // 选择成员的模式, 留空按手动。
 	RelayConfig GroupRelayConfig `json:"relay_config"`                                   // Relay 路由配置, 零值由后端补默认。
 	Items       []GroupItemInput `json:"items"`                                          // 初始成员集合。
@@ -98,6 +100,7 @@ type GroupCreateRequest struct {
 // 当前成员是分组的一个普通可选字段, 与其余字段共用本请求: 它不需要独立的权限, 审计或并发粒度。
 type GroupUpdateRequest struct {
 	Name         *string           `json:"name,omitempty"`                                           // Name 仅在名称变更时发送。
+	MatchRegex   *string           `json:"match_regex,omitempty"`                                    // MatchRegex 仅在匹配正则变更时发送。
 	Mode         *GroupMode        `json:"mode,omitempty" binding:"omitempty,oneof=manual failover"` // Mode 仅在选择模式变更时发送。
 	RelayConfig  *GroupRelayConfig `json:"relay_config,omitempty"`                                   // RelayConfig 仅在 Relay 配置变更时发送完整配置。
 	Items        *[]GroupItemInput `json:"items,omitempty"`                                          // 新的成员集合, 整体替换; 提交顺序即优先级顺序。
