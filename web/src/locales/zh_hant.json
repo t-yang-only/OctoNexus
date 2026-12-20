@@ -82,7 +82,17 @@
       "success": "複製成功",
       "failed": "複製失敗",
       "noContent": "無可複製內容"
-    }
+    },
+    "save": "儲存",
+    "cancel": "取消",
+    "saving": "儲存中...",
+    "delete": "刪除",
+    "restore": "恢復",
+    "close": "關閉",
+    "create": "建立",
+    "add": "新增",
+    "edit": "編輯",
+    "refresh": "重新整理"
   },
   "home": {
     "metric": {
@@ -415,7 +425,8 @@
       "empty": "暫無規則",
       "activate": "設為活動項",
       "cooling": "冷卻 {seconds}s",
-      "affinity": "親和 {seconds}s"
+      "affinity": "親和 {seconds}s",
+      "matchRegex": "自動分組正規表示式"
     },
     "detail": {
       "actions": {
@@ -447,7 +458,50 @@
       "items": "成員順序",
       "addItem": "新增模型",
       "autoAdd": "自動新增",
-      "clear": "清空"
+      "clear": "清空",
+      "matchRegex": "比對正規表示式",
+      "matchRegexHint": "填寫後，自動分組始終優先以此正規表示式（ECMAScript）比對模型名稱，不再退回模糊／精確模式；既有成員維持不變。",
+      "matchRegexInvalid": "正規表示式無效"
+    },
+    "autoGroup": {
+      "trigger": "自動分組",
+      "title": "自動分組",
+      "description": "設定渠道與投影渠道的自動分組歸屬。",
+      "close": "關閉",
+      "retry": "重試",
+      "loadFailed": "載入自動分組設定失敗：{message}",
+      "loading": "載入中...",
+      "empty": "暫無可用渠道",
+      "noResults": "沒有符合的渠道",
+      "managed": "站點託管",
+      "sourceDisabled": "已停用",
+      "modelsCount": "模型數：{count}",
+      "effectiveMode": "生效模式：{mode}",
+      "globalOverrideBadge": "全域覆寫",
+      "searchPlaceholder": "搜尋渠道 / 站點 / 模型",
+      "global": {
+        "title": "投影響應渠道全域模式",
+        "description": "非「關閉」時，所有託管投影渠道都會依此模式自動分組，而忽略渠道自身設定。"
+      },
+      "channels": {
+        "title": "渠道",
+        "count": "共 {count} 個",
+        "configured": "已設定 {count} 個"
+      },
+      "buttons": {
+        "cancel": "取消",
+        "save": "儲存",
+        "saving": "儲存中...",
+        "runNow": "立即執行",
+        "running": "執行中..."
+      },
+      "toast": {
+        "saved": "自動分組設定已儲存",
+        "savedAndRun": "已儲存並執行自動分組",
+        "saveFailed": "儲存自動分組設定失敗",
+        "ran": "已執行自動分組",
+        "runFailed": "執行自動分組失敗"
+      }
     }
   },
   "model": {
@@ -700,7 +754,24 @@
       "backToStats": "返回統計",
       "grantClearAll": "清空全部模型",
       "modelRemove": "移除模型",
-      "grantRemove": "移除該憑據的授權"
+      "grantRemove": "移除該憑據的授權",
+      "imageGenerationPath": "OpenAI 圖片生成路徑",
+      "imageEditPath": "OpenAI 圖片編輯路徑",
+      "imageVariationPath": "OpenAI 圖片變體路徑",
+      "grantProtocols": "chat / response / message / image"
+    },
+    "tabs": {
+      "label": "渠道分頁",
+      "manual": "手動",
+      "site": "站點",
+      "projections": "投影渠道",
+      "sites": "站點管理"
+    },
+    "list": {
+      "allManaged": "全部渠道均由站點投影託管",
+      "allManagedHint": "請切換至「站點」分頁管理投影渠道。",
+      "openSiteTab": "開啟站點分頁",
+      "empty": "目前篩選下沒有渠道"
     }
   },
   "site": {
@@ -1050,5 +1121,157 @@
     "retry": "重試",
     "archivedLoading": "正在載入封存站點...",
     "archivedLoadFailed": "封存站點載入失敗：{message}"
+  },
+  "autoGroup": {
+    "mode": {
+      "none": "關閉",
+      "fuzzy": "模糊比對",
+      "exact": "精確比對",
+      "regex": "正規表示式"
+    }
+  },
+  "siteChannel": {
+    "subtitle": "站點帳號及其投影渠道、模型與 Key",
+    "loadFailed": "載入站點渠道失敗：{message}",
+    "retry": "重試",
+    "empty": "暫無站點帳號",
+    "emptyHint": "請先在站點管理中新增站點帳號，投影渠道會顯示在這裡。",
+    "filterEmpty": "沒有符合目前搜尋的站點渠道",
+    "noAccounts": "此站點暫無帳號",
+    "siteEnabled": "站點已啟用",
+    "siteDisabled": "站點已停用",
+    "accounts": "{count} 個帳號",
+    "enabled": "已啟用",
+    "disabled": "已停用",
+    "route": {
+      "openai_chat": "OpenAI Chat",
+      "openai_response": "OpenAI Responses",
+      "anthropic": "Anthropic",
+      "gemini": "Gemini",
+      "volcengine": "火山引擎",
+      "openai_embedding": "Embedding",
+      "unknown": "未知",
+      "unprojected": "不投影"
+    },
+    "source": {
+      "sync_inferred": "同步推斷",
+      "manual_override": "手動覆寫",
+      "runtime_learned": "執行時學習",
+      "default_assigned": "預設指派"
+    },
+    "syncStatus": {
+      "idle": "閒置",
+      "synced": "已同步",
+      "empty": "空",
+      "stale": "已過期",
+      "failed": "失敗",
+      "unresolved": "未解析",
+      "missing_key": "缺少 Key",
+      "removed": "已移除"
+    },
+    "account": {
+      "autoSync": "自動同步",
+      "groups": "{count} 個分組",
+      "models": "{count} 個模型",
+      "noGroups": "此帳號暫無分組"
+    },
+    "group": {
+      "projectionDisabled": "投影已停用",
+      "projectionSuspended": "已暫停",
+      "hasProjected": "已投影",
+      "noProjected": "無投影渠道",
+      "keysSummary": "Key {enabled}/{total}",
+      "maskedPending": "{count} 個脫敏待補",
+      "syncModels": "同步模型數：{count}",
+      "lastSync": "最近同步：{time}",
+      "syncFailures": "同步失敗次數：{count}",
+      "enableProjection": "啟用投影",
+      "disableProjection": "停用投影",
+      "createKey": "快速建立 Key",
+      "addManualModel": "新增手動模型",
+      "editSourceKeys": "編輯 Key",
+      "resetRoutes": "重設路由",
+      "confirmResetRoutes": "確認重設",
+      "projectedChannels": "投影渠道",
+      "noProjectedChannels": "暫無投影渠道",
+      "channelSettings": "渠道設定",
+      "autoGroupEffective": "自動分組：{mode}",
+      "globalOverride": "全域覆寫",
+      "noParamOverride": "無參數覆寫",
+      "sourceKeys": "來源 Key",
+      "noSourceKeys": "暫無來源 Key",
+      "models": "模型",
+      "noModels": "暫無模型",
+      "manual": "手動",
+      "sourceManual": "手動模型",
+      "modelDisabled": "已停用",
+      "modelEnabled": "已啟用",
+      "projectedTo": "投影至 #{id}",
+      "unsupportedRoute": "路由不支援投影",
+      "routeGuessed": "推斷路由",
+      "historySummary": "成功 {success} / 失敗 {failure}",
+      "modelEnabledToggle": "啟用模型",
+      "deleteManualModel": "刪除手動模型",
+      "projectedKeys": "投影 Key",
+      "noProjectedKeys": "暫無投影 Key",
+      "keyEnabled": "已啟用",
+      "keyDisabled": "已停用",
+      "maskedPendingBadge": "脫敏待補"
+    },
+    "dialog": {
+      "sourceKeys": {
+        "title": "編輯來源 Key",
+        "description": "可切換啟停、重新命名、替換 Token 或刪除來源 Key；Token 留空表示維持不變。",
+        "empty": "此分組暫無來源 Key",
+        "enabled": "啟用 Key",
+        "namePlaceholder": "Key 名稱（選填）",
+        "keepTokenPlaceholder": "新 Token（留空維持不變）",
+        "maskedTokenPlaceholder": "輸入符合的完整 Token",
+        "maskedPendingHint": "此 Token 為脫敏待補狀態，請輸入與脫敏模式相符的完整 Token 進行替換。",
+        "tokenPlaceholder": "完整 Token",
+        "tokenRequired": "每個新增 Key 都需要填寫 Token",
+        "addKey": "新增來源 Key"
+      },
+      "createKey": {
+        "title": "快速建立站點 Key",
+        "description": "在上游站點為此分組建立新 Key，隨後同步帳號。",
+        "name": "Key 名稱（選填）",
+        "namePlaceholder": "例如 octopus",
+        "group": "分組",
+        "creating": "建立中..."
+      },
+      "addModel": {
+        "title": "新增手動模型",
+        "modelName": "模型名稱",
+        "modelPlaceholder": "例如 gpt-4o",
+        "routeType": "路由類型",
+        "unsupportedHint": "僅 OpenAI Chat、OpenAI Responses 與 Anthropic 路由可投影到渠道。",
+        "group": "分組"
+      },
+      "settings": {
+        "title": "投影渠道設定",
+        "globalOverrideHint": "目前啟用了投影渠道全域自動分組模式，生效模式將使用全域設定。",
+        "autoGroup": "自動分組模式",
+        "autoGroupHint": "分組設定了 match_regex 時始終優先以正規表示式比對，否則使用所選模式。",
+        "paramOverride": "參數覆寫（JSON 物件）",
+        "paramOverridePlaceholder": "{\"output_config\":{\"effort\":\"low\"}}",
+        "paramOverrideInvalid": "JSON 格式無效",
+        "paramOverrideObject": "參數覆寫必須是 JSON 物件"
+      }
+    },
+    "toast": {
+      "actionFailed": "操作失敗",
+      "projectionDisabled": "已停用分組投影",
+      "projectionEnabled": "已啟用分組投影",
+      "routeUpdated": "模型路由已更新",
+      "modelDisabled": "已停用模型",
+      "modelEnabled": "已啟用模型",
+      "modelDeleted": "已刪除手動模型",
+      "routesReset": "模型路由已重設",
+      "sourceKeysSaved": "來源 Key 已儲存",
+      "keyCreated": "站點 Key 已建立",
+      "modelAdded": "手動模型已新增",
+      "settingsSaved": "投影渠道設定已儲存"
+    }
   }
 }

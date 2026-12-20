@@ -167,6 +167,7 @@ const PROTOCOL_LABELS: Record<number, string> = {
     [Protocol.OpenAIChatCompletion]: 'Chat',
     [Protocol.OpenAIResponse]: 'Response',
     [Protocol.AnthropicMessage]: 'Message',
+    [Protocol.OpenAIImage]: 'Image',
 };
 
 function protocolLabel(protocol: number) {

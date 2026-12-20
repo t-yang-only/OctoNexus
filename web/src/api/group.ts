@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { apiRequest } from './client';
 import { queryClient } from './client';
@@ -6,6 +6,15 @@ import { groupListQueryOptions } from './queries';
 
 // GroupMode 表示分组的手动或故障转移路由模式。
 export type GroupMode = 'manual' | 'failover';
+
+// AutoGroupType 与后端 model.AutoGroupType 一致：0 关闭, 1 模糊, 2 精确, 3 正则。
+export const AutoGroupType = {
+    None: 0,
+    Fuzzy: 1,
+    Exact: 2,
+    Regex: 3,
+} as const;
+export type AutoGroupType = (typeof AutoGroupType)[keyof typeof AutoGroupType];
 
 // GroupRelayConfig 保存分组 Relay 配置。
 export interface GroupRelayConfig {
@@ -46,6 +55,7 @@ export interface GroupRuntime {
 export interface Group {
     id: number;
     name: string;
+    match_regex?: string;
     mode: GroupMode;
     relay_config: GroupRelayConfig;
     items: GroupItem[]; // 恒为数组，后端读取侧承诺不为 null。
@@ -60,6 +70,7 @@ export interface GroupItemInput {
 // GroupCreateRequest 是创建分组的请求。
 export interface GroupCreateRequest {
     name: string;
+    match_regex?: string;
     mode: GroupMode;
     relay_config: GroupRelayConfig;
     items: GroupItemInput[];
@@ -69,6 +80,7 @@ export interface GroupCreateRequest {
 // 只提交发生变化的字段；当前成员是分组的普通字段，与其余变更共用本请求。
 export interface GroupUpdateRequest {
     name?: string;
+    match_regex?: string;
     mode?: GroupMode;
     relay_config?: GroupRelayConfig;
     items?: GroupItemInput[];
@@ -190,5 +202,96 @@ export function useDeleteGroup() {
         mutationFn: (id: number) =>
             apiRequest<null>(`/api/v1/group/delete/${id}`, { method: 'DELETE' }),
         onSuccess: (_, id) => removeGroupCache(id),
+    });
+}
+
+// ---- 自动分组配置 ----
+
+export interface GroupAutoGroupSource {
+    channel_id: number;
+    channel_name: string;
+    enabled: boolean;
+    managed: boolean;
+    auto_group: AutoGroupType;
+    effective_auto_group: AutoGroupType;
+    global_override: boolean;
+    model_count: number;
+    models: string[];
+    site_id?: number | null;
+    site_name?: string;
+    site_account_id?: number | null;
+    site_account_name?: string;
+    site_group_key?: string;
+    site_group_name?: string;
+    endpoint_type?: string;
+}
+
+export interface GroupAutoGroupConfig {
+    projected_global_auto_group: AutoGroupType;
+    sources: GroupAutoGroupSource[];
+}
+
+export interface GroupAutoGroupSourceUpdateRequest {
+    channel_id: number;
+    auto_group?: AutoGroupType;
+}
+
+export interface GroupAutoGroupConfigUpdateRequest {
+    projected_global_auto_group?: AutoGroupType;
+    items?: GroupAutoGroupSourceUpdateRequest[];
+    run_now?: boolean;
+}
+
+export interface GroupAutoGroupRunRequest {
+    channel_ids?: number[];
+}
+
+export const groupAutoGroupConfigQueryKey = ['groups', 'auto-group', 'config'] as const;
+
+function invalidateAutoGroupRelated(queryClient: QueryClient) {
+    queryClient.invalidateQueries({ queryKey: ['groups'] });
+    queryClient.invalidateQueries({ queryKey: ['channels'] });
+    queryClient.invalidateQueries({ queryKey: ['site-channel'] });
+    queryClient.invalidateQueries({ queryKey: ['site'] });
+}
+
+// useGroupAutoGroupConfig 获取全局投影自动分组模式与各渠道自动分组配置。
+export function useGroupAutoGroupConfig(enabled = true) {
+    return useQuery({
+        queryKey: groupAutoGroupConfigQueryKey,
+        queryFn: () => apiRequest<GroupAutoGroupConfig>('/api/v1/group/auto-group/config'),
+        enabled,
+        refetchOnMount: 'always',
+    });
+}
+
+// useUpdateGroupAutoGroupConfig 更新全局/单渠道自动分组配置，可选立即执行一次分组。
+export function useUpdateGroupAutoGroupConfig() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (data: GroupAutoGroupConfigUpdateRequest) =>
+            apiRequest<GroupAutoGroupConfig>('/api/v1/group/auto-group/config', {
+                method: 'PUT',
+                body: data,
+            }),
+        onSuccess: (config) => {
+            queryClient.setQueryData(groupAutoGroupConfigQueryKey, config);
+            invalidateAutoGroupRelated(queryClient);
+        },
+    });
+}
+
+// useRunGroupAutoGroup 立即按当前配置执行自动分组；channel_ids 为空表示全部渠道。
+export function useRunGroupAutoGroup() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (data: GroupAutoGroupRunRequest = {}) =>
+            apiRequest<null>('/api/v1/group/auto-group/run', {
+                method: 'POST',
+                body: data,
+            }),
+        onSuccess: () => {
+            invalidateAutoGroupRelated(queryClient);
+        },
     });
 }

@@ -89,7 +89,7 @@ interface PageActionsProps {
     filterOptions: PageActionOption[]; // 当前页面支持的筛选选项。
     filterValue: string; // 当前页面选中的筛选标识。
     onFilterChange: (value: string) => void; // 更新当前页面的筛选条件。
-    children: ReactNode; // 当前页面提供的创建表单内容。
+    children?: ReactNode; // 当前页面提供的创建表单内容；缺省时不渲染创建入口。
 }
 
 // PageActions 渲染不感知具体页面的搜索、视图选项和创建入口。
@@ -260,20 +260,22 @@ export function PageActions({
                 </PopoverContent>
             </Popover>
 
-            {/* 创建按钮 */}
-            <MorphingDialog>
-                <MorphingDialogTrigger className={buttonVariants({ variant: 'ghost', size: 'icon', className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground' })}>
-                    <Plus className="size-4 transition-colors duration-300" />
-                </MorphingDialogTrigger>
-                <MorphingDialogContainer>
-                    <MorphingDialogContent
-                        dismissOnClickOutside={false}
-                        className="flex max-h-[calc(100vh-2rem)] w-fit max-w-full flex-col overflow-hidden rounded-3xl bg-card px-6 py-4 text-card-foreground"
-                    >
-                        {children}
-                    </MorphingDialogContent>
-                </MorphingDialogContainer>
-            </MorphingDialog>
+            {/* 创建按钮：未提供创建表单时（例如站点标签页）不渲染入口。 */}
+            {children != null && children !== false && (
+                <MorphingDialog>
+                    <MorphingDialogTrigger className={buttonVariants({ variant: 'ghost', size: 'icon', className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground' })}>
+                        <Plus className="size-4 transition-colors duration-300" />
+                    </MorphingDialogTrigger>
+                    <MorphingDialogContainer>
+                        <MorphingDialogContent
+                            dismissOnClickOutside={false}
+                            className="flex max-h-[calc(100vh-2rem)] w-fit max-w-full flex-col overflow-hidden rounded-3xl bg-card px-6 py-4 text-card-foreground"
+                        >
+                            {children}
+                        </MorphingDialogContent>
+                    </MorphingDialogContainer>
+                </MorphingDialog>
+            )}
         </div>
     );
 }
