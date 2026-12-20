@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { Monitor, Globe, Clock, Shield, Filter, HelpCircle, X } from 'lucide-react';
+import { Monitor, Globe, Clock, Database, Shield, Filter, HelpCircle, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
@@ -14,12 +14,14 @@ export function SettingSystem() {
 
     const [proxyUrl, setProxyUrl] = useState('');
     const [statsSaveInterval, setStatsSaveInterval] = useState('');
+    const [logRetentionDays, setLogRetentionDays] = useState('');
     const [corsAllowOrigins, setCorsAllowOrigins] = useState('');
     const [corsInputValue, setCorsInputValue] = useState('');
     const [modelFilter, setModelFilter] = useState('');
 
     const initialProxyUrl = useRef('');
     const initialStatsSaveInterval = useRef('');
+    const initialLogRetentionDays = useRef('');
     const initialCorsAllowOrigins = useRef('');
     const initialModelFilter = useRef('');
 
@@ -27,6 +29,7 @@ export function SettingSystem() {
         if (settings) {
             const proxy = settings.find(s => s.key === SettingKey.ProxyURL);
             const interval = settings.find(s => s.key === SettingKey.StatsSaveInterval);
+            const retention = settings.find(s => s.key === SettingKey.LogRetentionDays);
             const cors = settings.find(s => s.key === SettingKey.CORSAllowOrigins);
             const modelFilterSetting = settings.find(s => s.key === SettingKey.ModelFilter);
             if (proxy) {
@@ -36,6 +39,10 @@ export function SettingSystem() {
             if (interval) {
                 queueMicrotask(() => setStatsSaveInterval(interval.value));
                 initialStatsSaveInterval.current = interval.value;
+            }
+            if (retention) {
+                queueMicrotask(() => setLogRetentionDays(retention.value));
+                initialLogRetentionDays.current = retention.value;
             }
             if (cors) {
                 queueMicrotask(() => setCorsAllowOrigins(cors.value));
@@ -58,6 +65,8 @@ export function SettingSystem() {
                     initialProxyUrl.current = value;
                 } else if (key === SettingKey.StatsSaveInterval) {
                     initialStatsSaveInterval.current = value;
+                } else if (key === SettingKey.LogRetentionDays) {
+                    initialLogRetentionDays.current = value;
                 } else if (key === SettingKey.CORSAllowOrigins) {
                     initialCorsAllowOrigins.current = value;
                 } else if (key === SettingKey.ModelFilter) {
@@ -65,6 +74,20 @@ export function SettingSystem() {
                 }
             }
         });
+    };
+
+    // 保存日志保留天数前做 0..3650 的整数校验, 非法值提示并回退到上次保存成功的值。
+    const handleSaveLogRetentionDays = () => {
+        const raw = logRetentionDays.trim();
+        const parsed = Number(raw);
+        if (!/^\d+$/.test(raw) || parsed < 0 || parsed > 3650) {
+            toast.error(t('logRetentionDays.invalid'));
+            setLogRetentionDays(initialLogRetentionDays.current);
+            return;
+        }
+        const normalized = String(parsed);
+        if (normalized !== logRetentionDays) setLogRetentionDays(normalized);
+        handleSave(SettingKey.LogRetentionDays, normalized, initialLogRetentionDays.current);
     };
 
     const corsAllowOriginsList = useMemo(() => {
@@ -157,6 +180,45 @@ export function SettingSystem() {
                     placeholder={t('statsSaveInterval.placeholder')}
                     className="w-48 rounded-xl"
                 />
+            </div>
+
+            {/* 日志保留天数 */}
+            <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                    <Database className="h-5 w-5 text-muted-foreground" />
+                    <span className="text-sm font-medium">{t('logRetentionDays.label')}</span>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <HelpCircle className="size-4 text-muted-foreground cursor-help" />
+                        </TooltipTrigger>
+                        <TooltipContent side="top" sideOffset={10} align="center">
+                            {t('logRetentionDays.hint')}
+                        </TooltipContent>
+                    </Tooltip>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                    <Input
+                        type="number"
+                        min={0}
+                        max={3650}
+                        step={1}
+                        inputMode="numeric"
+                        value={logRetentionDays}
+                        onChange={(e) => setLogRetentionDays(e.target.value)}
+                        onBlur={handleSaveLogRetentionDays}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                e.currentTarget.blur();
+                            }
+                        }}
+                        placeholder={t('logRetentionDays.placeholder')}
+                        className="w-48 rounded-xl"
+                    />
+                    <span className="max-w-60 text-right text-[11px] leading-4 text-muted-foreground">
+                        {t('logRetentionDays.hint')}
+                    </span>
+                </div>
             </div>
 
             {/* 全局模型过滤 */}

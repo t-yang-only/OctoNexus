@@ -1,20 +1,58 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Brain, Clock, Cpu, Database, DollarSign, Gauge, KeyRound, Loader2, Square, Zap, Percent } from 'lucide-react';
+import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+    AlertCircle,
+    ArrowDown,
+    ArrowDownToLine,
+    ArrowRight,
+    ArrowUpFromLine,
+    Brain,
+    ChevronDown,
+    ChevronUp,
+    CircleOff,
+    Clock,
+    Database,
+    DatabaseZap,
+    DollarSign,
+    Gauge,
+    KeyRound,
+    Loader2,
+    MessageSquare,
+    Percent,
+    RotateCw,
+    Send,
+    SlidersHorizontal,
+    Square,
+    Timer,
+    Zap,
+    type LucideIcon,
+} from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import JsonView from '@uiw/react-json-view';
 import { githubDarkTheme } from '@uiw/react-json-view/githubDark';
 import { githubLightTheme } from '@uiw/react-json-view/githubLight';
 import { useTheme } from '@/provider/theme';
-import { type RelayLogOverview, useLogRequestBody, useLogResponseBody, useStopRequest } from '@/api/log';
-import { useGroup, useUpdateGroup } from '@/api/group';
+import {
+    isPendingStatus,
+    useDisableSiteModel,
+    useLogDetail,
+    useLogRequestBody,
+    useLogResponseBody,
+    useLogResponseBodyByLog,
+    useStopRequest,
+    type LogEntry,
+    type LogSiteActionTarget,
+    type LogSiteActionTargets,
+    type RequestState,
+} from '@/api/log';
 import { Protocol } from '@/api/channel';
 import { getModelIcon } from '@/lib/model-icons';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { toast } from 'sonner';
-import { MemberStatus } from '@/components/modules/group/MemberStatus';
 import {
     MorphingDialog,
     MorphingDialogTrigger,
@@ -38,9 +76,18 @@ function formatTime(value: string) {
     });
 }
 
-// formatMilliseconds 将毫秒转换为以秒为单位的耗时文本。
-function formatMilliseconds(value: number) {
-    return `${(Math.max(0, value) / 1000).toFixed(2)}s`;
+// formatDateTime 在详情中展示含日期的完整本地时间。
+function formatDateTime(value: string) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime()) || date.getUTCFullYear() === 1) return '--';
+    return date.toLocaleString(undefined, {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+    });
 }
 
 // formatRoundStartedAt 将服务端轮次开始时间格式化为本地时分秒.毫秒, 各部分固定补零。
@@ -55,99 +102,504 @@ function formatRoundStartedAt(value: string) {
     })}.${String(date.getMilliseconds()).padStart(3, '0')}`;
 }
 
+// formatDuration 将毫秒转换为带单位的耗时文本。
+function formatDuration(ms: number) {
+    if (ms < 1000) return `${Math.round(Math.max(0, ms))}ms`;
+    return `${(Math.max(0, ms) / 1000).toFixed(2)}s`;
+}
+
+// formatDurationCompact 压缩长耗时的小数位, 避免卡片指标过宽。
+function formatDurationCompact(ms: number) {
+    if (ms < 1000) return `${Math.round(Math.max(0, ms))}ms`;
+    const seconds = ms / 1000;
+    if (seconds < 10) return `${seconds.toFixed(2)}s`;
+    if (seconds < 100) return `${seconds.toFixed(1)}s`;
+    return `${Math.round(seconds)}s`;
+}
+
+// formatCompactTokenCount 把大词元数截断为 K/M 形式 (非四舍五入).
+function formatCompactTokenCount(value: number): string {
+    if (value < 1000) return value.toLocaleString();
+    const trunc = (n: number, decimals: number) => {
+        const factor = 10 ** decimals;
+        return (Math.floor(n * factor + 1e-9) / factor).toFixed(decimals);
+    };
+    if (value < 10000) return `${trunc(value / 1000, 2)}K`;
+    if (value < 1000000) return `${trunc(value / 1000, 1)}K`;
+    return `${trunc(value / 1000000, 2)}M`;
+}
+
+// formatCardTokens 控制卡片内词元数最多占用的字符宽度, 完整数值在详情底部展示。
+function formatCardTokens(value: number): string {
+    return value < 100000 ? value.toLocaleString() : formatCompactTokenCount(value);
+}
+
+// sanitizeErrorMessage 清理上游错误文本: 缩短 HTTP 前缀并把 HTML 错误页压成标题加摘要。
+function sanitizeErrorMessage(raw: string | undefined | null): string {
+    if (!raw) return '';
+    let text = raw.replace(/^upstream error:\s*(\d+):\s*/i, (_m, code) => `[HTTP ${code}] `);
+    if (/<\/?(html|body|head|title|div|p|h[1-6]|br|script|style)[\s>]/i.test(text)) {
+        const titleMatch = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const h1Match = text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+        const summarySource = titleMatch?.[1] || h1Match?.[1] || '';
+        const summary = summarySource
+            ? summarySource.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+            : '(HTML response)';
+        const stripped = text
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const detail = stripped.length > 500 ? `${stripped.slice(0, 500)}…` : stripped;
+        text = summary && detail && detail !== summary ? `${summary} — ${detail}` : (summary || detail || '(HTML response)');
+    }
+    return text;
+}
+
 // PROTOCOL_LABELS 是协议位值对应的界面标识, 与渠道页和分组页的授权标签同一套词。
-// 键是单个协议位而非掩码组合: 日志记录的是本次请求与本轮上游各自实际使用的那一个协议。
 const PROTOCOL_LABELS: Record<number, string> = {
     [Protocol.OpenAIChatCompletion]: 'Chat',
     [Protocol.OpenAIResponse]: 'Response',
     [Protocol.AnthropicMessage]: 'Message',
 };
 
-// LogMetrics 渲染时间、API Key、耗时、费用和 Token 指标; card 变体用于卡片栅格, footer 变体用于弹窗底部。
-function LogMetrics({ log, now, brandColor, variant }: { log: RelayLogOverview; now: number; brandColor: string; variant: 'card' | 'footer' }) {
+function protocolLabel(protocol: number) {
+    return PROTOCOL_LABELS[protocol] ?? '-';
+}
+
+// channelDisplay 统一渠道与 Key 的展示串, 后端 target_channel_key 已包含二者。
+function channelDisplay(log: LogEntry) {
+    const combined = log.target_channel_key?.trim();
+    if (combined) return combined;
+    const channel = log.channel_name?.trim() ?? '';
+    const key = log.key_name?.trim() ?? '';
+    if (channel && key) return `${channel} · ${key}`;
+    return channel || key || '-';
+}
+
+// AttemptStatus 是单轮尝试的展示状态; canceled 用于客户端取消的请求。
+type AttemptStatus = 'running' | 'success' | 'failed' | 'canceled' | 'skipped';
+
+// ObservedRound 保存卡片存留期间观察到的一轮上游请求状态。
+interface ObservedRound {
+    round: number;
+    channelKey: string;
+    modelName: string;
+    error: string;
+    sending: boolean;
+    startedAt: string;
+}
+
+// AttemptView 是适配 RequestLog 单行字段后的尝试视图; 后端不保存完整尝试数组,
+// 运行中从 SSE 快照累积, 持久化日志按 round 计数补齐缺失的早期轮次。
+interface AttemptView {
+    attempt_num: number;
+    channel_name: string;
+    model_name: string;
+    status: AttemptStatus;
+    msg: string;
+    duration: number; // 毫秒。
+}
+
+interface MergedAttempt extends AttemptView {
+    repeat: number;
+    lastAttemptNum: number;
+    totalDuration: number;
+}
+
+// mergeAdjacentAttempts 合并相邻且渠道/模型/状态/错误完全相同的尝试, 用 ×N 展示重复重试。
+function mergeAdjacentAttempts(attempts: AttemptView[]): MergedAttempt[] {
+    const merged: MergedAttempt[] = [];
+    for (const attempt of attempts) {
+        const last = merged[merged.length - 1];
+        if (
+            last
+            && last.channel_name === attempt.channel_name
+            && last.model_name === attempt.model_name
+            && last.status === attempt.status
+            && (last.msg ?? '') === (attempt.msg ?? '')
+        ) {
+            last.repeat += 1;
+            last.lastAttemptNum = attempt.attempt_num;
+            last.totalDuration += attempt.duration;
+            continue;
+        }
+        merged.push({
+            ...attempt,
+            repeat: 1,
+            lastAttemptNum: attempt.attempt_num,
+            totalDuration: attempt.duration,
+        });
+    }
+    return merged;
+}
+
+// finalAttemptStatus 把请求终态映射到尝试状态。
+function finalAttemptStatus(status: RequestState): AttemptStatus {
+    if (status === 'success') return 'success';
+    if (status === 'canceled') return 'canceled';
+    if (status === 'running' || status === 'committed') return 'running';
+    return 'failed';
+}
+
+// buildAttemptViews 根据当前日志与观察到的轮次构造尝试列表。
+function buildAttemptViews(log: LogEntry, observedRounds: ObservedRound[], fallbackChannel: string): AttemptView[] {
+    const total = Math.max(log.round || 0, ...observedRounds.map((round) => round.round), 1);
+    const byRound = new Map(observedRounds.map((round) => [round.round, round]));
+    const active = !log.persisted && isPendingStatus(log.status);
+    const views: AttemptView[] = [];
+    for (let round = 1; round <= total; round += 1) {
+        const observed = byRound.get(round);
+        const isFinal = round === total;
+        const status: AttemptStatus = isFinal ? (active ? 'running' : finalAttemptStatus(log.status)) : 'failed';
+        views.push({
+            attempt_num: round,
+            channel_name: observed?.channelKey || fallbackChannel,
+            model_name: observed?.modelName || log.target_model || log.model,
+            status,
+            msg: observed?.error || (isFinal ? log.error ?? '' : ''),
+            duration: isFinal && status !== 'running' ? Math.max(0, log.duration / 1_000_000) : 0,
+        });
+    }
+    return views;
+}
+
+// makeDisableTargetKey 为站点模型禁用目标生成稳定的比较键。
+function makeDisableTargetKey(target: LogSiteActionTarget | null | undefined) {
+    if (!target) return '';
+    return `${target.site_id}\u0000${target.account_id}\u0000${target.group_key}\u0000${target.model_name}`;
+}
+
+// resolveLogSiteActionTarget 从渠道级动作元数据中按日志模型名选取对应目标。
+// 后端 /site-action-targets 返回 {channelID: [target, ...]}, 一个渠道可能包含多个站点模型。
+function resolveLogSiteActionTarget(siteTargets: LogSiteActionTargets | null | undefined, log: LogEntry): LogSiteActionTarget | null {
+    if (!siteTargets) return null;
+    const attemptTargets = (siteTargets.attempt_targets ?? []).filter((target): target is LogSiteActionTarget => Boolean(target));
+    const candidates = [...attemptTargets];
+    if (siteTargets.legacy_error_target && !candidates.some((target) => makeDisableTargetKey(target) === makeDisableTargetKey(siteTargets.legacy_error_target))) {
+        candidates.push(siteTargets.legacy_error_target);
+    }
+    if (candidates.length === 0) return null;
+    const names = [log.target_model, log.model]
+        .map((value) => value?.trim().toLowerCase())
+        .filter((value): value is string => Boolean(value));
+    for (const name of names) {
+        const match = candidates.find((target) => target.model_name.trim().toLowerCase() === name);
+        if (match) return match;
+    }
+    // 请求尚未选出目标或目标名缺失时, 仅在只有一个候选目标时兜底, 避免禁错模型。
+    if (names.length === 0) {
+        const legacy = siteTargets.legacy_error_target;
+        if (legacy) return legacy;
+        if (candidates.length === 1) return candidates[0];
+    }
+    return null;
+}
+
+const ATTEMPT_STATUS_META: Record<AttemptStatus, {
+    labelKey: string;
+    badgeClassName: string;
+    containerClassName: string;
+    messageClassName: string;
+}> = {
+    success: {
+        labelKey: 'success',
+        badgeClassName: 'bg-primary/15 text-primary',
+        containerClassName: 'bg-primary/5 border-primary/20 hover:bg-primary/10',
+        messageClassName: 'text-primary/90 border-primary/30',
+    },
+    skipped: {
+        labelKey: 'skipped',
+        badgeClassName: 'bg-muted text-muted-foreground',
+        containerClassName: 'bg-muted/40 border-border/60 hover:bg-muted/60',
+        messageClassName: 'text-muted-foreground border-border/50',
+    },
+    failed: {
+        labelKey: 'failed',
+        badgeClassName: 'bg-destructive/15 text-destructive',
+        containerClassName: 'bg-destructive/5 border-destructive/20 hover:bg-destructive/10',
+        messageClassName: 'text-destructive/90 border-destructive/30',
+    },
+    canceled: {
+        labelKey: 'canceled',
+        badgeClassName: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+        containerClassName: 'bg-amber-500/5 border-amber-500/20 hover:bg-amber-500/10',
+        messageClassName: 'text-amber-700 dark:text-amber-300 border-amber-500/30',
+    },
+    running: {
+        labelKey: 'running',
+        badgeClassName: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+        containerClassName: 'bg-sky-500/5 border-sky-500/20 hover:bg-sky-500/10',
+        messageClassName: 'text-sky-700 dark:text-sky-300 border-sky-500/30',
+    },
+};
+
+// STATUS_CLASSES 为请求状态徽章提供配色。
+const STATUS_CLASSES: Record<RequestState, string> = {
+    running: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+    committed: 'bg-primary/15 text-primary',
+    success: 'bg-primary/15 text-primary',
+    failed: 'bg-destructive/15 text-destructive',
+    canceled: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+};
+
+function StatusBadge({ status }: { status: RequestState }) {
+    const t = useTranslations('log.status');
+    const active = status === 'running' || status === 'committed';
+    return (
+        <Badge variant="secondary" className={cn('shrink-0 gap-1 px-1.5 py-0 text-[11px] font-medium', STATUS_CLASSES[status])}>
+            {active ? <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" /> : null}
+            {t(status)}
+        </Badge>
+    );
+}
+
+// LiveDuration 以收到快照时的服务端耗时加上本地流逝时间估算运行中耗时。
+function LiveDuration({ log }: { log: LogEntry }) {
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    const startedMs = new Date(log.started_at).getTime();
+    const elapsed = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : 0;
+    return <>{formatDurationCompact(elapsed)}</>;
+}
+
+interface MetricItem {
+    key: string;
+    label: string;
+    Icon: LucideIcon;
+    iconClassName?: string;
+    iconStyle?: CSSProperties;
+    value: ReactNode;
+    valueClassName?: string;
+    cell?: string;
+}
+
+// LogMetrics 渲染日志指标: 请求与耗时、输入与缓存、输出与费用共 11 项。
+// card 变体只显示图标和数值并按容器宽度换行; footer 变体带文字标签兼作图例。
+function LogMetrics({ log, brandColor, variant }: { log: LogEntry; brandColor: string; variant: 'card' | 'footer' }) {
+    const t = useTranslations('log.card');
+    const pending = !log.persisted && isPendingStatus(log.status);
+    const apiKeyName = log.api_key_name?.trim() ?? '';
+    const promptTokens = log.usage.prompt_tokens;
+    const completionTokens = log.usage.completion_tokens;
     const cachedTokens = log.usage.prompt_tokens_details?.cached_tokens ?? 0;
-    // 缓存率取输入缓存占全部输入 Token 的比例, 无输入时为零。
-    const cacheRate = log.usage.prompt_tokens > 0 ? Math.round((cachedTokens / log.usage.prompt_tokens) * 100) : 0;
-    // 请求进行中显示实时总耗时; 结束后只显示实际响应阶段耗时, 提交前结束时回退到总耗时。
-    const requestActive = log.status === 'running' || log.status === 'committed';
-    const elapsedMs = requestActive
-        ? now - new Date(log.started_at).getTime()
-        : log.duration / 1_000_000;
+    const writeCachedTokens = log.usage.prompt_tokens_details?.write_cached_tokens ?? 0;
+    const nonCachedInput = Math.max(0, promptTokens - cachedTokens - writeCachedTokens);
+    const cacheRate = promptTokens > 0 ? Math.round((cachedTokens / promptTokens) * 100) : 0;
     const responseMs = (log.stream_duration || log.response_duration) / 1_000_000;
-    const duration = formatMilliseconds(!requestActive && responseMs > 0 ? responseMs : elapsedMs);
-    // 首字时间仅流式响应存在, 非流式或尚未提交时留空。
-    const firstToken = log.first_token_duration > 0 ? formatMilliseconds(log.first_token_duration / 1_000_000) : '-';
-    // 请求进行中使用同一份服务端快照中的字符数和流式传输时长, 结束后改用最终 Token 数。
-    const outputCount = requestActive ? log.output_chars : log.usage.completion_tokens;
+    const outputCount = pending ? log.output_chars : completionTokens;
     const outputSpeed = responseMs > 0 ? outputCount / (responseMs / 1000) : 0;
-    const outputSpeedUnit = requestActive ? 'c/s' : 't/s';
-    const metrics = [
-        { key: 'time', Icon: Clock, iconClassName: 'size-3.5 shrink-0', iconStyle: { color: brandColor } as CSSProperties, value: formatTime(log.started_at), cellClassName: 'whitespace-nowrap col-span-5 md:col-span-1' },
-        { key: 'apiKey', Icon: KeyRound, iconClassName: 'size-3.5 shrink-0 text-orange-500', value: log.api_key_name || '-', cellClassName: 'whitespace-nowrap col-span-5 md:col-span-1' },
-        { key: 'firstToken', Icon: Zap, iconClassName: 'size-3.5 shrink-0 text-amber-500', value: firstToken, cellClassName: 'whitespace-nowrap col-span-5 md:col-span-1' },
-        { key: 'duration', Icon: Cpu, iconClassName: 'size-3.5 shrink-0 text-blue-500', value: duration, cellClassName: 'whitespace-nowrap col-span-5 md:col-span-1' },
-        { key: 'prompt', Icon: ArrowDownToLine, iconClassName: 'size-3.5 shrink-0 text-green-500', value: (log.usage.prompt_tokens - cachedTokens).toLocaleString(), cellClassName: 'whitespace-nowrap col-span-4 md:col-span-1' },
-        { key: 'cached', Icon: Database, iconClassName: 'size-3.5 shrink-0 text-cyan-500', value: `${cachedTokens.toLocaleString()}`, cellClassName: 'whitespace-nowrap col-span-4 md:col-span-1' },
-        { key: 'cacheRate', Icon: Percent, iconClassName: 'size-3.5 shrink-0 text-teal-500', value: `${cacheRate}%`, valueClassName: 'tabular-nums', cellClassName: 'col-span-4 md:col-span-1' },
-        { key: 'completion', Icon: ArrowUpFromLine, iconClassName: 'size-3.5 shrink-0 text-purple-500', value: (requestActive ? log.output_chars.toLocaleString() : log.usage.completion_tokens.toLocaleString()), cellClassName: 'col-span-4 md:col-span-1' },
-        { key: 'cacheWrite', Icon: Database, iconClassName: 'size-3.5 shrink-0 text-orange-500', value: (log.usage.prompt_tokens_details?.write_cached_tokens ?? 0).toLocaleString(), cellClassName: 'whitespace-nowrap col-span-4 md:col-span-1' },
-        { key: 'speed', Icon: Gauge, iconClassName: 'size-3.5 shrink-0 text-sky-500', value: outputSpeed > 0 ? `${outputSpeed.toFixed(0)}${outputSpeedUnit}` : '-', cellClassName: 'whitespace-nowrap col-span-4 md:col-span-1' },
-        { key: 'cost', Icon: DollarSign, iconClassName: 'size-3.5 shrink-0 text-emerald-500', value: log.cost.toFixed(6), cellClassName: 'whitespace-nowrap col-span-4 md:col-span-1' },
+    const speedText = outputSpeed > 0 ? `${outputSpeed.toFixed(0)}${pending ? 'c/s' : 't/s'}` : '-';
+    const tokenValue = (value: number) => {
+        if (pending) return '-';
+        return variant === 'card' ? formatCardTokens(value) : value.toLocaleString();
+    };
+    const firstToken = log.first_token_duration > 0 ? formatDurationCompact(log.first_token_duration / 1_000_000) : '-';
+
+    const metrics: MetricItem[] = [
+        { key: 'time', label: t('time'), Icon: Clock, iconStyle: { color: brandColor }, value: formatTime(log.started_at), cell: 'col-span-5 @lg:col-span-2 @4xl:col-span-1' },
+        { key: 'apiKey', label: t('apiKey'), Icon: KeyRound, iconClassName: 'text-orange-500', value: apiKeyName || '-', cell: 'col-span-4' },
+        { key: 'firstToken', label: t('firstToken'), Icon: Zap, iconClassName: 'text-amber-500', value: firstToken, cell: 'order-2 @lg:order-none' },
+        { key: 'totalTime', label: t('totalTime'), Icon: Timer, iconClassName: 'text-blue-500', value: pending ? <LiveDuration log={log} /> : formatDurationCompact(log.duration / 1_000_000), cell: 'order-2 @lg:order-none' },
+        { key: 'tokenSpeed', label: t('tokenSpeed'), Icon: Gauge, iconClassName: 'text-sky-500', value: speedText, cell: 'order-2 @lg:order-none' },
+        { key: 'input', label: t('input'), Icon: ArrowDownToLine, iconClassName: 'text-green-500', value: tokenValue(nonCachedInput), cell: 'order-3 @lg:order-none' },
+        { key: 'cacheRead', label: t('cacheRead'), Icon: Database, iconClassName: 'text-cyan-500', value: tokenValue(cachedTokens), cell: 'order-3 @lg:order-none' },
+        { key: 'cacheRate', label: t('cacheRate'), Icon: Percent, iconClassName: 'text-teal-500', value: pending ? '-' : promptTokens > 0 ? `${cacheRate}%` : '-', cell: 'order-3 @lg:order-none' },
+        { key: 'cacheWrite', label: t('cacheWrite'), Icon: DatabaseZap, iconClassName: 'text-orange-500', value: tokenValue(writeCachedTokens), cell: 'order-3 @lg:order-none' },
+        { key: 'output', label: t('output'), Icon: ArrowUpFromLine, iconClassName: 'text-purple-500', value: pending ? formatCardTokens(log.output_chars) : tokenValue(completionTokens), cell: 'order-2 @lg:order-none' },
+        { key: 'cost', label: t('cost'), Icon: DollarSign, iconClassName: 'text-emerald-500', value: pending ? '-' : log.cost.toFixed(6), valueClassName: 'whitespace-nowrap font-medium text-emerald-600 dark:text-emerald-400', cell: 'order-1 @lg:order-none' },
     ];
 
-    return metrics.map((metric) => (
-        <div
-            key={metric.key}
-            title={metric.key === 'apiKey' ? log.api_key_name : undefined}
-            className={cn('flex min-w-0 items-center gap-1.5', variant === 'card' && metric.cellClassName)}
-        >
-            <metric.Icon className={metric.iconClassName} style={metric.iconStyle} />
-            <span>{metric.value}</span>
-        </div>
-    ));
+    return metrics
+        .filter((metric) => variant === 'card' || metric.key !== 'apiKey' || apiKeyName)
+        .map((metric) => (
+            <div
+                key={metric.key}
+                title={metric.key === 'apiKey' && apiKeyName ? `${metric.label}: ${apiKeyName}` : metric.label}
+                className={cn('flex min-w-0 items-center gap-1.5', variant === 'card' && cn('col-span-3 @lg:col-span-1', metric.cell))}
+            >
+                <metric.Icon aria-hidden="true" className={cn('size-3.5 shrink-0', metric.iconClassName)} style={metric.iconStyle} />
+                {variant === 'footer' && metric.key !== 'time' && metric.key !== 'apiKey' ? <span>{metric.label}</span> : null}
+                <span className={metric.valueClassName ?? 'truncate'}>{metric.value}</span>
+            </div>
+        ));
 }
 
-// ObservedRound 保存弹窗打开期间观察到的一轮上游请求状态。
-interface ObservedRound {
-    round: number; // 当前请求内递增的轮次序号。
-    channelKey: string; // 本轮实际请求的渠道名称和 Key 名称, 以空格分隔。
-    error: string; // 本轮最近一次上游错误。
-    sending: boolean; // 本轮是否仍在等待上游响应。
-    startedAt: string; // 服务端记录的本轮开始时间。
+// ReasoningEffortBadge 展示生效的上游思考等级; 客户端原始值不同时以琥珀色描边和小图标提示覆盖。
+function ReasoningEffortBadge({ effort, clientEffort }: { effort?: string; clientEffort?: string }) {
+    const t = useTranslations('log.card');
+    const effective = (effort ?? '').trim();
+    const client = (clientEffort ?? '').trim();
+    if (!effective && !client) return null;
+    const display = effective || client;
+    const overridden = Boolean(effective && client && effective.toLowerCase() !== client.toLowerCase());
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Badge
+                    variant="secondary"
+                    className={cn(
+                        'max-w-36 shrink-0 gap-1 px-1.5 py-0 text-xs text-violet-700 dark:text-violet-300',
+                        overridden
+                            ? 'bg-amber-500/15 ring-1 ring-amber-500/40'
+                            : 'bg-violet-500/10',
+                    )}
+                >
+                    <Brain aria-hidden="true" className="size-3.5 shrink-0" />
+                    <span className="truncate">{display}</span>
+                    {overridden ? <SlidersHorizontal aria-hidden="true" className="size-3 shrink-0" /> : null}
+                </Badge>
+            </TooltipTrigger>
+            <TooltipContent>
+                {overridden ? t('reasoningOverride', { client, effective }) : t('reasoningEffort')}
+            </TooltipContent>
+        </Tooltip>
+    );
 }
 
-// JsonContent 渲染请求或响应正文, 能解析为 JSON 时使用折叠视图, 否则按纯文本展示。
-function JsonContent({ content, fallbackText }: { content: string | object | undefined; fallbackText: string }) {
+interface RetryBadgeWithTooltipProps {
+    channelName: string;
+    brandColor: string;
+    attempts: AttemptView[];
+    pending?: boolean;
+}
+
+// RetryBadgeWithTooltip 展示渠道徽章与多轮尝试摘要, 悬浮时列出合并后的尝试明细。
+function RetryBadgeWithTooltip({ channelName, brandColor, attempts, pending }: RetryBadgeWithTooltipProps) {
+    const t = useTranslations('log.card');
+    const merged = useMemo(() => mergeAdjacentAttempts(attempts), [attempts]);
+
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Badge
+                    variant="secondary"
+                    className="max-w-56 shrink-0 cursor-help gap-1 px-1.5 py-0 text-xs"
+                    style={{ backgroundColor: `${brandColor}15`, color: brandColor }}
+                >
+                    {pending ? (
+                        <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin opacity-80" />
+                    ) : (
+                        <RotateCw aria-hidden="true" className="size-3 shrink-0 opacity-80" />
+                    )}
+                    <span className="truncate">{channelName}</span>
+                    {attempts.length > 1 ? <span className="shrink-0 tabular-nums opacity-80">×{attempts.length}</span> : null}
+                </Badge>
+            </TooltipTrigger>
+            <TooltipContent
+                side="bottom"
+                className="max-w-96 whitespace-normal rounded-2xl border border-border bg-card p-2 text-card-foreground shadow-xl [&>svg]:fill-card"
+            >
+                <div className="flex flex-col gap-1">
+                    {merged.map((attempt, index) => {
+                        const meta = ATTEMPT_STATUS_META[attempt.status];
+                        const message = sanitizeErrorMessage(attempt.msg);
+                        return (
+                            <div key={`${attempt.attempt_num}-${attempt.lastAttemptNum}-${attempt.channel_name}-${attempt.model_name}-${index}`} className="flex flex-col gap-1">
+                                <div className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted/50">
+                                    <Badge className={cn('h-5 shrink-0 border-0 px-1.5 text-[10px] font-bold uppercase shadow-none', meta.badgeClassName)}>
+                                        {t(meta.labelKey)}
+                                    </Badge>
+                                    <div className="flex min-w-0 flex-1 flex-col">
+                                        <span className="truncate text-xs font-semibold text-foreground">{attempt.channel_name || '-'}</span>
+                                        <span className="truncate text-[10px] text-muted-foreground">
+                                            {attempt.model_name || '-'}
+                                            {attempt.status === 'running' ? '' : ` • ${formatDuration(attempt.totalDuration)}`}
+                                        </span>
+                                    </div>
+                                    {attempt.repeat > 1 ? (
+                                        <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px] font-semibold tabular-nums">
+                                            ×{attempt.repeat}
+                                        </Badge>
+                                    ) : null}
+                                </div>
+                                {message ? (
+                                    <div className={cn('mx-1.5 line-clamp-3 border-l-2 pl-2 text-[10px] leading-relaxed whitespace-pre-wrap wrap-break-word', meta.messageClassName)}>
+                                        {message}
+                                    </div>
+                                ) : null}
+                                {index < merged.length - 1 ? (
+                                    <div className="flex justify-center py-0.5">
+                                        <ArrowDown aria-hidden="true" className="size-3 text-muted-foreground/30" />
+                                    </div>
+                                ) : null}
+                            </div>
+                        );
+                    })}
+                </div>
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+// DeferredJsonContent 在弹窗打开且展开动画结束后再解析正文; JSON 使用折叠视图, 文本/占位符按等宽文本展示。
+function DeferredJsonContent({ content, fallbackText, isLoading }: { content: string | undefined; fallbackText: string; isLoading?: boolean }) {
     const { resolvedTheme } = useTheme();
+    const { isOpen } = useMorphingDialog();
+    const [ready, setReady] = useState(false);
 
     const parsed = useMemo(() => {
-        if (content === undefined || content === '') return null;
-        if (typeof content !== 'string') return { isJson: true, data: content };
+        if (content === undefined || content === null || content.trim() === '') return null;
         try {
-            return { isJson: true, data: JSON.parse(content) as object };
+            const data: unknown = JSON.parse(content);
+            if (data !== null && typeof data === 'object') {
+                return { kind: 'json' as const, data };
+            }
+            return { kind: 'text' as const, text: content };
         } catch {
-            return { isJson: false, data: content };
+            return { kind: 'text' as const, text: content };
         }
     }, [content]);
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const timer = window.setTimeout(() => setReady(true), 300);
+        return () => window.clearTimeout(timer);
+    }, [isOpen]);
+
+    if (!isOpen) return null;
+
+    if (!ready) {
+        return (
+            <div className="flex h-full min-h-24 items-center justify-center p-4">
+                <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
+            </div>
+        );
+    }
+
     if (!parsed) {
         return (
-            <pre className="p-4 text-xs text-muted-foreground whitespace-pre-wrap wrap-break-word leading-relaxed">
-                {fallbackText}
+            <pre className="p-4 text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-muted-foreground">
+                {isLoading ? '…' : fallbackText}
             </pre>
         );
     }
 
-    if (!parsed.isJson) {
+    if (parsed.kind === 'text') {
+        const placeholder = /^<.*(?:omitted|bytes).*>$/i.test(parsed.text.trim());
         return (
-            <pre className="p-4 text-xs text-muted-foreground whitespace-pre-wrap wrap-break-word font-mono leading-relaxed animate-in fade-in duration-200">
-                {parsed.data as string}
+            <pre className={cn(
+                'animate-in fade-in p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-break-word duration-200',
+                placeholder ? 'italic text-muted-foreground/80' : 'text-muted-foreground',
+            )}>
+                {parsed.text}
             </pre>
         );
     }
 
     return (
-        <div className="p-4 animate-in fade-in duration-200">
+        <div className="animate-in fade-in p-4 duration-200">
             <JsonView
                 value={parsed.data as object}
                 style={{
@@ -164,419 +616,634 @@ function JsonContent({ content, fallbackText }: { content: string | object | und
     );
 }
 
-// LogDetail 渲染日志详情弹窗内容, 仅在弹窗打开期间挂载, 由此避免列表中的卡片持有详情查询和状态。
-function LogDetail({ log, now, errorRounds }: { log: RelayLogOverview; now: number; errorRounds: ObservedRound[] }) {
+// AttemptDisableButton 在站点操作元数据可用时呈现禁用模型入口, 缺失或不允许操作时自动隐藏。
+function AttemptDisableButton({
+    target,
+    pending,
+    onDisable,
+}: {
+    target: LogSiteActionTarget | null;
+    pending: boolean;
+    onDisable: (target: LogSiteActionTarget) => void;
+}) {
     const t = useTranslations('log.card');
-    const statusT = useTranslations('log.status');
-    const [leftTab, setLeftTab] = useState<'request' | 'group'>('group');
-    const [rounds, setRounds] = useState<ObservedRound[]>(errorRounds);
-    const [observedRoundKey, setObservedRoundKey] = useState(''); // observedRoundKey 是已记入 rounds 的最近一次日志快照, 用于跳过重复渲染。
-    const [detailReady, setDetailReady] = useState(false); // 展开动画结束后才允许加载详情数据。
-    const [switchingItemId, setSwitchingItemId] = useState<number | null>(null);
-    const requestBody = useLogRequestBody(log.id, log.started_at, detailReady && leftTab === 'request');
-    const responseBody = useLogResponseBody(log.id, log.started_at, detailReady && log.status === 'success');
-    const { data: activeGroup } = useGroup(log.group_id, detailReady, detailReady);
-    const updateActiveItem = useUpdateGroup();
+    if (!target?.can_disable_model) return null;
+
+    const tooltipLabel = target.model_disabled
+        ? t('disabled')
+        : pending
+            ? t('disabling')
+            : t('disableModel');
+
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <button
+                    type="button"
+                    disabled={pending || target.model_disabled}
+                    onClick={() => onDisable(target)}
+                    aria-label={tooltipLabel}
+                    className={cn(
+                        'inline-flex size-7 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-60',
+                        target.model_disabled
+                            ? 'text-destructive hover:bg-destructive/10'
+                            : 'text-muted-foreground hover:bg-destructive/10 hover:text-destructive',
+                    )}
+                >
+                    {pending ? (
+                        <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                    ) : (
+                        <CircleOff aria-hidden="true" className="size-4" />
+                    )}
+                </button>
+            </TooltipTrigger>
+            <TooltipContent>{tooltipLabel}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+interface LogDetailProps {
+    log: LogEntry;
+    attempts: AttemptView[];
+    observedRounds: ObservedRound[];
+    finalTarget: LogSiteActionTarget | null;
+    disablePendingKey: string | null;
+    onDisable: (target: LogSiteActionTarget) => void;
+}
+
+// LogDetail 渲染日志详情弹窗内容, 仅在弹窗打开期间挂载, 由此避免列表中的卡片持有详情查询和状态。
+function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingKey, onDisable }: LogDetailProps) {
+    const t = useTranslations('log.card');
+    const [bodyTab, setBodyTab] = useState<'request' | 'response'>('request');
+    const [detailReady, setDetailReady] = useState(false);
+    const [diagnosticExpanded, setDiagnosticExpanded] = useState(() => {
+        const hasError = Boolean(log.error);
+        return hasError || attempts.length > 1 || observedRounds.length > 1;
+    });
     const stopRequest = useStopRequest();
+
     const actualModel = log.target_model || log.model;
     const { Icon, className: iconClassName, color: brandColor } = getModelIcon(actualModel);
-    const errorText = log.error ?? '';
-    const requestFailed = log.status === 'failed' || log.status === 'canceled';
-    const responseCommitted = log.status === 'committed';
-    const requestActive = log.status === 'running' || responseCommitted;
-    const showRounds = log.status === 'running' || (requestFailed && rounds.length > 0);
-    const isWaitingForSelection = log.status === 'running' && !log.sending && activeGroup?.mode === 'manual' && activeGroup.runtime.current_item_id === 0; // isWaitingForSelection 表示手动模式请求正等待选择渠道。
+    const channelName = channelDisplay(log);
+    const isPending = !log.persisted && isPendingStatus(log.status);
+    const terminalFailed = log.status === 'failed' || log.status === 'canceled';
+    const requestActive = isPending;
+    const canStopRound = !log.persisted && log.status === 'running' && log.sending && log.round > 0;
+    const effectiveEffort = (log.reasoning_effort ?? '').trim();
+    const clientEffort = (log.client_reasoning_effort ?? '').trim();
+    const overridden = Boolean(effectiveEffort && clientEffort && effectiveEffort.toLowerCase() !== clientEffort.toLowerCase());
+    const mergedAttempts = useMemo(() => mergeAdjacentAttempts(attempts), [attempts]);
+    const totalRounds = attempts.length;
 
-    // 让弹窗先完成展开动画, 避免详情请求及其状态更新占用动画起步帧。
+    // 展开动画结束后再触发正文查询, 避免详情请求与状态更新占用动画起步帧。
     useEffect(() => {
-        const timer = window.setTimeout(() => setDetailReady(true), 600);
+        const timer = window.setTimeout(() => setDetailReady(true), 400);
         return () => window.clearTimeout(timer);
     }, []);
 
-    // 按轮次记录本次打开期间观察到的上游请求状态, 最新一轮排在最前。
-    // 轮次来自逐次推送的日志, 需在渲染期比对已记录的快照累积, 不能仅由当前 log 推导。
-    const roundKey = log.round === 0 ? '' : `${log.round}:${log.target_channel_key}:${log.sending}:${errorText}`;
-    if (roundKey !== '' && roundKey !== observedRoundKey) {
-        setObservedRoundKey(roundKey);
-        setRounds((current) => {
-            if (!log.sending && current.every((item) => item.round !== log.round)) return current;
-            const previous = current.find((item) => item.round === log.round);
-            const startedAt = previous?.startedAt ?? log.round_started_at;
-            return [
-                {
-                    round: log.round,
-                    channelKey: log.target_channel_key,
-                    error: errorText,
-                    sending: log.sending,
-                    startedAt,
-                },
-                ...current.filter((item) => item.round !== log.round),
-            ];
-        });
-    }
+    // 请求体: 持久化日志读取详情接口, 实时请求按进程内请求 ID 读取内存正文。
+    const persistedDetail = useLogDetail(log.log_id, detailReady && log.persisted && bodyTab === 'request');
+    const liveRequestBody = useLogRequestBody(log.request_id, log.started_at, detailReady && !log.persisted && bodyTab === 'request');
+    // 响应体: 持久化日志按日志主键只取响应体; 实时请求在终态后按进程内请求 ID 读取。
+    const persistedResponse = useLogResponseBodyByLog(log.log_id, detailReady && log.persisted && bodyTab === 'response');
+    const liveResponseBody = useLogResponseBody(log.request_id, log.started_at, detailReady && !log.persisted && bodyTab === 'response' && !isPending);
+
+    const requestQuery = log.persisted ? persistedDetail : liveRequestBody;
+    const responseQuery = log.persisted ? persistedResponse : liveResponseBody;
+    const requestContent = log.persisted ? persistedDetail.data?.request_body : liveRequestBody.data;
+    const responseContent = log.persisted ? persistedResponse.data : liveResponseBody.data;
+
+    const hasError = Boolean(log.error);
+    const showDiagnosticPanel = hasError || terminalFailed || totalRounds > 1 || observedRounds.length > 1;
+    const diagnosticTitle = totalRounds > 1 || observedRounds.length > 1 ? t('retryDetails') : t('errorInfo');
+    const DiagnosticIcon = totalRounds > 1 || observedRounds.length > 1 ? RotateCw : AlertCircle;
+
+    const stopRound = async () => {
+        try {
+            await stopRequest.mutateAsync({ requestId: log.request_id, round: log.round });
+        } catch (cause) {
+            toast.error(t('stopFailed'), { description: cause instanceof Error ? cause.message : undefined });
+        }
+    };
+
+    const cancelRequest = async () => {
+        try {
+            await stopRequest.mutateAsync({ requestId: log.request_id });
+        } catch (cause) {
+            toast.error(t('cancelFailed'), { description: cause instanceof Error ? cause.message : undefined });
+        }
+    };
 
     return (
-        <MorphingDialogContent className="relative w-[calc(100vw-2rem)] md:w-[80vw] bg-card text-card-foreground px-6 py-4 rounded-3xl h-[calc(100vh-2rem)] flex flex-col overflow-hidden">
-            <MorphingDialogClose className="top-4 right-5 text-muted-foreground hover:text-foreground transition-colors" />
-            <MorphingDialogTitle className="flex flex-wrap items-center gap-2 mb-3 text-sm">
-                <span className="flex min-w-0 items-center gap-2 w-full md:w-auto">
+        <MorphingDialogContent className="relative flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl bg-card px-6 py-4 text-card-foreground md:w-[80vw]">
+            <MorphingDialogClose className="top-4 right-5 text-muted-foreground transition-colors hover:text-foreground" />
+            <MorphingDialogTitle className="mb-2 flex min-w-0 shrink-0 flex-col gap-2 pr-10 text-sm">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Icon aria-hidden="true" className={cn('hidden shrink-0 md:block', iconClassName)} width={28} height={28} />
-                    <span className="shrink-0 text-xs text-muted-foreground/70"><span className="md:hidden">{PROTOCOL_LABELS[log.protocol]?.charAt(0) ?? '-'}</span><span className="hidden md:inline">{PROTOCOL_LABELS[log.protocol] ?? '-'}</span></span>
-                    <span className="min-w-0 truncate font-semibold text-card-foreground">{log.model || t('unknownModel')}</span>
-                    {log.reasoning_effort && (
-                        <Badge variant="outline" className="max-w-32 bg-violet-500/10 px-1.5 py-0 text-xs text-violet-700 dark:text-violet-300">
-                            <Brain aria-hidden="true" />
-                            <span className="truncate">{log.reasoning_effort}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground/70" title={t('clientProtocol')}><span className="md:hidden">{protocolLabel(log.protocol).charAt(0)}</span><span className="hidden md:inline">{protocolLabel(log.protocol)}</span></span>
+                    <span className="min-w-0 truncate font-semibold text-card-foreground" title={log.model}>{log.model || t('unknownModel')}</span>
+                    <ReasoningEffortBadge effort={log.reasoning_effort} clientEffort={log.client_reasoning_effort} />
+                    <StatusBadge status={log.status} />
+                    <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/50" />
+                    <span className="shrink-0 text-xs text-muted-foreground/70" title={t('targetProtocol')}><span className="md:hidden">{protocolLabel(log.target_protocol).charAt(0)}</span><span className="hidden md:inline">{protocolLabel(log.target_protocol)}</span></span>
+                    {totalRounds > 1 || isPending ? (
+                        <RetryBadgeWithTooltip channelName={channelName} brandColor={brandColor} attempts={attempts} pending={isPending} />
+                    ) : (
+                        <Badge variant="secondary" className="max-w-56 shrink-0 truncate px-1.5 py-0 text-xs" style={{ backgroundColor: `${brandColor}15`, color: brandColor }} title={channelName}>
+                            {channelName}
                         </Badge>
                     )}
-                    {log.status === 'running' || responseCommitted
-                        ? <Loader2 className={cn('size-3.5 animate-spin', log.status === 'committed' ? 'text-green-500' : log.round > 1 ? 'text-red-500' : 'text-muted-foreground/50')} />
-                        : <ArrowRight className="size-3.5 text-muted-foreground/50" />}
-                </span>
-                <span className="flex items-center gap-2 w-full md:w-auto">
-                    <span className="text-xs text-muted-foreground/70"><span className="md:hidden">{PROTOCOL_LABELS[log.target_protocol]?.charAt(0) ?? '-'}</span><span className="hidden md:inline">{PROTOCOL_LABELS[log.target_protocol] ?? '-'}</span></span>
-                    <Badge
-                        variant="secondary"
-                        className="text-xs px-1.5 py-0"
-                        style={{ backgroundColor: `${brandColor}15`, color: brandColor }}
-                    >
-                        {log.target_channel_key || '-'}
-                    </Badge>
-                    <span className="text-muted-foreground">{actualModel}</span>
-                </span>
+                    <span className="min-w-0 truncate text-muted-foreground" title={actualModel}>{actualModel}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                    <span className="inline-flex min-w-0 items-center gap-1" title={t('channel')}>
+                        <KeyRound aria-hidden="true" className="size-3 shrink-0" />
+                        <span className="shrink-0">{t('channel')}:</span>
+                        <span className="truncate font-medium text-card-foreground">{channelName}</span>
+                    </span>
+                    <span className="inline-flex min-w-0 items-center gap-1" title={t('target')}>
+                        <span className="shrink-0">{t('target')}:</span>
+                        <span className="truncate font-medium text-card-foreground">{actualModel}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1" title={t('protocol')}>
+                        <span>{t('protocol')}:</span>
+                        <span className="font-medium text-card-foreground">{protocolLabel(log.protocol)} → {protocolLabel(log.target_protocol)}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1" title={t('apiKey')}>
+                        <span>{t('apiKey')}:</span>
+                        <span className="font-medium text-card-foreground">{log.api_key_name || '-'}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1" title={t('requestId')}>
+                        <span>{t('requestId')}:</span>
+                        <span className="font-medium tabular-nums text-card-foreground">#{log.request_id}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1" title={t('round')}>
+                        <span>{t('round')}:</span>
+                        <span className="font-medium tabular-nums text-card-foreground">{log.round}</span>
+                    </span>
+                    <span className="tabular-nums" title={t('startedAt')}>{formatDateTime(log.started_at)}</span>
+                    {(canStopRound || requestActive) ? (
+                        <span className="ml-auto flex items-center gap-1.5">
+                            {canStopRound ? (
+                                <button
+                                    type="button"
+                                    disabled={stopRequest.isPending}
+                                    onClick={() => void stopRound()}
+                                    className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                                >
+                                    {stopRequest.isPending ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Square aria-hidden="true" className="size-3.5" />}
+                                    {t('stopRound')}
+                                </button>
+                            ) : null}
+                            {requestActive ? (
+                                <button
+                                    type="button"
+                                    disabled={stopRequest.isPending}
+                                    onClick={() => void cancelRequest()}
+                                    className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                                >
+                                    {stopRequest.isPending ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Square aria-hidden="true" className="size-3.5" />}
+                                    {t('cancelRequest')}
+                                </button>
+                            ) : null}
+                        </span>
+                    ) : null}
+                </div>
             </MorphingDialogTitle>
 
-            <MorphingDialogDescription className="flex-1 min-h-0">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-full min-h-0">
-                    <div className="flex flex-col rounded-2xl border border-border bg-muted/30 overflow-hidden min-h-0">
-                        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/50 pl-1 pr-3 md:pr-4">
-                            <Tabs value={leftTab} onValueChange={(value) => setLeftTab(value as 'request' | 'group')}>
-                                <TabsList variant="text" className="p-0">
-                                    <TabsTrigger value="group" className="pr-0">
-                                        {t('group')}
-                                    </TabsTrigger>
-                                    <span aria-hidden="true" className="mx-1 inline-flex h-full -translate-y-px items-center text-sm font-medium leading-none text-muted-foreground/50">/</span>
-                                    <TabsTrigger value="request" className="pl-0">
-                                        {t('requestContent')}
-                                    </TabsTrigger>
-                                </TabsList>
-                            </Tabs>
-                            {leftTab === 'request' && (
-                                <Badge variant="secondary" className="ml-auto text-xs">
-                                    {(log.usage.prompt_tokens - (log.usage.prompt_tokens_details?.cached_tokens ?? 0)).toLocaleString()} {t('tokens')}
-                                </Badge>
+            <MorphingDialogDescription className="flex min-h-0 flex-1 flex-col gap-3">
+                {showDiagnosticPanel ? (
+                    <div className={cn(
+                        'flex max-h-[40%] min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl border',
+                        hasError ? 'border-destructive/20 bg-destructive/5' : 'border-border/50 bg-secondary/30',
+                    )}>
+                        <button
+                            type="button"
+                            onClick={() => setDiagnosticExpanded((value) => !value)}
+                            aria-expanded={diagnosticExpanded}
+                            className={cn(
+                                'flex w-full shrink-0 cursor-pointer items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-muted/50',
+                                hasError && 'hover:bg-destructive/10',
                             )}
-                        </div>
-                        <div className="flex-1 overflow-auto min-h-0">
-                            {!detailReady ? (
-                                <div className="flex h-full items-center justify-center">
-                                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                                </div>
-                            ) : leftTab === 'request' ? (
-                                requestBody.isLoading ? (
-                                    <div className="flex h-full items-center justify-center">
-                                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                                    </div>
-                                ) : requestBody.error ? (
-                                    <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-xs text-destructive">
-                                        <AlertCircle className="size-5" />
-                                        <span>{t('detailUnavailable')}</span>
-                                    </div>
-                                ) : (
-                                    <JsonContent content={requestBody.data} fallbackText={t('noRequestContent')} />
-                                )
-                            ) : !activeGroup ? (
-                                <div className="flex h-full items-center justify-center px-4 text-xs text-muted-foreground">
-                                    {t('groupUnavailable')}
-                                </div>
-                            ) : !activeGroup.items.length ? (
-                                <div className="flex h-full items-center justify-center px-4 text-xs text-muted-foreground">
-                                    {t('noGroupItems')}
-                                </div>
-                            ) : (
-                                <div className="divide-y divide-border">
-                                    {activeGroup.items.map((item) => {
-                                        const { Icon: ItemIcon, className: itemIconClassName } = getModelIcon(item.model_name);
-                                        const itemCurrent = switchingItemId !== null
-                                            ? item.id === switchingItemId
-                                            : activeGroup.runtime.current_item_id === item.id;
-                                        return (
-                                            <button
-                                                key={item.id}
-                                                type="button"
-                                                aria-pressed={itemCurrent}
-                                                disabled={activeGroup.mode === 'failover' || switchingItemId !== null || stopRequest.isPending}
-                                                onClick={async () => {
-                                                    if (activeGroup.mode === 'failover') return;
-                                                    setSwitchingItemId(item.id);
-                                                    const isCurrent = activeGroup.runtime.current_item_id === item.id;
-                                                    try {
-                                                        await updateActiveItem.mutateAsync({ id: activeGroup.id, active_item_id: isCurrent ? 0 : item.id });
-                                                        if (log.sending) {
-                                                            await stopRequest.mutateAsync({ requestId: log.id, round: log.round });
-                                                        }
-                                                        toast.success(isCurrent ? t('channelCleared') : t('channelChanged'));
-                                                    } catch (cause) {
-                                                        toast.error(t('channelChangeFailed'), { description: cause instanceof Error ? cause.message : undefined });
-                                                    } finally {
-                                                        setSwitchingItemId(null);
-                                                    }
-                                                }}
-                                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
-                                            >
-                                                <ItemIcon aria-hidden="true" className={itemIconClassName} width={20} height={20} />
-                                                <span className="min-w-0 flex-1">
-                                                    <span className="block truncate font-semibold text-foreground">
-                                                        {item.model_name}
-                                                    </span>
-                                                    <span className="block truncate text-[11px] text-muted-foreground">
-                                                        {item.key_name ? `${item.channel_name} · ${item.key_name}` : item.channel_name}
-                                                    </span>
-                                                </span>
-                                                <MemberStatus group={activeGroup} itemId={item.id} now={now} active={itemCurrent} />
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col rounded-2xl border border-border bg-muted/30 overflow-hidden min-h-0">
-                        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/50 px-3 md:px-4">
-                            <span className="text-sm font-medium text-card-foreground">
-                                {isWaitingForSelection ? t('waitingChannelSelection') : showRounds ? t('retryDetails') : requestFailed ? t('errorInfo') : t('responseContent')}
+                        >
+                            <DiagnosticIcon aria-hidden="true" className={cn('size-4 shrink-0', hasError ? 'text-destructive' : 'text-muted-foreground')} />
+                            <span className={cn('text-sm font-medium', hasError ? 'text-destructive' : 'text-secondary-foreground')}>
+                                {diagnosticTitle}
                             </span>
-                            <div className="ml-auto flex items-center gap-2">
-                                {log.status === 'running' && log.sending && activeGroup?.mode === 'manual' && (
-                                    <button
-                                        type="button"
-                                        disabled={stopRequest.isPending}
-                                        onClick={async () => {
-                                            try {
-                                                await stopRequest.mutateAsync({ requestId: log.id, round: log.round });
-                                            } catch (cause) {
-                                                toast.error(t('stopFailed'), { description: cause instanceof Error ? cause.message : undefined });
-                                            }
-                                        }}
-                                        className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                            <span className="ml-auto flex items-center gap-2">
+                                {totalRounds > 1 ? (
+                                    <Badge
+                                        variant="outline"
+                                        className={cn(
+                                            'border-0 text-xs',
+                                            hasError ? 'bg-destructive/10 text-destructive' : 'bg-secondary text-secondary-foreground',
+                                        )}
                                     >
-                                        {stopRequest.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3.5" />}
-                                        {t('stopRound')}
-                                    </button>
-                                )}
-                                {requestActive && (
-                                    <button
-                                        type="button"
-                                        disabled={stopRequest.isPending}
-                                        onClick={async () => {
-                                            try {
-                                                await stopRequest.mutateAsync({ requestId: log.id });
-                                            } catch (cause) {
-                                                toast.error(t('cancelFailed'), { description: cause instanceof Error ? cause.message : undefined });
-                                            }
-                                        }}
-                                        className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-                                    >
-                                        {stopRequest.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3.5" />}
-                                        {t('cancelRequest')}
-                                    </button>
-                                )}
-                                {!requestFailed && !(log.status === 'running' && log.sending && activeGroup?.mode === 'manual') && (
-                                    <Badge variant="secondary" className="text-xs">
-                                        {responseCommitted
-                                            ? statusT('committed')
-                                            : `${log.usage.completion_tokens.toLocaleString()} ${t('tokens')}`}
+                                        {t('attemptsCount', { count: totalRounds })}
                                     </Badge>
-                                )}
-                            </div>
-                        </div>
-                        <div className="min-h-0 flex-1 overflow-auto">
-                            {!detailReady ? (
-                                <div className="flex h-full items-center justify-center">
-                                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                                </div>
-                            ) : isWaitingForSelection ? (
-                                <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
-                                    <Loader2 className="size-4 animate-spin" />
-                                    {t('waitingChannelSelection')}
-                                </div>
-                            ) : showRounds ? (
-                                rounds.length ? (
-                                    <div className="divide-y divide-border">
-                                        {rounds.map((round) => (
-                                            <div key={round.round} className="flex flex-col gap-1.5 px-3 py-2.5 text-xs">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="shrink-0 tabular-nums text-muted-foreground">{formatRoundStartedAt(round.startedAt)}</span>
-                                                    <span className="shrink-0 text-muted-foreground">{t('retryIndex', { index: round.round })}</span>
-                                                    <span className="shrink-0 font-semibold text-foreground">{round.channelKey || '-'}</span>
-                                                    {round.sending ? (
-                                                        <Loader2 className="ml-auto size-3.5 animate-spin text-muted-foreground" />
-                                                    ) : round.error ? (
-                                                        <CopyIconButton
-                                                            text={round.error}
-                                                            className="ml-auto p-1 rounded-md text-destructive/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
-                                                            copyIconClassName="size-3.5"
-                                                            checkIconClassName="size-3.5"
-                                                        />
+                                ) : null}
+                                {diagnosticExpanded ? <ChevronUp aria-hidden="true" className="size-4 text-muted-foreground" /> : <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />}
+                            </span>
+                        </button>
+
+                        {diagnosticExpanded ? (
+                            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-2.5 md:p-3">
+                                {log.error ? (
+                                    <div className="relative pl-1">
+                                        <div className="absolute right-0 top-0">
+                                            <CopyIconButton
+                                                text={log.error}
+                                                className="rounded-md p-1 text-destructive/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                                copyIconClassName="size-4"
+                                                checkIconClassName="size-4"
+                                            />
+                                        </div>
+                                        <p className="pr-8 text-sm leading-relaxed text-destructive whitespace-pre-wrap wrap-break-word">
+                                            {sanitizeErrorMessage(log.error)}
+                                        </p>
+                                    </div>
+                                ) : null}
+
+                                {mergedAttempts.length > 0 ? (
+                                    <div className="flex flex-col gap-2">
+                                        {mergedAttempts.map((attempt, idx) => {
+                                            const meta = ATTEMPT_STATUS_META[attempt.status];
+                                            const message = sanitizeErrorMessage(attempt.msg);
+                                            const isFinalAttempt = attempt.lastAttemptNum === totalRounds;
+                                            const attemptTarget = isFinalAttempt ? finalTarget : null;
+                                            const canDisableAttempt = attempt.status === 'failed' && Boolean(attemptTarget?.can_disable_model);
+                                            const disablePending = Boolean(attemptTarget && disablePendingKey && disablePendingKey === makeDisableTargetKey(attemptTarget));
+                                            return (
+                                                <div
+                                                    key={`${attempt.attempt_num}-${attempt.lastAttemptNum}-${attempt.channel_name}-${attempt.model_name}-${idx}`}
+                                                    className={cn(
+                                                        'flex flex-col gap-2 rounded-xl border p-2.5 text-xs transition-colors',
+                                                        meta.containerClassName,
+                                                    )}
+                                                >
+                                                    <div className="flex items-start gap-2">
+                                                        <Badge className={cn('h-5 shrink-0 border-0 px-1.5 text-[10px] font-bold uppercase shadow-none', meta.badgeClassName)}>
+                                                            {t(meta.labelKey)}
+                                                        </Badge>
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span className="truncate font-semibold text-foreground">{attempt.channel_name || '-'}</span>
+                                                                <span className="truncate text-muted-foreground">({attempt.model_name || '-'})</span>
+                                                                <span className="text-[10px] tabular-nums text-muted-foreground">
+                                                                    {t('retryIndex', { index: attempt.lastAttemptNum })}
+                                                                </span>
+                                                                {attempt.repeat > 1 ? (
+                                                                    <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-semibold tabular-nums">
+                                                                        ×{attempt.repeat}
+                                                                    </Badge>
+                                                                ) : null}
+                                                            </div>
+                                                            {observedRounds.length > 0 && isFinalAttempt && attempt.status === 'running' ? (
+                                                                <span className="mt-0.5 block text-[10px] tabular-nums text-muted-foreground">
+                                                                    {formatRoundStartedAt(log.round_started_at || log.started_at)}
+                                                                </span>
+                                                            ) : null}
+                                                        </div>
+                                                        <div className="ml-auto flex shrink-0 items-center gap-2">
+                                                            <span className="font-mono tabular-nums text-muted-foreground">
+                                                                {attempt.status === 'running' ? null : formatDuration(attempt.totalDuration)}
+                                                            </span>
+                                                            {canDisableAttempt ? (
+                                                                <AttemptDisableButton
+                                                                    target={attemptTarget}
+                                                                    pending={disablePending}
+                                                                    onDisable={onDisable}
+                                                                />
+                                                            ) : null}
+                                                        </div>
+                                                    </div>
+                                                    {message ? (
+                                                        <div className={cn('border-l-2 pl-2 text-[11px] leading-relaxed whitespace-pre-wrap wrap-break-word', meta.messageClassName)}>
+                                                            {message}
+                                                        </div>
                                                     ) : null}
                                                 </div>
-                                                {round.error && (
-                                                    <div className="text-[11px] leading-relaxed text-destructive/90 whitespace-pre-wrap wrap-break-word">
-                                                        {round.error}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
-                                ) : (
-                                    <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
-                                        <Loader2 className="size-4 animate-spin" />
-                                        {t('waitingResponse')}
-                                    </div>
-                                )
-                            ) : responseCommitted ? (
-                                <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
-                                    <Loader2 className="size-4 animate-spin" />
-                                    {t('responseStreaming')}
-                                </div>
-                            ) : requestFailed ? (
-                                <JsonContent content={errorText} fallbackText={t('noResponseContent')} />
-                            ) : responseBody.isLoading ? (
-                                <div className="flex h-full items-center justify-center">
-                                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                                </div>
-                            ) : responseBody.error ? (
-                                <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-xs text-destructive">
-                                    <AlertCircle className="size-5" />
-                                    <span>{t('detailUnavailable')}</span>
-                                </div>
-                            ) : (
-                                <JsonContent content={responseBody.data} fallbackText={t('noResponseContent')} />
-                            )}
-                        </div>
+                                ) : null}
+                            </div>
+                        ) : null}
                     </div>
-                </div>
+                ) : null}
+
+                <Tabs
+                    value={bodyTab}
+                    onValueChange={(value) => setBodyTab(value === 'response' ? 'response' : 'request')}
+                    className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-muted/20"
+                >
+                    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/50 px-2 md:px-3">
+                        <TabsList variant="text" className="h-full p-0">
+                            <TabsTrigger value="request" className="gap-1.5 px-2 text-xs">
+                                <Send aria-hidden="true" className="size-3.5 text-green-500" />
+                                {t('requestContent')}
+                            </TabsTrigger>
+                            <TabsTrigger value="response" className="gap-1.5 px-2 text-xs">
+                                <MessageSquare aria-hidden="true" className="size-3.5 text-purple-500" />
+                                {t('responseContent')}
+                            </TabsTrigger>
+                        </TabsList>
+                        <Badge variant="secondary" className="ml-auto text-xs">
+                            {bodyTab === 'request'
+                                ? `${log.usage.prompt_tokens.toLocaleString()} ${t('tokens')}`
+                                : `${log.usage.completion_tokens.toLocaleString()} ${t('tokens')}`}
+                        </Badge>
+                    </div>
+
+                    <TabsContent value="request" className="m-0 min-h-0 flex-1 overflow-auto">
+                        {overridden ? (
+                            <div className="flex items-start gap-2 border-b border-violet-500/20 bg-violet-500/10 px-4 py-2 text-[11px] leading-relaxed text-violet-700 dark:text-violet-300">
+                                <SlidersHorizontal aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                                <span>{t('reasoningOverrideNote', { client: clientEffort, effective: effectiveEffort })}</span>
+                            </div>
+                        ) : null}
+                        {!detailReady || requestQuery.isLoading ? (
+                            <div className="flex min-h-32 items-center justify-center p-4">
+                                <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
+                            </div>
+                        ) : requestQuery.error ? (
+                            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-xs text-destructive">
+                                <AlertCircle aria-hidden="true" className="size-5" />
+                                <span>{t('detailUnavailable')}</span>
+                            </div>
+                        ) : (
+                            <DeferredJsonContent
+                                content={requestContent}
+                                fallbackText={t('noRequestContent')}
+                                isLoading={requestQuery.isFetching && requestContent === undefined}
+                            />
+                        )}
+                    </TabsContent>
+
+                    <TabsContent value="response" className="m-0 min-h-0 flex-1 overflow-auto">
+                        {!detailReady ? (
+                            <div className="flex min-h-32 items-center justify-center p-4">
+                                <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
+                            </div>
+                        ) : isPending ? (
+                            <div className="flex min-h-32 items-center justify-center gap-2 p-4 text-xs text-muted-foreground">
+                                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                                {log.status === 'committed' ? t('responseStreaming') : t('waitingResponse')}
+                            </div>
+                        ) : responseQuery.isLoading ? (
+                            <div className="flex min-h-32 items-center justify-center p-4">
+                                <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
+                            </div>
+                        ) : responseQuery.error ? (
+                            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-xs text-destructive">
+                                <AlertCircle aria-hidden="true" className="size-5" />
+                                <span>{t('detailUnavailable')}</span>
+                            </div>
+                        ) : (
+                            <DeferredJsonContent
+                                content={responseContent && responseContent.trim()
+                                    ? responseContent
+                                    : terminalFailed
+                                        ? sanitizeErrorMessage(log.error)
+                                        : responseContent}
+                                fallbackText={t('noResponseContent')}
+                            />
+                        )}
+                    </TabsContent>
+                </Tabs>
             </MorphingDialogDescription>
 
-            <div className="flex w-full shrink-0 flex-wrap items-center gap-3 pt-4 mt-auto text-xs text-muted-foreground md:gap-4">
-                <LogMetrics log={log} now={now} brandColor={brandColor} variant="footer" />
+            <div className="mt-3 flex w-full shrink-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground">
+                <LogMetrics log={log} brandColor={brandColor} variant="footer" />
             </div>
         </MorphingDialogContent>
     );
 }
 
-// LogCardBody 渲染日志概览卡片, 并在弹窗打开时挂载详情面板。
-function LogCardBody({ log }: { log: RelayLogOverview }) {
+interface LogCardBodyProps {
+    log: LogEntry;
+    attempts: AttemptView[];
+    channelName: string;
+    actualModel: string;
+    brandColor: string;
+    Icon: ReturnType<typeof getModelIcon>['Icon'];
+    iconClassName?: string;
+}
+
+// LogCardBody 渲染日志概览卡片, 点击后由外层 MorphingDialog 展开详情。
+function LogCardBody({ log, attempts, channelName, actualModel, brandColor, Icon, iconClassName }: LogCardBodyProps) {
     const t = useTranslations('log.card');
-    const { isOpen } = useMorphingDialog();
-    const [now, setNow] = useState(() => Date.now());
-    const [displayError, setDisplayError] = useState(log.error ?? ''); // 保留重试期间最近一次错误, 直到响应真正开始。
-    const [errorRounds, setErrorRounds] = useState<ObservedRound[]>(() => log.error ? [{
-        round: log.round,
-        channelKey: log.target_channel_key,
-        error: log.error,
-        sending: log.sending,
-        startedAt: log.round_started_at,
-    }] : []); // 在概览卡片存留期间收集最近五次错误, 供详情打开时直接展示。
-    const actualModel = log.target_model || log.model;
-    const { Icon, className: iconClassName, color: brandColor } = getModelIcon(actualModel);
-    const requestRunning = log.status === 'running' || log.status === 'committed';
-    const errorText = log.error ?? '';
-    const visibleError = log.status === 'committed' || log.status === 'success' ? '' : displayError;
-
-    // 仅在请求进行中或弹窗打开时按 500ms 刷新, 避免已完成日志持续触发重渲染。
-    useEffect(() => {
-        if (!requestRunning && !isOpen) return;
-        const timer = window.setInterval(() => setNow(Date.now()), 500);
-        return () => window.clearInterval(timer);
-    }, [isOpen, requestRunning]);
-
-    // 新错误覆盖旧错误; 响应已开始或请求成功后清除错误提示。
-    useEffect(() => {
-        if (log.status === 'committed' || log.status === 'success') {
-            setDisplayError('');
-        } else if (errorText) {
-            setDisplayError(errorText);
+    const isPending = !log.persisted && isPendingStatus(log.status);
+    const terminalFailed = log.status === 'failed' || log.status === 'canceled';
+    const latestAttemptError = useMemo(() => {
+        for (let index = attempts.length - 1; index >= 0; index -= 1) {
+            if (attempts[index].msg) return attempts[index].msg;
         }
-    }, [errorText, log.status]);
-
-    useEffect(() => {
-        if (!errorText) return;
-        setErrorRounds((current) => [
-            {
-                round: log.round,
-                channelKey: log.target_channel_key,
-                error: errorText,
-                sending: log.sending,
-                startedAt: log.round_started_at,
-            },
-            ...current.filter((round) => round.round !== log.round),
-        ].slice(0, 5));
-    }, [errorText, log.round, log.target_channel_key, log.sending, log.round_started_at]);
+        return '';
+    }, [attempts]);
+    const visibleError = log.status === 'committed' || log.status === 'success'
+        ? ''
+        : (log.error || latestAttemptError);
+    const failedAttempts = attempts.filter((attempt) => attempt.status === 'failed').length;
 
     return (
-        <>
-            <MorphingDialogTrigger
-                className="rounded-3xl border border-border bg-card w-full text-left"
-            >
-                <div className="p-4 grid grid-cols-[auto_1fr] gap-4 items-start">
-                    <Icon aria-hidden="true" className={cn('hidden md:block', iconClassName)} width={40} height={40} />
-                    <div className="min-w-0 flex flex-col gap-3 col-span-2 md:col-span-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-sm">
+        <MorphingDialogTrigger
+            className={cn(
+                'w-full rounded-3xl border bg-card text-left',
+                terminalFailed ? 'border-destructive/40' : isPending ? 'border-sky-500/40' : 'border-border',
+            )}
+        >
+            <div className={cn('grid grid-cols-[auto_1fr] gap-4 p-4', terminalFailed || isPending ? 'items-start' : 'items-center')}>
+                <div className="hidden md:block">
+                    <Icon aria-hidden="true" className={iconClassName} width={40} height={40} />
+                </div>
+                <div className="@container col-span-2 flex min-w-0 flex-col gap-3 md:col-span-1">
+                    <div className="flex min-w-0 items-start gap-3">
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm md:flex-nowrap">
                             <span className="flex w-full min-w-0 items-center gap-2 md:w-auto">
-                                <span className="shrink-0 text-xs text-muted-foreground/70"><span className="md:hidden">{PROTOCOL_LABELS[log.protocol]?.charAt(0) ?? '-'}</span><span className="hidden md:inline">{PROTOCOL_LABELS[log.protocol] ?? '-'}</span></span>
-                                <span className="font-semibold text-card-foreground truncate">
-                                    {log.model || t('unknownModel')}
-                                </span>
-                                {log.reasoning_effort && (
-                                    <Badge variant="secondary" className="max-w-32 bg-violet-500/10 px-1.5 py-0 text-xs text-violet-700 dark:text-violet-300">
-                                        <Brain aria-hidden="true" />
-                                        <span className="truncate">{log.reasoning_effort}</span>
+                                <span className="shrink-0 text-xs text-muted-foreground/70" title={t('clientProtocol')}>{protocolLabel(log.protocol)}</span>
+                                <span className="truncate font-semibold text-card-foreground" title={log.model}>{log.model || t('unknownModel')}</span>
+                                <ReasoningEffortBadge effort={log.reasoning_effort} clientEffort={log.client_reasoning_effort} />
+                                <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/50" />
+                            </span>
+                            <span className="flex w-full min-w-0 items-center gap-2 md:w-auto">
+                                <span className="shrink-0 text-xs text-muted-foreground/70" title={t('targetProtocol')}>{protocolLabel(log.target_protocol)}</span>
+                                {attempts.length > 1 || isPending ? (
+                                    <RetryBadgeWithTooltip channelName={channelName} brandColor={brandColor} attempts={attempts} pending={isPending} />
+                                ) : (
+                                    <Badge
+                                        variant="secondary"
+                                        className="max-w-56 shrink-0 truncate px-1.5 py-0 text-xs"
+                                        style={{ backgroundColor: `${brandColor}15`, color: brandColor }}
+                                        title={channelName}
+                                    >
+                                        {channelName}
                                     </Badge>
                                 )}
-                                {requestRunning
-                                    ? <Loader2 className={cn('size-3.5 shrink-0 animate-spin', log.status === 'committed' ? 'text-green-500' : log.round > 1 ? 'text-red-500' : 'text-muted-foreground/50')} />
-                                    : <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/50" />}
-                            </span>
-                            <span className="flex w-full min-w-0 items-center gap-2 md:w-auto">
-                                <span className="shrink-0 text-xs text-muted-foreground/70"><span className="md:hidden">{PROTOCOL_LABELS[log.target_protocol]?.charAt(0) ?? '-'}</span><span className="hidden md:inline">{PROTOCOL_LABELS[log.target_protocol] ?? '-'}</span></span>
-                                <Badge
-                                    variant="secondary"
-                                    className="shrink-0 text-xs px-1.5 py-0"
-                                    style={{ backgroundColor: `${brandColor}15`, color: brandColor }}
-                                >
-                                    {log.target_channel_key || '-'}
-                                </Badge>
-                                <span className="text-muted-foreground truncate">
-                                    {actualModel}
-                                </span>
+                                <span className="truncate text-muted-foreground" title={actualModel}>{actualModel}</span>
                             </span>
                         </div>
-                        <div className="grid grid-cols-20 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground md:grid-cols-11">
-                            <LogMetrics log={log} now={now} brandColor={brandColor} variant="card" />
-                        </div>
-                        {visibleError && (
-                            <div className="p-2.5 rounded-xl bg-destructive/10 border border-destructive/20 overflow-hidden">
-                                <p className="text-xs text-destructive line-clamp-1 whitespace-pre-line">{log.status === 'running' ? `${t('retryIndex', { index: log.round })}: ` : ''}{visibleError}</p>
-                            </div>
-                        )}
+                        <StatusBadge status={log.status} />
                     </div>
-                </div>
-            </MorphingDialogTrigger>
 
-            <MorphingDialogContainer>
-                <LogDetail log={log} now={now} errorRounds={errorRounds} />
-            </MorphingDialogContainer>
-        </>
+                    <div className="grid grid-cols-12 gap-x-3 gap-y-2 text-xs tabular-nums text-muted-foreground @lg:grid-cols-6 @4xl:grid-cols-[minmax(max-content,1.7fr)_minmax(0,1.3fr)_repeat(8,minmax(0,1fr))_minmax(max-content,1.2fr)]">
+                        <LogMetrics log={log} brandColor={brandColor} variant="card" />
+                    </div>
+
+                    {isPending ? (
+                        <div className="overflow-hidden rounded-xl border border-sky-500/20 bg-sky-500/10 p-2.5">
+                            <p className="line-clamp-2 text-xs text-sky-700 dark:text-sky-300">
+                                <span className="font-medium">
+                                    {log.status === 'committed'
+                                        ? t('responseStreaming')
+                                        : failedAttempts > 0
+                                            ? t('retrying', { count: failedAttempts })
+                                            : t('waitingResponse')}
+                                </span>
+                                {visibleError ? ` · ${sanitizeErrorMessage(visibleError)}` : null}
+                            </p>
+                        </div>
+                    ) : null}
+
+                    {!isPending && visibleError ? (
+                        <div className="overflow-hidden rounded-xl border border-destructive/20 bg-destructive/10 p-2.5">
+                            <p className="line-clamp-2 text-xs text-destructive whitespace-pre-line">
+                                {sanitizeErrorMessage(visibleError)}
+                            </p>
+                        </div>
+                    ) : null}
+
+                </div>
+            </div>
+        </MorphingDialogTrigger>
     );
 }
 
-// LogCard 展示一条日志概览, 并在弹窗打开时加载详情。
-export const LogCard = memo(function LogCard({ log }: { log: RelayLogOverview }) {
+// LogCard 展示一条日志概览与详情弹窗; 运行中从 SSE 快照累积轮次, 失败时支持按站点元数据禁用模型。
+export const LogCard = memo(function LogCard({ log, siteTargets = null }: { log: LogEntry; siteTargets?: LogSiteActionTargets | null }) {
+    const t = useTranslations('log.card');
+    const disableMutation = useDisableSiteModel();
+    const [confirmTarget, setConfirmTarget] = useState<LogSiteActionTarget | null>(null);
+    const [pendingDisableKey, setPendingDisableKey] = useState<string | null>(null);
+
+    const actualModel = log.target_model || log.model;
+    const { Icon, className: iconClassName, color: brandColor } = getModelIcon(actualModel);
+    const channelName = channelDisplay(log);
+
+    const [observedRounds, setObservedRounds] = useState<ObservedRound[]>(() => (
+        log.round > 0
+            ? [{
+                round: log.round,
+                channelKey: channelName,
+                modelName: actualModel,
+                error: log.error ?? '',
+                sending: log.sending,
+                startedAt: log.round_started_at || log.started_at,
+            }]
+            : []
+    ));
+
+    // 运行中逐条累积轮次快照; 进入新一轮时把此前仍在发送的轮次标记结束。
+    useEffect(() => {
+        if (log.round <= 0) return;
+        const startedAt = log.round_started_at || log.started_at;
+        setObservedRounds((current) => {
+            const existing = current.find((item) => item.round === log.round);
+            const unchanged = existing
+                && existing.channelKey === channelName
+                && existing.modelName === actualModel
+                && existing.error === (log.error ?? '')
+                && existing.sending === log.sending
+                && existing.startedAt === startedAt
+                && current.every((item) => item.round >= log.round || !item.sending);
+            if (unchanged) return current;
+            const nextRound: ObservedRound = {
+                round: log.round,
+                channelKey: channelName,
+                modelName: actualModel,
+                error: log.error ?? '',
+                sending: log.sending,
+                startedAt,
+            };
+            const closed = current.map((item) => (item.round < log.round && item.sending ? { ...item, sending: false } : item));
+            return [nextRound, ...closed.filter((item) => item.round !== log.round)]
+                .sort((a, b) => b.round - a.round)
+                .slice(0, 50);
+        });
+    }, [log.round, channelName, actualModel, log.error, log.sending, log.round_started_at, log.started_at]);
+
+    const attempts = useMemo(
+        () => buildAttemptViews(log, observedRounds, channelName),
+        [log, observedRounds, channelName],
+    );
+
+    const finalTarget = useMemo(
+        () => resolveLogSiteActionTarget(siteTargets, log),
+        [siteTargets, log],
+    );
+
+    const openDisableDialog = (target: LogSiteActionTarget) => {
+        if (!target.can_disable_model || target.model_disabled) return;
+        setConfirmTarget(target);
+    };
+
+    const confirmDisable = async () => {
+        if (!confirmTarget || !confirmTarget.can_disable_model || confirmTarget.model_disabled) return;
+        const target = confirmTarget;
+        setPendingDisableKey(makeDisableTargetKey(target));
+        try {
+            await disableMutation.mutateAsync(target);
+            toast.success(t('disabledSuccess', { model: target.model_name }));
+            setConfirmTarget(null);
+        } catch (cause) {
+            toast.error(t('disableFailed'), { description: cause instanceof Error ? cause.message : undefined });
+        } finally {
+            setPendingDisableKey(null);
+        }
+    };
+
     return (
-        <MorphingDialog>
-            <LogCardBody log={log} />
-        </MorphingDialog>
+        <>
+            <MorphingDialog>
+                <LogCardBody
+                    log={log}
+                    attempts={attempts}
+                    channelName={channelName}
+                    actualModel={actualModel}
+                    brandColor={brandColor}
+                    Icon={Icon}
+                    iconClassName={iconClassName}
+                />
+                <MorphingDialogContainer>
+                    <LogDetail
+                        log={log}
+                        attempts={attempts}
+                        observedRounds={observedRounds}
+                        finalTarget={finalTarget}
+                        disablePendingKey={pendingDisableKey}
+                        onDisable={openDisableDialog}
+                    />
+                </MorphingDialogContainer>
+            </MorphingDialog>
+            <ConfirmDialog
+                open={Boolean(confirmTarget)}
+                onOpenChange={(open) => {
+                    if (!open && !disableMutation.isPending) setConfirmTarget(null);
+                }}
+                title={t('confirmDisableTitle')}
+                description={confirmTarget
+                    ? t('confirmDisableDescription', {
+                        site: confirmTarget.site_name || '-',
+                        account: confirmTarget.account_name || '-',
+                        group: confirmTarget.group_name || confirmTarget.group_key || '-',
+                        model: confirmTarget.model_name,
+                    })
+                    : ''}
+                confirmLabel={disableMutation.isPending ? t('disabling') : t('confirmDisable')}
+                cancelLabel={t('cancel')}
+                pending={disableMutation.isPending}
+                onConfirm={() => void confirmDisable()}
+            />
+        </>
     );
 });
