@@ -14,6 +14,7 @@ import (
 	"github.com/bestruirui/octopus/internal/server/resp"
 	"github.com/bestruirui/octopus/internal/server/router"
 	"github.com/bestruirui/octopus/internal/task"
+	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
 )
 
@@ -85,14 +86,50 @@ func setSetting(c *gin.Context) {
 }
 
 func exportDB(c *gin.Context) {
-	dump, err := op.DBExportAll(c.Request.Context())
+	includeLogs := parseBoolQuery(c, "include_logs", false)
+	includeStats := parseBoolQuery(c, "include_stats", false)
+	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "json")))
+	if format == "" {
+		format = "json"
+	}
+	if format != "json" && format != "zip" {
+		resp.Error(c, http.StatusBadRequest, "invalid format")
+		return
+	}
+
+	timestamp := time.Now().Format("20060102150405")
+	if format == "zip" {
+		filename := "octonexus-export-" + timestamp + ".zip"
+		c.Header("Content-Type", "application/zip")
+		c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
+		c.Header("X-Content-Type-Options", "nosniff")
+		wrapper := &countingResponseWriter{ResponseWriter: c.Writer}
+		if err := op.DBExportZip(c.Request.Context(), wrapper, includeLogs, includeStats); err != nil {
+			if wrapper.bytesWritten == 0 {
+				// 尚未写出任何字节, 可以退回标准 JSON 错误响应。
+				c.Header("Content-Type", "application/json")
+				c.Writer.Header().Del("Content-Disposition")
+				resp.Error(c, http.StatusInternalServerError, err.Error())
+				return
+			}
+			// 响应头与部分字节已发送, 无法再切换为 JSON 错误, 记录日志由客户端感知下载被截断。
+			log.Warnf("zip export failed mid-stream: %v", err)
+		}
+		return
+	}
+
+	dump, err := op.DBExportAllWithOptions(c.Request.Context(), op.DBExportOptions{
+		IncludeLogs:  includeLogs,
+		IncludeStats: includeStats,
+	})
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	c.Header("Content-Type", "application/json")
-	c.Header("Content-Disposition", "attachment; filename=\"octopus-export-"+time.Now().Format("20060102150405")+".json\"")
+	c.Header("Content-Disposition", "attachment; filename=\"octonexus-export-"+timestamp+".json\"")
+	c.Header("X-Content-Type-Options", "nosniff")
 	c.JSON(http.StatusOK, dump)
 }
 
@@ -182,16 +219,26 @@ func decodeDBDump(body []byte, dump *model.DBDump) error {
 
 	if dump.Version == 0 &&
 		len(dump.Channels) == 0 &&
-		len(dump.Groups) == 0 &&
+		len(dump.ChannelKeys) == 0 &&
 		len(dump.ChannelModels) == 0 &&
+		len(dump.ChannelGrants) == 0 &&
+		len(dump.Groups) == 0 &&
 		len(dump.GroupItems) == 0 &&
 		len(dump.Settings) == 0 &&
 		len(dump.APIKeys) == 0 &&
 		len(dump.LLMInfos) == 0 &&
+		len(dump.Sites) == 0 &&
+		len(dump.SiteAccounts) == 0 &&
+		len(dump.SiteTokens) == 0 &&
+		len(dump.SiteUserGroups) == 0 &&
+		len(dump.SiteModels) == 0 &&
+		len(dump.SiteChannelBindings) == 0 &&
+		len(dump.RequestLogs) == 0 &&
 		len(dump.StatsDaily) == 0 &&
 		len(dump.StatsHourly) == 0 &&
 		len(dump.StatsTotal) == 0 &&
-		len(dump.StatsAPIKey) == 0 {
+		len(dump.StatsAPIKey) == 0 &&
+		len(dump.StatsSiteModelHourly) == 0 {
 		var wrapper struct {
 			Code    int             `json:"code"`
 			Message string          `json:"message"`
@@ -203,4 +250,39 @@ func decodeDBDump(body []byte, dump *model.DBDump) error {
 	}
 
 	return nil
+}
+
+// parseBoolQuery 宽松解析布尔查询参数, 兼容常见真值写法; 未提供或无法识别时回退到默认值。
+func parseBoolQuery(c *gin.Context, key string, fallback bool) bool {
+	raw, ok := c.GetQuery(key)
+	if !ok {
+		return fallback
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "t", "yes", "y", "on":
+		return true
+	case "0", "false", "f", "no", "n", "off", "":
+		return false
+	default:
+		return fallback
+	}
+}
+
+// countingResponseWriter 包装 gin.ResponseWriter 统计已写出的字节数,
+// 供流式导出失败时判断是否还能返回 JSON 错误响应。
+type countingResponseWriter struct {
+	gin.ResponseWriter
+	bytesWritten int64
+}
+
+func (w *countingResponseWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(b)
+	w.bytesWritten += int64(n)
+	return n, err
+}
+
+func (w *countingResponseWriter) WriteString(s string) (int, error) {
+	n, err := w.ResponseWriter.WriteString(s)
+	w.bytesWritten += int64(n)
+	return n, err
 }
