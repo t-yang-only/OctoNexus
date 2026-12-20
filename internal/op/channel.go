@@ -21,7 +21,8 @@ var (
 )
 
 // 已定义的全部协议位, 用于校验提交的协议掩码。
-const definedProtocols = model.ProtocolOpenAIChatCompletion | model.ProtocolOpenAIResponse | model.ProtocolAnthropicMessage
+const definedProtocols = model.ProtocolOpenAIChatCompletion | model.ProtocolOpenAIResponse |
+	model.ProtocolAnthropicMessage | model.ProtocolOpenAIImage
 
 // ChannelDetailGet 返回指定渠道的完整配置, 供编辑表单读取。
 func ChannelDetailGet(id int) (model.ChannelDetail, error) {
@@ -104,7 +105,8 @@ func ChannelUpdate(detail *model.ChannelDetail, ctx context.Context) (*model.Cha
 		if err := tx.Model(&model.Channel{}).Where("id = ?", detail.ID).
 			Select("name", "dialect", "enabled", "base_url",
 				"openai_chat_completion_path", "openai_response_path", "anthropic_message_path",
-				"proxy", "channel_proxy", "custom_header", "param_override", "match_regex").
+				"openai_image_generation_path", "openai_image_edit_path", "openai_image_variation_path",
+				"proxy", "channel_proxy", "custom_header", "param_override", "match_regex", "auto_group").
 			Updates(&model.Channel{ChannelConfig: detail.ChannelConfig}).Error; err != nil {
 			return fmt.Errorf("failed to update channel: %w", err)
 		}
@@ -158,6 +160,15 @@ func normalizeChannelConfig(config model.ChannelConfig) (model.ChannelConfig, er
 	if config.AnthropicMessagePath, err = normalizedPath(config.AnthropicMessagePath, "/v1/messages"); err != nil {
 		return config, err
 	}
+	if config.OpenAIImageGenerationPath, err = normalizedPath(config.OpenAIImageGenerationPath, "/v1/images/generations"); err != nil {
+		return config, err
+	}
+	if config.OpenAIImageEditPath, err = normalizedPath(config.OpenAIImageEditPath, "/v1/images/edits"); err != nil {
+		return config, err
+	}
+	if config.OpenAIImageVariationPath, err = normalizedPath(config.OpenAIImageVariationPath, "/v1/images/variations"); err != nil {
+		return config, err
+	}
 	if config.CustomHeader == nil {
 		config.CustomHeader = []model.CustomHeader{}
 	}
@@ -165,6 +176,9 @@ func normalizeChannelConfig(config model.ChannelConfig) (model.ChannelConfig, er
 	config.ChannelProxy = strings.TrimSpace(config.ChannelProxy)
 	config.ParamOverride = strings.TrimSpace(config.ParamOverride)
 	config.MatchRegex = strings.TrimSpace(config.MatchRegex)
+	if !config.AutoGroup.Valid() {
+		return config, fmt.Errorf("invalid auto group type")
+	}
 	return config, nil
 }
 

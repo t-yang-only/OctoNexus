@@ -26,7 +26,7 @@ type Setting struct {
 }
 
 func DefaultSettings() []Setting {
-	return []Setting{
+	settings := []Setting{
 		{Key: SettingKeyProxyURL, Value: ""},
 		{Key: SettingKeyStatsSaveInterval, Value: "10"},       // 默认10分钟保存一次统计信息
 		{Key: SettingKeyCORSAllowOrigins, Value: ""},          // CORS 默认不允许跨域，设置为 "*" 才允许所有来源
@@ -35,6 +35,7 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyJWTSecret, Value: ""},                 // 默认留空, 首次使用时生成并持久化
 		{Key: SettingKeyModelFilter, Value: ""},               // 默认不过滤模型
 	}
+	return append(settings, DefaultSiteSettings()...)
 }
 
 func (s *Setting) Validate() error {
@@ -89,5 +90,5 @@ func (s *Setting) Validate() error {
 		return nil
 	}
 
-	return nil
+	return ValidateSiteSetting(*s)
 }

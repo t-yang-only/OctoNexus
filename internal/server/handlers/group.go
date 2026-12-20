@@ -3,9 +3,11 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/dlclark/regexp2"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/relay"
@@ -175,6 +177,10 @@ func createGroup(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := validateGroupMatchRegex(req.MatchRegex); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
 	group, err := op.GroupCreate(&req, c.Request.Context())
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
@@ -199,6 +205,10 @@ func updateGroup(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := validateGroupMatchRegex(req.MatchRegex); err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
 	oldGroup, err := op.GroupGet(id)
 	if err != nil {
 		resp.Error(c, http.StatusNotFound, err.Error())
@@ -216,6 +226,19 @@ func updateGroup(c *gin.Context) {
 	response := groupResponse{Group: *group, Runtime: relay.RouteStateOf(*group)}
 	publishGroupEvent(groupEvent{Name: "changed", Data: response})
 	resp.Success(c, response)
+}
+
+// validateGroupMatchRegex 校验自动分组使用的模型名正则, 与渠道过滤表达式保持同一 ECMAScript 口径。
+func validateGroupMatchRegex(matchRegex *string) error {
+	if matchRegex == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*matchRegex)
+	if trimmed == "" {
+		return nil
+	}
+	_, err := regexp2.Compile(trimmed, regexp2.ECMAScript)
+	return err
 }
 
 func deleteGroup(c *gin.Context) {

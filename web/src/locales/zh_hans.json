@@ -123,6 +123,30 @@
                 "last30Days": "30天"
             }
         },
+        "summary": {
+            "cost": "费用",
+            "periods": {
+                "today": "今日",
+                "last7Days": "近 7 天",
+                "last30Days": "近 30 天",
+                "allTime": "累计"
+            },
+            "headline": {
+                "today": "今日费用",
+                "last7Days": "近 7 天费用",
+                "last30Days": "近 30 天费用",
+                "allTime": "累计总费用"
+            },
+            "metrics": {
+                "requests": "请求次数",
+                "tokens": "总词元",
+                "inputTokens": "输入词元",
+                "outputTokens": "输出词元",
+                "cacheHit": "缓存读取词元",
+                "cacheHitRate": "缓存命中率",
+                "waitTime": "总耗时"
+            }
+        },
         "rank": {
             "channel": "渠道",
             "model": "模型",
@@ -164,21 +188,36 @@
             "hint": "渠道获取模型时与渠道自身的过滤表达式同时生效（AND），留空不过滤"
         },
         "saved": "已保存",
+        "data": {
+            "title": "数据管理"
+        },
         "backup": {
             "title": "备份 / 恢复",
             "export": {
-                "button": "导出",
+                "title": "导出",
+                "includeStats": "包含统计数据",
+                "includeStatsHint": "同时导出累计、每日与每小时统计",
+                "jsonHint": "JSON 配置备份可用于重新导入恢复配置。",
+                "button": "导出 JSON 配置",
                 "exporting": "导出中...",
-                "success": "开始导出"
+                "withLogsButton": "导出含日志归档 (ZIP)",
+                "withLogsWarning": "含日志归档为 ZIP 流式导出，仅供留存查阅，无法导入恢复。",
+                "success": "开始导出",
+                "failed": "导出失败"
             },
             "import": {
                 "title": "导入",
-                "button": "导入",
+                "hint": "请选择由 OctoNexus 导出的 JSON 配置备份文件。",
+                "button": "导入 JSON 配置",
                 "importing": "导入中...",
                 "noFile": "请先选择 JSON 文件",
+                "invalidFileType": "仅支持 JSON（.json）格式的备份文件",
+                "zipUnsupported": "ZIP 归档无法导入，请选择 JSON 配置备份文件。",
                 "success": "导入成功",
                 "failed": "导入失败",
-                "result": "导入结果"
+                "result": "导入结果",
+                "table": "数据表",
+                "rows": "行数"
             }
         },
         "apiKey": {

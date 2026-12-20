@@ -41,6 +41,8 @@ func Init() {
 	}
 
 	// 日志清理任务常驻注册, 是否真的删除由运行时读取的保留天数决定, 因此修改设置无需重启任务。
-	// 站点同步/签到等站点任务由 sitesync 分支通过 RegisterSiteTasks 在此处统一接入。
 	Register(TaskLogCleanup, time.Hour, true, op.RequestLogCleanupTask)
+
+	// 站点同步与自动签到任务按设置中的间隔注册, 设置页修改后由 task.Update 动态调整。
+	RegisterSiteTasks()
 }

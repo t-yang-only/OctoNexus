@@ -123,6 +123,30 @@
                 "last30Days": "30 Days"
             }
         },
+        "summary": {
+            "cost": "Cost",
+            "periods": {
+                "today": "Today",
+                "last7Days": "7 days",
+                "last30Days": "30 days",
+                "allTime": "All time"
+            },
+            "headline": {
+                "today": "Today's cost",
+                "last7Days": "Last 7 days",
+                "last30Days": "Last 30 days",
+                "allTime": "Total cost"
+            },
+            "metrics": {
+                "requests": "Requests",
+                "tokens": "Total tokens",
+                "inputTokens": "Input tokens",
+                "outputTokens": "Output tokens",
+                "cacheHit": "Cache read tokens",
+                "cacheHitRate": "Cache hit rate",
+                "waitTime": "Total wait time"
+            }
+        },
         "rank": {
             "channel": "Channel",
             "model": "Model",
@@ -164,21 +188,36 @@
             "hint": "Applied along with the channel's own filter when fetching models (AND); empty means no filter"
         },
         "saved": "Saved",
+        "data": {
+            "title": "Data Management"
+        },
         "backup": {
             "title": "Backup / Restore",
             "export": {
-                "button": "Export",
+                "title": "Export",
+                "includeStats": "Include statistics",
+                "includeStatsHint": "Also export total, daily and hourly statistics",
+                "jsonHint": "JSON config backup can be imported back to restore configuration.",
+                "button": "Export JSON Config",
                 "exporting": "Exporting...",
-                "success": "Export started"
+                "withLogsButton": "Export Archive with Logs (ZIP)",
+                "withLogsWarning": "The ZIP archive with logs is streamed for archival only and cannot be imported to restore data.",
+                "success": "Export started",
+                "failed": "Export failed"
             },
             "import": {
                 "title": "Import",
-                "button": "Import",
+                "hint": "Select a JSON config backup exported from OctoNexus.",
+                "button": "Import JSON Config",
                 "importing": "Importing...",
                 "noFile": "Please select a JSON file first",
+                "invalidFileType": "Only JSON (.json) backup files are supported",
+                "zipUnsupported": "ZIP archives cannot be imported. Please select a JSON config backup instead.",
                 "success": "Import successful",
                 "failed": "Import failed",
-                "result": "Import result"
+                "result": "Import result",
+                "table": "Table",
+                "rows": "Rows"
             }
         },
         "apiKey": {
