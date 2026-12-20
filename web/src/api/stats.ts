@@ -8,6 +8,9 @@ import { formatCount, formatMoney, formatTime } from '@/lib/utils';
  */
 export interface StatsMetrics {
     input_token: number;
+    // 缓存字段在上游统计接口中可能缺省，统一按 0 处理。
+    cache_read_token?: number;
+    cache_write_token?: number;
     output_token: number;
     input_cost: number;
     output_cost: number;
@@ -18,6 +21,9 @@ export interface StatsMetrics {
 
 export interface StatsMetricsFormatted {
     input_token: ReturnType<typeof formatCount>;
+    // 可选是为了兼容仍手工拼装 StatsMetricsFormatted 的旧调用方；formatStatsMetrics 始终会补齐为 0。
+    cache_read_token?: ReturnType<typeof formatCount>;
+    cache_write_token?: ReturnType<typeof formatCount>;
     output_token: ReturnType<typeof formatCount>;
     input_cost: ReturnType<typeof formatMoney>;
     output_cost: ReturnType<typeof formatMoney>;
@@ -35,6 +41,8 @@ export interface StatsMetricsFormatted {
 export function formatStatsMetrics(metrics: StatsMetrics): StatsMetricsFormatted {
     return {
         input_token: formatCount(metrics.input_token),
+        cache_read_token: formatCount(metrics.cache_read_token ?? 0),
+        cache_write_token: formatCount(metrics.cache_write_token ?? 0),
         output_token: formatCount(metrics.output_token),
         total_token: formatCount(metrics.input_token + metrics.output_token),
         input_cost: formatMoney(metrics.input_cost),
