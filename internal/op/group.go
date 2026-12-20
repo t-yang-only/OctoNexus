@@ -82,6 +82,9 @@ func GroupCreate(req *model.GroupCreateRequest, ctx context.Context) (*model.Gro
 		RelayConfig: req.RelayConfig,
 		Items:       make([]model.GroupItem, len(req.Items)),
 	}
+	if req.MatchRegex != nil {
+		group.MatchRegex = strings.TrimSpace(*req.MatchRegex)
+	}
 	if group.Mode == "" {
 		group.Mode = model.GroupModeManual
 	}
@@ -119,6 +122,10 @@ func GroupUpdate(id int, req *model.GroupUpdateRequest, ctx context.Context) (*m
 	if req.Mode != nil {
 		selectFields = append(selectFields, "mode")
 		updates.Mode = *req.Mode
+	}
+	if req.MatchRegex != nil {
+		selectFields = append(selectFields, "match_regex")
+		updates.MatchRegex = strings.TrimSpace(*req.MatchRegex)
 	}
 	if req.RelayConfig != nil {
 		config := *req.RelayConfig

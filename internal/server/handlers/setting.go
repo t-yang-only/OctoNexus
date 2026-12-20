@@ -70,6 +70,13 @@ func setSetting(c *gin.Context) {
 			return
 		}
 		task.Update(string(setting.Key), time.Duration(hours)*time.Hour)
+	case model.SettingKeySiteSyncInterval, model.SettingKeySiteCheckinInterval:
+		hours, err := strconv.Atoi(strings.TrimSpace(setting.Value))
+		if err != nil || hours <= 0 {
+			resp.Error(c, http.StatusBadRequest, "interval must be a positive integer")
+			return
+		}
+		task.Update(string(setting.Key), time.Duration(hours)*time.Hour)
 	case model.SettingKeyLogRetentionDays:
 		// 修改保留天数后异步清理一次, 不必等下一个整点; 设为 0 时清理自身会跳过。
 		go op.RequestLogCleanupTask()

@@ -40,6 +40,10 @@ func init() {
 				Handle(statsRequestLog),
 		).
 		AddRoute(
+			router.NewRoute("/site-action-targets", http.MethodGet).
+				Handle(getRequestLogSiteActionTargets),
+		).
+		AddRoute(
 			router.NewRoute("/detail/:id", http.MethodGet).
 				Handle(detailRequestLog),
 		).
@@ -70,7 +74,44 @@ func init() {
 		AddRoute(
 			router.NewRoute("/clear", http.MethodDelete).
 				Handle(clearLog),
-		)
+	)
+}
+
+// getRequestLogSiteActionTargets 返回指定渠道日志可执行的站点模型禁用元数据。
+// 兼容 channel_ids 与旧版 ids 查询参数; 未绑定站点的渠道不会出现在结果中。
+func getRequestLogSiteActionTargets(c *gin.Context) {
+	raw := strings.TrimSpace(c.Query("channel_ids"))
+	if raw == "" {
+		raw = strings.TrimSpace(c.Query("ids"))
+	}
+	if raw == "" {
+		resp.Success(c, gin.H{})
+		return
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) > 200 {
+		resp.Error(c, http.StatusBadRequest, "too many channel ids")
+		return
+	}
+	ids := make([]int, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := strconv.Atoi(part)
+		if err != nil || id <= 0 {
+			resp.Error(c, http.StatusBadRequest, "invalid channel id")
+			return
+		}
+		ids = append(ids, id)
+	}
+	result, err := op.RequestLogSiteActionTargets(c.Request.Context(), ids)
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, result)
 }
 
 // stopRequest 按是否提供轮次参数, 中止单个轮次或整个请求。
