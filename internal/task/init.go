@@ -45,4 +45,7 @@ func Init() {
 
 	// 站点同步与自动签到任务按设置中的间隔注册, 设置页修改后由 task.Update 动态调整。
 	RegisterSiteTasks()
+
+	// 首次启用站点模型统计时从历史 request_logs 异步回填, 不阻塞服务启动。
+	go op.StatsSiteModelBackfill(context.Background())
 }

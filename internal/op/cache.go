@@ -39,6 +39,9 @@ func SaveCache() error {
 	if err := RequestLogFlush(ctx); err != nil && ctx.Err() == nil {
 		return err
 	}
+	if err := StatsSiteModelHourlySaveDB(ctx); err != nil {
+		return err
+	}
 	if err := StatsSaveDB(ctx); err != nil {
 		return err
 	}

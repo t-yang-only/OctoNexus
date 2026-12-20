@@ -317,6 +317,8 @@ func (r *RequestState) finishLocked(usage *llm.Usage) *model.RequestLog {
 	if r.apiKeyID > 0 {
 		_ = op.StatsAPIKeyUpdate(r.apiKeyID, metrics)
 	}
+	// 站点投影渠道的模型小时统计按最终轮次的实际模型记入; 非站点渠道会被 op 静默忽略。
+	op.StatsSiteModelHourlyUpdate(r.ChannelID, r.TargetModel, metrics)
 	entry := r.toRequestLog()
 	publishRequestLocked(r)
 
