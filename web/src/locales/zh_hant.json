@@ -123,6 +123,30 @@
                 "last30Days": "30天"
             }
         },
+        "summary": {
+            "cost": "費用",
+            "periods": {
+                "today": "今日",
+                "last7Days": "近 7 天",
+                "last30Days": "近 30 天",
+                "allTime": "累計"
+            },
+            "headline": {
+                "today": "今日費用",
+                "last7Days": "近 7 天費用",
+                "last30Days": "近 30 天費用",
+                "allTime": "累計總費用"
+            },
+            "metrics": {
+                "requests": "請求次數",
+                "tokens": "總詞元",
+                "inputTokens": "輸入詞元",
+                "outputTokens": "輸出詞元",
+                "cacheHit": "快取讀取詞元",
+                "cacheHitRate": "快取命中率",
+                "waitTime": "總耗時"
+            }
+        },
         "rank": {
             "channel": "渠道",
             "model": "模型",
@@ -164,21 +188,36 @@
             "hint": "渠道獲取模型時與渠道自身的過濾表達式同時生效（AND），留空不過濾"
         },
         "saved": "已儲存",
+        "data": {
+            "title": "資料管理"
+        },
         "backup": {
             "title": "備份 / 復原",
             "export": {
-                "button": "匯出",
+                "title": "匯出",
+                "includeStats": "包含統計資料",
+                "includeStatsHint": "同時匯出累計、每日與每小時統計",
+                "jsonHint": "JSON 設定備份可用於重新匯入復原設定。",
+                "button": "匯出 JSON 設定",
                 "exporting": "匯出中...",
-                "success": "開始匯出"
+                "withLogsButton": "匯出含日誌歸檔 (ZIP)",
+                "withLogsWarning": "含日誌歸檔為 ZIP 串流匯出，僅供留存查閱，無法匯入復原。",
+                "success": "開始匯出",
+                "failed": "匯出失敗"
             },
             "import": {
                 "title": "匯入",
-                "button": "匯入",
+                "hint": "請選擇由 OctoNexus 匯出的 JSON 設定備份檔案。",
+                "button": "匯入 JSON 設定",
                 "importing": "匯入中...",
                 "noFile": "請先選擇 JSON 檔案",
+                "invalidFileType": "僅支援 JSON（.json）格式的備份檔案",
+                "zipUnsupported": "ZIP 歸檔無法匯入，請選擇 JSON 設定備份檔案。",
                 "success": "匯入成功",
                 "failed": "匯入失敗",
-                "result": "匯入結果"
+                "result": "匯入結果",
+                "table": "資料表",
+                "rows": "列數"
             }
         },
         "apiKey": {

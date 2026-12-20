@@ -61,22 +61,38 @@ export function useSetSetting() {
 /**
  * 数据库导入/导出
  */
-interface DBImportResult {
+export interface DBImportResult {
     rows_affected: Record<string, number>;
+}
+
+export interface DBExportOptions {
+    format?: 'json' | 'zip';
+    include_logs?: boolean;
+    include_stats?: boolean;
 }
 
 function parseFilename(contentDisposition: string | null): string | null {
     if (!contentDisposition) return null;
+    const utf8Match = contentDisposition.match(/filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i);
+    if (utf8Match?.[1]) {
+        const raw = utf8Match[1].trim().replace(/^"|"$/g, '');
+        try {
+            return decodeURIComponent(raw);
+        } catch {
+            return raw;
+        }
+    }
     // e.g. attachment; filename="octopus-export-20250101120000.json"
-    const match = contentDisposition.match(/filename="([^"]+)"/i);
-    return match?.[1] ?? null;
+    const match = contentDisposition.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;]+)/i);
+    const value = match?.[1] ?? match?.[2]?.trim();
+    return value ? value.replace(/^"|"$/g, '') : null;
 }
 
-function exportFallbackFilename() {
+function exportFallbackFilename(format: 'json' | 'zip') {
     const d = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const ts = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-    return `octopus-export-${ts}.json`;
+    return `octopus-export-${ts}.${format}`;
 }
 
 async function downloadBlob(blob: Blob, filename: string) {
@@ -94,23 +110,39 @@ async function downloadBlob(blob: Blob, filename: string) {
 }
 
 /**
- * 导出数据库（下载 JSON 文件）
+ * 导出数据库（JSON 配置或含日志的 ZIP 归档）
  */
 export function useExportDB() {
     return useMutation({
-        mutationFn: async () => {
-            const res = await fetch('./api/v1/setting/export', {
+        mutationFn: async (options: DBExportOptions = {}) => {
+            const format: 'json' | 'zip' = options.format ?? 'json';
+            const params = new URLSearchParams({
+                format,
+                include_logs: String(options.include_logs ?? false),
+                include_stats: String(options.include_stats ?? false),
+            });
+
+            const res = await fetch(`./api/v1/setting/export?${params.toString()}`, {
                 method: 'GET',
                 credentials: 'include',
             });
 
             if (!res.ok) {
-                const data = await res.json().catch(() => null) as { message?: string } | null;
-                throw new ApiError(res.status, data?.message || `Request failed: ${res.status}`);
+                const text = await res.text().catch(() => '');
+                let message = `Request failed: ${res.status}`;
+                if (text) {
+                    try {
+                        const data = JSON.parse(text) as { message?: string };
+                        message = data.message || text;
+                    } catch {
+                        message = text;
+                    }
+                }
+                throw new ApiError(res.status, message);
             }
 
             const blob = await res.blob();
-            const filename = parseFilename(res.headers.get('content-disposition')) || exportFallbackFilename();
+            const filename = parseFilename(res.headers.get('content-disposition')) || exportFallbackFilename(format);
             await downloadBlob(blob, filename);
             return { filename };
         },
@@ -135,7 +167,7 @@ export function useImportDB() {
             const contentType = res.headers.get('content-type') || '';
             const isJson = contentType.includes('application/json');
             const data = isJson
-                ? await res.json() as { message?: string; data?: DBImportResult }
+                ? await res.json() as Partial<DBImportResult> & { message?: string; data?: DBImportResult } | string
                 : await res.text();
 
             if (!res.ok) {
@@ -144,7 +176,10 @@ export function useImportDB() {
             }
 
             // 支持后端标准 ApiResponse：{code,message,data:{...}}
-            return typeof data === 'string' ? data as unknown as DBImportResult : data.data as DBImportResult;
+            if (typeof data === 'string') return data as unknown as DBImportResult;
+            if (data.data) return data.data;
+            if (data.rows_affected) return { rows_affected: data.rows_affected };
+            return { rows_affected: {} };
         },
     });
 }
