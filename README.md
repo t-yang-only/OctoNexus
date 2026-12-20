@@ -10,6 +10,14 @@
 
 </div>
 
+> **OctoNexus** is a community fork of [bestruirui/octopus](https://github.com/bestruirui/octopus) (baseline `5dc0cf4`).
+> It keeps the upstream pricing and auto-update systems and adds:
+> - OpenAI Images API passthrough: `/v1/images/generations`, `/v1/images/edits`, `/v1/images/variations`
+> - Persistent `request_logs` history with retention, stats-preserving soft clear, failure stacking and channel filters
+> - Site management, site account sync/check-in and `Channel + ChannelGrant` projection
+> - Regex-first automatic grouping (`match_regex`), v6 JSON/ZIP backup and DB-persisted JWT secret
+> - Fixes for upstream `#361` and `#409`, plus regex matching for projected site channels
+
 ## ❤️ Sponsors
 
 <table>

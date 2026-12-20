@@ -10,6 +10,14 @@
 
 </div>
 
+> **OctoNexus** 是基于 [bestruirui/octopus](https://github.com/bestruirui/octopus)（基线 `5dc0cf4`）的社区分支。
+> 完整保留官方费用体系与自动更新，并新增：
+> - OpenAI Images API 透传：`/v1/images/generations`、`/v1/images/edits`、`/v1/images/variations`
+> - 持久化 `request_logs` 历史、保留期、保留统计的清空历史、失败堆叠与渠道筛选
+> - 站点管理、站点账号同步/签到与 `Channel + ChannelGrant` 投影
+> - 正则优先的自动分组（`match_regex`）、v6 JSON/ZIP 备份与数据库持久化 JWT 密钥
+> - 修复官方 `#361`、`#409` 以及投影站点渠道的模型正则匹配
+
 ## ❤️赞助商
 
 <table>
