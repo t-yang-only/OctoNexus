@@ -16,6 +16,8 @@ export const SettingKey = {
     CORSAllowOrigins: 'cors_allow_origins',
     ModelFilter: 'model_filter',
     LogRetentionDays: 'log_retention_days',
+    SiteSyncInterval: 'site_sync_interval',
+    SiteCheckinInterval: 'site_checkin_interval',
 } as const;
 
 /**

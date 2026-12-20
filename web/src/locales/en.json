@@ -1,676 +1,1054 @@
 {
-    "login": {
-        "username": "Username",
-        "usernamePlaceholder": "Enter your username",
-        "password": "Password",
-        "passwordPlaceholder": "Enter your password",
-        "trustDevice": "Trust this device",
-        "apikey": "API Key",
-        "apikeyPlaceholder": "Enter your API Key (sk-octopus-...)",
-        "mode": {
-            "user": "Account",
-            "apikey": "API Key"
-        },
-        "error": {
-            "generic": "Login failed, please check your credentials"
-        },
-        "button": {
-            "loading": "Logging in...",
-            "submit": "Login"
-        }
+  "login": {
+    "username": "Username",
+    "usernamePlaceholder": "Enter your username",
+    "password": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "trustDevice": "Trust this device",
+    "apikey": "API Key",
+    "apikeyPlaceholder": "Enter your API Key (sk-octopus-...)",
+    "mode": {
+      "user": "Account",
+      "apikey": "API Key"
     },
-    "apiKeyDashboard": {
-        "error": "Failed to load data",
-        "logout": "Logout",
-        "requestCount": "Requests",
-        "timeConsumed": "Time Consumed",
-        "totalToken": "Tokens Used",
-        "totalCost": "Total Cost",
-        "inputTokens": "Input Tokens",
+    "error": {
+      "generic": "Login failed, please check your credentials"
+    },
+    "button": {
+      "loading": "Logging in...",
+      "submit": "Login"
+    }
+  },
+  "apiKeyDashboard": {
+    "error": "Failed to load data",
+    "logout": "Logout",
+    "requestCount": "Requests",
+    "timeConsumed": "Time Consumed",
+    "totalToken": "Tokens Used",
+    "totalCost": "Total Cost",
+    "inputTokens": "Input Tokens",
+    "inputCost": "Input Cost",
+    "outputTokens": "Output Tokens",
+    "outputCost": "Output Cost",
+    "successRequests": "Successful",
+    "failedRequests": "Failed",
+    "expireAt": "Expires",
+    "neverExpire": "Never",
+    "daysLeft": "days left",
+    "expired": "Expired",
+    "supportedModels": "Supported Models"
+  },
+  "navbar": {
+    "home": "Home",
+    "channel": "Channel",
+    "group": "Group",
+    "model": "Price",
+    "log": "Log",
+    "setting": "Setting"
+  },
+  "toolbar": {
+    "hideChannelName": "Blur channel names",
+    "share": "Share",
+    "popover": {
+      "ariaLabel": "View options",
+      "layout": "Layout",
+      "sort": "Sort",
+      "grid": "Grid",
+      "list": "List",
+      "nameAsc": "Name Asc",
+      "nameDesc": "Name Desc",
+      "filter": {
+        "title": "Filter",
+        "channel": {
+          "all": "All channels",
+          "enabled": "Enabled only",
+          "disabled": "Disabled only"
+        },
+        "group": {
+          "all": "All groups",
+          "withMembers": "With members",
+          "empty": "Empty groups"
+        },
+        "model": {
+          "all": "All models",
+          "priced": "Pricing configured",
+          "free": "Pricing not configured"
+        }
+      }
+    }
+  },
+  "common": {
+    "copy": {
+      "success": "Copied",
+      "failed": "Copy failed",
+      "noContent": "Nothing to copy"
+    }
+  },
+  "home": {
+    "metric": {
+      "cost": "Cost",
+      "count": "Count",
+      "tokens": "Tokens"
+    },
+    "activity": {
+      "requestCount": "Requests",
+      "waitTime": "Time Consumed",
+      "totalToken": "Tokens Used",
+      "totalCost": "Total Cost",
+      "noData": "No Data"
+    },
+    "total": {
+      "requestStats": "Request Stats",
+      "totalStats": "Total Stats",
+      "inputStats": "Input Stats",
+      "outputStats": "Output Stats",
+      "requestCount": "Requests",
+      "timeConsumed": "Time Consumed",
+      "totalToken": "Tokens Used",
+      "totalCost": "Total Cost",
+      "inputTokens": "Input Tokens",
+      "inputCost": "Input Cost",
+      "outputTokens": "Output Tokens",
+      "outputCost": "Output Cost"
+    },
+    "chart": {
+      "title": "Trend",
+      "totalRequests": "Total Requests",
+      "totalCost": "Total Cost",
+      "totalTokens": "Total Tokens",
+      "timePeriod": "Time Period",
+      "period": {
+        "today": "Today",
+        "last7Days": "7 Days",
+        "last30Days": "30 Days"
+      }
+    },
+    "summary": {
+      "cost": "Cost",
+      "periods": {
+        "today": "Today",
+        "last7Days": "7 days",
+        "last30Days": "30 days",
+        "allTime": "All time"
+      },
+      "headline": {
+        "today": "Today's cost",
+        "last7Days": "Last 7 days",
+        "last30Days": "Last 30 days",
+        "allTime": "Total cost"
+      },
+      "metrics": {
+        "requests": "Requests",
+        "tokens": "Total tokens",
+        "inputTokens": "Input tokens",
+        "outputTokens": "Output tokens",
+        "cacheHit": "Cache read tokens",
+        "cacheHitRate": "Cache hit rate",
+        "waitTime": "Total wait time"
+      }
+    },
+    "rank": {
+      "channel": "Channel",
+      "model": "Model",
+      "noData": "No ranking data",
+      "successRate": "Success Rate"
+    }
+  },
+  "setting": {
+    "appearance": "Appearance",
+    "system": "System",
+    "theme": {
+      "label": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "language": {
+      "label": "Language",
+      "zh_hans": "Chinese (Simplified)",
+      "zh_hant": "Chinese (Traditional)",
+      "en": "English"
+    },
+    "proxyUrl": {
+      "label": "Proxy URL",
+      "placeholder": "Enter proxy URL"
+    },
+    "statsSaveInterval": {
+      "label": "Stats Save Interval",
+      "placeholder": "Enter interval in minutes"
+    },
+    "corsAllowOrigins": {
+      "label": "CORS Allowed Origins",
+      "hint": "Empty = deny all, * = allow all",
+      "example": "Only allow specific domains: https://example.com,https://example2.com"
+    },
+    "modelFilter": {
+      "label": "Global Model Filter",
+      "placeholder": "Enter filter regex",
+      "hint": "Applied along with the channel's own filter when fetching models (AND); empty means no filter"
+    },
+    "saved": "Saved",
+    "data": {
+      "title": "Data Management"
+    },
+    "backup": {
+      "title": "Backup / Restore",
+      "export": {
+        "title": "Export",
+        "includeStats": "Include statistics",
+        "includeStatsHint": "Also export total, daily and hourly statistics",
+        "jsonHint": "JSON config backup can be imported back to restore configuration.",
+        "button": "Export JSON Config",
+        "exporting": "Exporting...",
+        "withLogsButton": "Export Archive with Logs (ZIP)",
+        "withLogsWarning": "The ZIP archive with logs is streamed for archival only and cannot be imported to restore data.",
+        "success": "Export started",
+        "failed": "Export failed"
+      },
+      "import": {
+        "title": "Import",
+        "hint": "Select a JSON config backup exported from OctoNexus.",
+        "button": "Import JSON Config",
+        "importing": "Importing...",
+        "noFile": "Please select a JSON file first",
+        "invalidFileType": "Only JSON (.json) backup files are supported",
+        "zipUnsupported": "ZIP archives cannot be imported. Please select a JSON config backup instead.",
+        "success": "Import successful",
+        "failed": "Import failed",
+        "result": "Import result",
+        "table": "Table",
+        "rows": "Rows"
+      }
+    },
+    "apiKey": {
+      "title": "API Keys",
+      "empty": "No API keys",
+      "add": "Add Key",
+      "loadFailed": "Failed to load",
+      "form": {
+        "name": "Name",
+        "value": "Key Value",
+        "valuePlaceholder": "Leave empty to generate",
+        "maxCost": "Max Cost",
+        "maxCostPlaceholder": "Enter amount",
+        "unlimited": "Unlimited",
+        "expireAt": "Expire Date",
+        "selectDate": "Select date",
+        "neverExpire": "Never Expire",
+        "supportedModels": "Supported Models",
+        "noModels": "No models available",
+        "modelsHint": "Leave empty for unlimited",
+        "enabled": "Enabled",
+        "cancel": "Cancel",
+        "create": "Create",
+        "save": "Save",
+        "confirm": "Confirm"
+      },
+      "stats": {
+        "noData": "No statistics available",
+        "inputToken": "Input Token",
+        "outputToken": "Output Token",
         "inputCost": "Input Cost",
-        "outputTokens": "Output Tokens",
         "outputCost": "Output Cost",
-        "successRequests": "Successful",
-        "failedRequests": "Failed",
-        "expireAt": "Expires",
-        "neverExpire": "Never",
-        "daysLeft": "days left",
-        "expired": "Expired",
-        "supportedModels": "Supported Models"
+        "requestSuccess": "Request Success",
+        "requestFailed": "Request Failed"
+      },
+      "toast": {
+        "createSuccess": "API key created",
+        "createError": "Failed to create API key",
+        "updateSuccess": "API key updated",
+        "updateError": "Failed to update API key",
+        "deleteSuccess": "API key deleted",
+        "deleteError": "Failed to delete API key"
+      }
     },
-    "navbar": {
-        "home": "Home",
-        "channel": "Channel",
-        "group": "Group",
-        "model": "Price",
-        "log": "Log",
-        "setting": "Setting"
+    "llmPrice": {
+      "title": "Model Pricing",
+      "updateInterval": {
+        "label": "Auto Update Interval (hours)",
+        "placeholder": "Enter interval in hours"
+      },
+      "manualUpdate": {
+        "label": "Manual Price Update",
+        "button": "Update Now",
+        "updating": "Updating..."
+      },
+      "lastUpdate": "Last Update",
+      "neverUpdated": "Never updated",
+      "updateSuccess": "Price updated successfully",
+      "updateFailed": "Failed to update price",
+      "rebuild": {
+        "label": "Rebuild price data",
+        "description": "Rematch and clean up model prices\nManually configured prices will be reset",
+        "button": "Rebuild",
+        "cancel": "Cancel",
+        "confirm": "Confirm rebuild",
+        "rebuilding": "Rebuilding...",
+        "success": "Price data rebuilt for {count} models",
+        "failed": "Failed to rebuild price data"
+      }
     },
-    "toolbar": {
-        "hideChannelName": "Blur channel names",
-        "share": "Share",
-        "popover": {
-            "ariaLabel": "View options",
-            "layout": "Layout",
-            "sort": "Sort",
-            "grid": "Grid",
-            "list": "List",
-            "nameAsc": "Name Asc",
-            "nameDesc": "Name Desc",
-            "filter": {
-                "title": "Filter",
-                "channel": {
-                    "all": "All channels",
-                    "enabled": "Enabled only",
-                    "disabled": "Disabled only"
-                },
-                "group": {
-                    "all": "All groups",
-                    "withMembers": "With members",
-                    "empty": "Empty groups"
-                },
-                "model": {
-                    "all": "All models",
-                    "priced": "Pricing configured",
-                    "free": "Pricing not configured"
-                }
-            }
-        }
+    "account": {
+      "title": "Account Settings",
+      "save": "Save",
+      "saving": "Saving...",
+      "cancel": "Cancel",
+      "username": {
+        "label": "Change Username",
+        "placeholder": "Enter new username",
+        "empty": "Username cannot be empty",
+        "success": "Username changed successfully",
+        "failed": "Failed to change username"
+      },
+      "password": {
+        "label": "Change Password",
+        "oldPlaceholder": "Enter current password",
+        "newPlaceholder": "Enter new password",
+        "confirmPlaceholder": "Confirm new password",
+        "oldEmpty": "Please enter current password",
+        "newEmpty": "Please enter new password",
+        "mismatch": "Passwords do not match",
+        "tooShort": "Password must be at least 6 characters",
+        "change": "Change Password",
+        "success": "Password changed successfully",
+        "failed": "Failed to change password"
+      }
     },
-    "common": {
-        "copy": {
-            "success": "Copied",
-            "failed": "Copy failed",
-            "noContent": "Nothing to copy"
-        }
-    },
-    "home": {
-        "metric": {
-            "cost": "Cost",
-            "count": "Count",
-            "tokens": "Tokens"
-        },
-        "activity": {
-            "requestCount": "Requests",
-            "waitTime": "Time Consumed",
-            "totalToken": "Tokens Used",
-            "totalCost": "Total Cost",
-            "noData": "No Data"
-        },
-        "total": {
-            "requestStats": "Request Stats",
-            "totalStats": "Total Stats",
-            "inputStats": "Input Stats",
-            "outputStats": "Output Stats",
-            "requestCount": "Requests",
-            "timeConsumed": "Time Consumed",
-            "totalToken": "Tokens Used",
-            "totalCost": "Total Cost",
-            "inputTokens": "Input Tokens",
-            "inputCost": "Input Cost",
-            "outputTokens": "Output Tokens",
-            "outputCost": "Output Cost"
-        },
-        "chart": {
-            "title": "Trend",
-            "totalRequests": "Total Requests",
-            "totalCost": "Total Cost",
-            "totalTokens": "Total Tokens",
-            "timePeriod": "Time Period",
-            "period": {
-                "today": "Today",
-                "last7Days": "7 Days",
-                "last30Days": "30 Days"
-            }
-        },
-        "summary": {
-            "cost": "Cost",
-            "periods": {
-                "today": "Today",
-                "last7Days": "7 days",
-                "last30Days": "30 days",
-                "allTime": "All time"
-            },
-            "headline": {
-                "today": "Today's cost",
-                "last7Days": "Last 7 days",
-                "last30Days": "Last 30 days",
-                "allTime": "Total cost"
-            },
-            "metrics": {
-                "requests": "Requests",
-                "tokens": "Total tokens",
-                "inputTokens": "Input tokens",
-                "outputTokens": "Output tokens",
-                "cacheHit": "Cache read tokens",
-                "cacheHitRate": "Cache hit rate",
-                "waitTime": "Total wait time"
-            }
-        },
-        "rank": {
-            "channel": "Channel",
-            "model": "Model",
-            "noData": "No ranking data",
-            "successRate": "Success Rate"
-        }
-    },
-    "setting": {
-        "appearance": "Appearance",
-        "system": "System",
-        "theme": {
-            "label": "Theme",
-            "light": "Light",
-            "dark": "Dark",
-            "system": "System"
-        },
-        "language": {
-            "label": "Language",
-            "zh_hans": "Chinese (Simplified)",
-            "zh_hant": "Chinese (Traditional)",
-            "en": "English"
-        },
-        "proxyUrl": {
-            "label": "Proxy URL",
-            "placeholder": "Enter proxy URL"
-        },
-        "statsSaveInterval": {
-            "label": "Stats Save Interval",
-            "placeholder": "Enter interval in minutes"
-        },
-        "corsAllowOrigins": {
-            "label": "CORS Allowed Origins",
-            "hint": "Empty = deny all, * = allow all",
-            "example": "Only allow specific domains: https://example.com,https://example2.com"
-        },
-        "modelFilter": {
-            "label": "Global Model Filter",
-            "placeholder": "Enter filter regex",
-            "hint": "Applied along with the channel's own filter when fetching models (AND); empty means no filter"
-        },
-        "saved": "Saved",
-        "data": {
-            "title": "Data Management"
-        },
-        "backup": {
-            "title": "Backup / Restore",
-            "export": {
-                "title": "Export",
-                "includeStats": "Include statistics",
-                "includeStatsHint": "Also export total, daily and hourly statistics",
-                "jsonHint": "JSON config backup can be imported back to restore configuration.",
-                "button": "Export JSON Config",
-                "exporting": "Exporting...",
-                "withLogsButton": "Export Archive with Logs (ZIP)",
-                "withLogsWarning": "The ZIP archive with logs is streamed for archival only and cannot be imported to restore data.",
-                "success": "Export started",
-                "failed": "Export failed"
-            },
-            "import": {
-                "title": "Import",
-                "hint": "Select a JSON config backup exported from OctoNexus.",
-                "button": "Import JSON Config",
-                "importing": "Importing...",
-                "noFile": "Please select a JSON file first",
-                "invalidFileType": "Only JSON (.json) backup files are supported",
-                "zipUnsupported": "ZIP archives cannot be imported. Please select a JSON config backup instead.",
-                "success": "Import successful",
-                "failed": "Import failed",
-                "result": "Import result",
-                "table": "Table",
-                "rows": "Rows"
-            }
-        },
-        "apiKey": {
-            "title": "API Keys",
-            "empty": "No API keys",
-            "add": "Add Key",
-            "loadFailed": "Failed to load",
-            "form": {
-                "name": "Name",
-                "value": "Key Value",
-                "valuePlaceholder": "Leave empty to generate",
-                "maxCost": "Max Cost",
-                "maxCostPlaceholder": "Enter amount",
-                "unlimited": "Unlimited",
-                "expireAt": "Expire Date",
-                "selectDate": "Select date",
-                "neverExpire": "Never Expire",
-                "supportedModels": "Supported Models",
-                "noModels": "No models available",
-                "modelsHint": "Leave empty for unlimited",
-                "enabled": "Enabled",
-                "cancel": "Cancel",
-                "create": "Create",
-                "save": "Save",
-                "confirm": "Confirm"
-            },
-            "stats": {
-                "noData": "No statistics available",
-                "inputToken": "Input Token",
-                "outputToken": "Output Token",
-                "inputCost": "Input Cost",
-                "outputCost": "Output Cost",
-                "requestSuccess": "Request Success",
-                "requestFailed": "Request Failed"
-            },
-            "toast": {
-                "createSuccess": "API key created",
-                "createError": "Failed to create API key",
-                "updateSuccess": "API key updated",
-                "updateError": "Failed to update API key",
-                "deleteSuccess": "API key deleted",
-                "deleteError": "Failed to delete API key"
-            }
-        },
-        "llmPrice": {
-            "title": "Model Pricing",
-            "updateInterval": {
-                "label": "Auto Update Interval (hours)",
-                "placeholder": "Enter interval in hours"
-            },
-            "manualUpdate": {
-                "label": "Manual Price Update",
-                "button": "Update Now",
-                "updating": "Updating..."
-            },
-            "lastUpdate": "Last Update",
-            "neverUpdated": "Never updated",
-            "updateSuccess": "Price updated successfully",
-            "updateFailed": "Failed to update price",
-            "rebuild": {
-                "label": "Rebuild price data",
-                "description": "Rematch and clean up model prices\nManually configured prices will be reset",
-                "button": "Rebuild",
-                "cancel": "Cancel",
-                "confirm": "Confirm rebuild",
-                "rebuilding": "Rebuilding...",
-                "success": "Price data rebuilt for {count} models",
-                "failed": "Failed to rebuild price data"
-            }
-        },
-        "account": {
-            "title": "Account Settings",
-            "save": "Save",
-            "saving": "Saving...",
-            "cancel": "Cancel",
-            "username": {
-                "label": "Change Username",
-                "placeholder": "Enter new username",
-                "empty": "Username cannot be empty",
-                "success": "Username changed successfully",
-                "failed": "Failed to change username"
-            },
-            "password": {
-                "label": "Change Password",
-                "oldPlaceholder": "Enter current password",
-                "newPlaceholder": "Enter new password",
-                "confirmPlaceholder": "Confirm new password",
-                "oldEmpty": "Please enter current password",
-                "newEmpty": "Please enter new password",
-                "mismatch": "Passwords do not match",
-                "tooShort": "Password must be at least 6 characters",
-                "change": "Change Password",
-                "success": "Password changed successfully",
-                "failed": "Failed to change password"
-            }
-        },
-        "info": {
-            "title": "Version Info",
-            "currentVersion": "Current Version",
-            "latestVersion": "Latest Version",
-            "github": "GitHub Repository",
-            "unknown": "Unknown",
-            "versionMismatch": "Version Mismatch",
-            "versionMismatchHint": "Frontend version ({frontend}) does not match backend version ({backend}). This may be a browser cache issue. Please force refresh the page.",
-            "forceRefresh": "Force Refresh",
-            "newVersionAvailable": "New version available",
-            "newVersionAvailableHint": "Please backup your data first, then update the system",
-            "updateNow": "Update Now",
-            "updating": "Updating...",
-            "updateSuccess": "Update successful, service will restart shortly",
-            "updateFailed": "Update failed"
-        },
-        "log": {
-            "title": "Log Settings",
-            "clear": {
-                "label": "Clear History Logs",
-                "button": "Clear",
-                "clearing": "Clearing...",
-                "detail": "Hide history logs and release stored request/response bodies; aggregate statistics are retained.",
-                "confirmTitle": "Clear history logs?",
-                "confirmDescription": "All current history logs will be hidden and their stored request/response bodies released. Aggregate statistics and usage totals are retained and cannot be restored.",
-                "confirm": "Clear history",
-                "cancel": "Cancel"
-            },
-            "clearSuccess": "Cleared {count} history logs",
-            "clearFailed": "Failed to clear logs",
-            "storage": {
-                "label": "Log Storage",
-                "total": "Stored logs",
-                "oldest": "Oldest",
-                "newest": "Newest",
-                "retention": "Retention",
-                "retentionDays": "{days} days",
-                "keepForever": "Keep forever",
-                "loading": "Loading log storage...",
-                "unavailable": "Failed to load log storage"
-            },
-            "retention": {
-                "cleanup": "Clean up expired",
-                "cleaning": "Cleaning...",
-                "cleanupSuccess": "Removed {count} expired logs",
-                "cleanupFailed": "Failed to clean up expired logs",
-                "keepForeverHint": "Retention is set to keep forever; set a retention period above to enable cleanup."
-            }
-        },
-        "logRetentionDays": {
-            "label": "Log Retention (days)",
-            "placeholder": "0–3650",
-            "hint": "0 = keep forever; logs older than the retention period are cleaned up automatically (max 3650 days).",
-            "invalid": "Enter a whole number between 0 and 3650"
-        }
-    },
-    "group": {
-        "toast": {
-            "createFailed": "Create failed",
-            "updated": "Updated successfully",
-            "updateFailed": "Update failed",
-            "deleted": "Deleted successfully"
-        },
-        "create": {
-            "submit": "Create",
-            "submitting": "Creating..."
-        },
-        "card": {
-            "empty": "No rules",
-            "activate": "Set as active",
-            "cooling": "Cooling {seconds}s",
-            "affinity": "Affinity {seconds}s"
-        },
-        "detail": {
-            "actions": {
-                "cancel": "Cancel",
-                "save": "Save",
-                "confirmDelete": "Confirm Delete"
-            }
-        },
-        "form": {
-            "name": "Group Name",
-            "mode": "Routing Mode",
-            "modeHint": "Manual fixes one member; failover follows member order and switches on failures",
-            "manual": "Manual",
-            "failover": "Failover",
-            "members": "Members",
-            "relay": "Routing",
-            "retryCount": "Maximum Attempts",
-            "retryCountHint": "Total attempts per member, including the first request",
-            "retryInterval": "Retry Interval (s)",
-            "retryIntervalHint": "Wait time between attempts on the same member",
-            "nonStreamTimeout": "Non-stream Timeout (s)",
-            "nonStreamTimeoutHint": "Maximum wait for a complete non-stream response",
-            "streamTimeout": "Stream First Event Timeout (s)",
-            "streamTimeoutHint": "Maximum wait for the first valid stream event",
-            "cooldown": "Cooldown (s)",
-            "cooldownHint": "Time a member is paused after retries are exhausted",
-            "affinity": "Failover Affinity (s)",
-            "affinityHint": "Time to keep the fallback member after its first successful request",
-            "items": "Member Order",
-            "addItem": "Add Model",
-            "autoAdd": "Auto Add",
-            "clear": "Clear"
-        }
-    },
-    "model": {
-        "create": {
-            "name": "Model Name",
-            "input": "Input Price",
-            "output": "Output Price",
-            "cacheRead": "Cache Read",
-            "cacheWrite": "Cache Write",
-            "cancel": "Cancel",
-            "submit": "Create",
-            "submitting": "Creating..."
-        },
-        "toast": {
-            "updated": "Model price updated",
-            "updateFailed": "Update failed",
-            "deleted": "Model deleted",
-            "deleteFailed": "Delete failed"
-        },
-        "card": {
-            "inputCache": "Input/Cache",
-            "outputCache": "Output/Cache",
-            "edit": "Edit",
-            "delete": "Delete"
-        },
-        "overlay": {
-            "cancel": "Cancel",
-            "deleting": "Deleting...",
-            "confirmDelete": "Confirm Delete",
-            "input": "Input",
-            "output": "Output",
-            "cacheRead": "Cache Read",
-            "cacheWrite": "Cache Write",
-            "save": "Save"
-        }
+    "info": {
+      "title": "Version Info",
+      "currentVersion": "Current Version",
+      "latestVersion": "Latest Version",
+      "github": "GitHub Repository",
+      "unknown": "Unknown",
+      "versionMismatch": "Version Mismatch",
+      "versionMismatchHint": "Frontend version ({frontend}) does not match backend version ({backend}). This may be a browser cache issue. Please force refresh the page.",
+      "forceRefresh": "Force Refresh",
+      "newVersionAvailable": "New version available",
+      "newVersionAvailableHint": "Please backup your data first, then update the system",
+      "updateNow": "Update Now",
+      "updating": "Updating...",
+      "updateSuccess": "Update successful, service will restart shortly",
+      "updateFailed": "Update failed"
     },
     "log": {
-        "list": {
-            "empty": "No logs yet",
-            "disconnected": "Log stream disconnected, reconnecting",
-            "history": "History",
-            "live": "Live ({count})",
-            "failed": "Failed to load logs",
-            "noMatching": "No logs match the current filters",
-            "clearFilters": "Clear filters",
-            "retry": "Retry",
-            "loadMore": "Load more",
-            "loadingMore": "Loading...",
-            "noMore": "No more logs",
-            "stackedFailures": "{count} failed attempts",
-            "expand": "Expand",
-            "collapse": "Collapse"
-        },
-        "status": {
-            "committed": "Responding",
-            "running": "Running",
-            "success": "Success",
-            "failed": "Failed",
-            "canceled": "Canceled"
-        },
-        "card": {
-            "errorInfo": "Error Info",
-            "unknownModel": "Unknown model",
-            "detailUnavailable": "Body content unavailable",
-            "requestContent": "Request Body",
-            "group": "Group",
-            "groupUnavailable": "No group matches this request model",
-            "noGroupItems": "No channels are available in this group",
-            "channelChanged": "Channel switched",
-            "channelCleared": "Channel selection cleared",
-            "channelChangeFailed": "Failed to switch channel",
-            "responseContent": "Response Content",
-            "noRequestContent": "(No request content)",
-            "noResponseContent": "(No response content)",
-            "tokens": "tokens",
-            "retryIndex": "Retry {index}",
-            "retryDetails": "Retry Details",
-            "stopRound": "Cancel Current Round",
-            "stopFailed": "Failed to cancel current round",
-            "cancelRequest": "Cancel Current Request",
-            "cancelFailed": "Failed to cancel current request",
-            "waitingChannelSelection": "Waiting for channel selection",
-            "waitingResponse": "Waiting for upstream response",
-            "responseStreaming": "Upstream responded; streaming is in progress",
-            "time": "Time",
-            "apiKey": "API Key",
-            "firstToken": "First Token",
-            "totalTime": "Duration",
-            "tokenSpeed": "Speed",
-            "input": "Input",
-            "cacheRead": "Cache Read",
-            "cacheRate": "Cache Hit",
-            "cacheWrite": "Cache Write",
-            "output": "Output",
-            "cost": "Cost",
-            "reasoningEffort": "Effective reasoning effort sent upstream",
-            "reasoningOverride": "Reasoning effort overridden by channel: {client} → {effective}",
-            "reasoningOverrideNote": "Channel override applied: client requested \"{client}\", effective upstream value is \"{effective}\".",
-            "success": "Success",
-            "failed": "Failed",
-            "canceled": "Canceled",
-            "running": "Running",
-            "skipped": "Skipped",
-            "attemptsCount": "{count} attempts",
-            "retrying": "Retrying ({count} failed)",
-            "disableModel": "Disable site model",
-            "disabling": "Disabling...",
-            "disabled": "Site model disabled",
-            "disabledSuccess": "Disabled model {model}",
-            "disableFailed": "Failed to disable site model",
-            "confirmDisableTitle": "Disable site model?",
-            "confirmDisableDescription": "Disable model {model} in {site} / {account} / {group}. The projected channel will refresh to reflect the change.",
-            "confirmDisable": "Disable",
-            "cancel": "Cancel",
-            "channel": "Channel",
-            "target": "Target",
-            "protocol": "Protocol",
-            "clientProtocol": "Client protocol",
-            "targetProtocol": "Target protocol",
-            "requestId": "Request ID",
-            "round": "Round",
-            "startedAt": "Started at"
-        },
-        "filters": {
-            "range": {
-                "1h": "1h",
-                "24h": "24h",
-                "7d": "7d",
-                "30d": "30d",
-                "all": "All",
-                "custom": "Custom"
-            },
-            "startDate": "Start date",
-            "endDate": "End date",
-            "status": {
-                "all": "All statuses",
-                "success": "Success",
-                "failed": "Failed",
-                "canceled": "Canceled"
-            },
-            "modelAll": "All models",
-            "apiKeyAll": "All API keys",
-            "keywordPlaceholder": "Search model, channel, API key, error...",
-            "clearFilter": "Clear search",
-            "refresh": "Refresh",
-            "matched": "{count} matching logs",
-            "reset": "Reset filters",
-            "channel": {
-                "title": "Channels",
-                "all": "All channels",
-                "clear": "Clear",
-                "searchPlaceholder": "Search channels...",
-                "empty": "No channels found",
-                "manual": "Manual",
-                "manualHint": "Not bound to a site",
-                "siteFallback": "Site #{id}",
-                "selectedCount": "{count} selected"
-            }
-        },
-        "summary": {
-            "title": "Usage Summary",
-            "requests": "Requests",
-            "successRate": "Success Rate",
-            "tokens": "Tokens",
-            "tokensBreakdown": "Input {input}, Output {output}, Cached {cached}",
-            "cost": "Cost",
-            "avgWaitTime": "Avg Duration",
-            "firstTokenTime": "Avg First Token",
-            "scope": "{channels} channels · {models} models",
-            "cacheRate": "Cache Hit",
-            "dailyTrend": "Daily Trend",
-            "byChannel": "By Channel",
-            "byModel": "By Model",
-            "noData": "No data",
-            "noDailyData": "No daily data for this range",
-            "dayTooltip": "{date} · {tokens} tokens · {requests} requests",
-            "legendTokens": "Tokens",
-            "peakTokens": "Peak {value}",
-            "scrollEarlier": "Scroll earlier",
-            "scrollLater": "Scroll later",
-            "bucketRequests": "{count} req"
-        }
+      "title": "Log Settings",
+      "clear": {
+        "label": "Clear History Logs",
+        "button": "Clear",
+        "clearing": "Clearing...",
+        "detail": "Hide history logs and release stored request/response bodies; aggregate statistics are retained.",
+        "confirmTitle": "Clear history logs?",
+        "confirmDescription": "All current history logs will be hidden and their stored request/response bodies released. Aggregate statistics and usage totals are retained and cannot be restored.",
+        "confirm": "Clear history",
+        "cancel": "Cancel"
+      },
+      "clearSuccess": "Cleared {count} history logs",
+      "clearFailed": "Failed to clear logs",
+      "storage": {
+        "label": "Log Storage",
+        "total": "Stored logs",
+        "oldest": "Oldest",
+        "newest": "Newest",
+        "retention": "Retention",
+        "retentionDays": "{days} days",
+        "keepForever": "Keep forever",
+        "loading": "Loading log storage...",
+        "unavailable": "Failed to load log storage"
+      },
+      "retention": {
+        "cleanup": "Clean up expired",
+        "cleaning": "Cleaning...",
+        "cleanupSuccess": "Removed {count} expired logs",
+        "cleanupFailed": "Failed to clean up expired logs",
+        "keepForeverHint": "Retention is set to keep forever; set a retention period above to enable cleanup."
+      }
     },
-    "channel": {
-        "card": {
-            "requestCount": "Requests",
-            "totalCost": "Total Cost",
-            "model": "Model",
-            "successRequests": "Successful Requests",
-            "failedRequests": "Failed Requests",
-            "toast": {
-                "enabled": "Channel enabled",
-                "disabled": "Channel disabled"
-            }
-        },
-        "stats": {
-            "totalRequests": "Total Requests",
-            "totalToken": "Total Tokens",
-            "totalCost": "Total Cost",
-            "avgWaitTime": "Wait Time",
-            "models": "Model",
-            "noModels": "No models selected",
-            "sortByCost": "Cost",
-            "sortByCount": "Count",
-            "sortByTokens": "Tokens",
-            "edit": "Edit",
-            "delete": "Delete",
-            "confirmDelete": "Confirm Delete",
-            "cancel": "Cancel"
-        },
-        "form": {
-            "stepPreset": "Start",
-            "stepConnection": "Connection",
-            "stepKeys": "Credentials",
-            "stepGrants": "Models",
-            "stepAdvanced": "Advanced",
-            "name": "Channel name",
-            "baseUrl": "Base URL",
-            "apiKey": "API Key",
-            "enabled": "Enabled",
-            "proxy": "Use proxy",
-            "keys": "Credentials",
-            "keyAdd": "Add credential",
-            "keyName": "Name",
-            "keyEmpty": "Not set",
-            "keysRequiredFirst": "Add a credential first",
-            "detailLoading": "Loading channel configuration",
-            "detailFailed": "Failed to load channel configuration",
-            "grantExpandAll": "Expand all",
-            "grantCollapseAll": "Collapse all",
-            "modelAdd": "Add",
-            "modelCustomPlaceholder": "Model name",
-            "modelRefresh": "Fetch",
-            "modelNoSelected": "No models",
-            "modelRefreshSuccess": "Fetched {count} models",
-            "modelRefreshFailed": "Fetch failed",
-            "modelRefreshEmpty": "No models returned",
-            "channelProxy": "Channel proxy",
-            "matchRegex": "Match regex",
-            "paramOverride": "Param override",
-            "customHeader": "Custom headers",
-            "customHeaderKey": "Header key",
-            "customHeaderValue": "Header value",
-            "customHeaderAdd": "Add header",
-            "edit": "Edit",
-            "delete": "Delete",
-            "submit": "Create",
-            "save": "Save",
-            "cancel": "Cancel",
-            "backToStats": "Back to Stats",
-            "grantClearAll": "Clear all models",
-            "modelRemove": "Remove model",
-            "grantRemove": "Remove this key’s grant"
-        }
+    "logRetentionDays": {
+      "label": "Log Retention (days)",
+      "placeholder": "0–3650",
+      "hint": "0 = keep forever; logs older than the retention period are cleaned up automatically (max 3650 days).",
+      "invalid": "Enter a whole number between 0 and 3650"
+    },
+    "syncTasks": {
+      "title": "Site Automation",
+      "description": "Schedule automatic site sync and check-ins, or trigger them manually.",
+      "intervalLabel": "Interval (hours)",
+      "intervalPlaceholder": "Hours",
+      "intervalSave": "Save",
+      "intervalSaving": "Saving...",
+      "intervalSaved": "Interval saved",
+      "intervalInvalid": "Interval must be a positive integer (hours)",
+      "intervalSaveFailed": "Failed to save interval",
+      "loadFailed": "Failed to load settings",
+      "last": "Last run",
+      "never": "Never",
+      "siteSync": {
+        "label": "Site Sync Interval",
+        "description": "Automatically sync all enabled site accounts",
+        "button": "Sync all sites",
+        "pending": "Syncing...",
+        "success": "Sync all sites triggered",
+        "failed": "Failed to sync all sites"
+      },
+      "siteCheckin": {
+        "label": "Site Check-in Interval",
+        "description": "Automatically check in all enabled site accounts",
+        "button": "Check in all sites",
+        "pending": "Checking in...",
+        "success": "Check-in all sites triggered",
+        "failed": "Failed to check in all sites"
+      }
     }
+  },
+  "group": {
+    "toast": {
+      "createFailed": "Create failed",
+      "updated": "Updated successfully",
+      "updateFailed": "Update failed",
+      "deleted": "Deleted successfully"
+    },
+    "create": {
+      "submit": "Create",
+      "submitting": "Creating..."
+    },
+    "card": {
+      "empty": "No rules",
+      "activate": "Set as active",
+      "cooling": "Cooling {seconds}s",
+      "affinity": "Affinity {seconds}s"
+    },
+    "detail": {
+      "actions": {
+        "cancel": "Cancel",
+        "save": "Save",
+        "confirmDelete": "Confirm Delete"
+      }
+    },
+    "form": {
+      "name": "Group Name",
+      "mode": "Routing Mode",
+      "modeHint": "Manual fixes one member; failover follows member order and switches on failures",
+      "manual": "Manual",
+      "failover": "Failover",
+      "members": "Members",
+      "relay": "Routing",
+      "retryCount": "Maximum Attempts",
+      "retryCountHint": "Total attempts per member, including the first request",
+      "retryInterval": "Retry Interval (s)",
+      "retryIntervalHint": "Wait time between attempts on the same member",
+      "nonStreamTimeout": "Non-stream Timeout (s)",
+      "nonStreamTimeoutHint": "Maximum wait for a complete non-stream response",
+      "streamTimeout": "Stream First Event Timeout (s)",
+      "streamTimeoutHint": "Maximum wait for the first valid stream event",
+      "cooldown": "Cooldown (s)",
+      "cooldownHint": "Time a member is paused after retries are exhausted",
+      "affinity": "Failover Affinity (s)",
+      "affinityHint": "Time to keep the fallback member after its first successful request",
+      "items": "Member Order",
+      "addItem": "Add Model",
+      "autoAdd": "Auto Add",
+      "clear": "Clear"
+    }
+  },
+  "model": {
+    "create": {
+      "name": "Model Name",
+      "input": "Input Price",
+      "output": "Output Price",
+      "cacheRead": "Cache Read",
+      "cacheWrite": "Cache Write",
+      "cancel": "Cancel",
+      "submit": "Create",
+      "submitting": "Creating..."
+    },
+    "toast": {
+      "updated": "Model price updated",
+      "updateFailed": "Update failed",
+      "deleted": "Model deleted",
+      "deleteFailed": "Delete failed"
+    },
+    "card": {
+      "inputCache": "Input/Cache",
+      "outputCache": "Output/Cache",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "overlay": {
+      "cancel": "Cancel",
+      "deleting": "Deleting...",
+      "confirmDelete": "Confirm Delete",
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache Read",
+      "cacheWrite": "Cache Write",
+      "save": "Save"
+    }
+  },
+  "log": {
+    "list": {
+      "empty": "No logs yet",
+      "disconnected": "Log stream disconnected, reconnecting",
+      "history": "History",
+      "live": "Live ({count})",
+      "failed": "Failed to load logs",
+      "noMatching": "No logs match the current filters",
+      "clearFilters": "Clear filters",
+      "retry": "Retry",
+      "loadMore": "Load more",
+      "loadingMore": "Loading...",
+      "noMore": "No more logs",
+      "stackedFailures": "{count} failed attempts",
+      "expand": "Expand",
+      "collapse": "Collapse"
+    },
+    "status": {
+      "committed": "Responding",
+      "running": "Running",
+      "success": "Success",
+      "failed": "Failed",
+      "canceled": "Canceled"
+    },
+    "card": {
+      "errorInfo": "Error Info",
+      "unknownModel": "Unknown model",
+      "detailUnavailable": "Body content unavailable",
+      "requestContent": "Request Body",
+      "group": "Group",
+      "groupUnavailable": "No group matches this request model",
+      "noGroupItems": "No channels are available in this group",
+      "channelChanged": "Channel switched",
+      "channelCleared": "Channel selection cleared",
+      "channelChangeFailed": "Failed to switch channel",
+      "responseContent": "Response Content",
+      "noRequestContent": "(No request content)",
+      "noResponseContent": "(No response content)",
+      "tokens": "tokens",
+      "retryIndex": "Retry {index}",
+      "retryDetails": "Retry Details",
+      "stopRound": "Cancel Current Round",
+      "stopFailed": "Failed to cancel current round",
+      "cancelRequest": "Cancel Current Request",
+      "cancelFailed": "Failed to cancel current request",
+      "waitingChannelSelection": "Waiting for channel selection",
+      "waitingResponse": "Waiting for upstream response",
+      "responseStreaming": "Upstream responded; streaming is in progress",
+      "time": "Time",
+      "apiKey": "API Key",
+      "firstToken": "First Token",
+      "totalTime": "Duration",
+      "tokenSpeed": "Speed",
+      "input": "Input",
+      "cacheRead": "Cache Read",
+      "cacheRate": "Cache Hit",
+      "cacheWrite": "Cache Write",
+      "output": "Output",
+      "cost": "Cost",
+      "reasoningEffort": "Effective reasoning effort sent upstream",
+      "reasoningOverride": "Reasoning effort overridden by channel: {client} → {effective}",
+      "reasoningOverrideNote": "Channel override applied: client requested \"{client}\", effective upstream value is \"{effective}\".",
+      "success": "Success",
+      "failed": "Failed",
+      "canceled": "Canceled",
+      "running": "Running",
+      "skipped": "Skipped",
+      "attemptsCount": "{count} attempts",
+      "retrying": "Retrying ({count} failed)",
+      "disableModel": "Disable site model",
+      "disabling": "Disabling...",
+      "disabled": "Site model disabled",
+      "disabledSuccess": "Disabled model {model}",
+      "disableFailed": "Failed to disable site model",
+      "confirmDisableTitle": "Disable site model?",
+      "confirmDisableDescription": "Disable model {model} in {site} / {account} / {group}. The projected channel will refresh to reflect the change.",
+      "confirmDisable": "Disable",
+      "cancel": "Cancel",
+      "channel": "Channel",
+      "target": "Target",
+      "protocol": "Protocol",
+      "clientProtocol": "Client protocol",
+      "targetProtocol": "Target protocol",
+      "requestId": "Request ID",
+      "round": "Round",
+      "startedAt": "Started at"
+    },
+    "filters": {
+      "range": {
+        "1h": "1h",
+        "24h": "24h",
+        "7d": "7d",
+        "30d": "30d",
+        "all": "All",
+        "custom": "Custom"
+      },
+      "startDate": "Start date",
+      "endDate": "End date",
+      "status": {
+        "all": "All statuses",
+        "success": "Success",
+        "failed": "Failed",
+        "canceled": "Canceled"
+      },
+      "modelAll": "All models",
+      "apiKeyAll": "All API keys",
+      "keywordPlaceholder": "Search model, channel, API key, error...",
+      "clearFilter": "Clear search",
+      "refresh": "Refresh",
+      "matched": "{count} matching logs",
+      "reset": "Reset filters",
+      "channel": {
+        "title": "Channels",
+        "all": "All channels",
+        "clear": "Clear",
+        "searchPlaceholder": "Search channels...",
+        "empty": "No channels found",
+        "manual": "Manual",
+        "manualHint": "Not bound to a site",
+        "siteFallback": "Site #{id}",
+        "selectedCount": "{count} selected"
+      }
+    },
+    "summary": {
+      "title": "Usage Summary",
+      "requests": "Requests",
+      "successRate": "Success Rate",
+      "tokens": "Tokens",
+      "tokensBreakdown": "Input {input}, Output {output}, Cached {cached}",
+      "cost": "Cost",
+      "avgWaitTime": "Avg Duration",
+      "firstTokenTime": "Avg First Token",
+      "scope": "{channels} channels · {models} models",
+      "cacheRate": "Cache Hit",
+      "dailyTrend": "Daily Trend",
+      "byChannel": "By Channel",
+      "byModel": "By Model",
+      "noData": "No data",
+      "noDailyData": "No daily data for this range",
+      "dayTooltip": "{date} · {tokens} tokens · {requests} requests",
+      "legendTokens": "Tokens",
+      "peakTokens": "Peak {value}",
+      "scrollEarlier": "Scroll earlier",
+      "scrollLater": "Scroll later",
+      "bucketRequests": "{count} req"
+    }
+  },
+  "channel": {
+    "card": {
+      "requestCount": "Requests",
+      "totalCost": "Total Cost",
+      "model": "Model",
+      "successRequests": "Successful Requests",
+      "failedRequests": "Failed Requests",
+      "toast": {
+        "enabled": "Channel enabled",
+        "disabled": "Channel disabled"
+      }
+    },
+    "stats": {
+      "totalRequests": "Total Requests",
+      "totalToken": "Total Tokens",
+      "totalCost": "Total Cost",
+      "avgWaitTime": "Wait Time",
+      "models": "Model",
+      "noModels": "No models selected",
+      "sortByCost": "Cost",
+      "sortByCount": "Count",
+      "sortByTokens": "Tokens",
+      "edit": "Edit",
+      "delete": "Delete",
+      "confirmDelete": "Confirm Delete",
+      "cancel": "Cancel"
+    },
+    "form": {
+      "stepPreset": "Start",
+      "stepConnection": "Connection",
+      "stepKeys": "Credentials",
+      "stepGrants": "Models",
+      "stepAdvanced": "Advanced",
+      "name": "Channel name",
+      "baseUrl": "Base URL",
+      "apiKey": "API Key",
+      "enabled": "Enabled",
+      "proxy": "Use proxy",
+      "keys": "Credentials",
+      "keyAdd": "Add credential",
+      "keyName": "Name",
+      "keyEmpty": "Not set",
+      "keysRequiredFirst": "Add a credential first",
+      "detailLoading": "Loading channel configuration",
+      "detailFailed": "Failed to load channel configuration",
+      "grantExpandAll": "Expand all",
+      "grantCollapseAll": "Collapse all",
+      "modelAdd": "Add",
+      "modelCustomPlaceholder": "Model name",
+      "modelRefresh": "Fetch",
+      "modelNoSelected": "No models",
+      "modelRefreshSuccess": "Fetched {count} models",
+      "modelRefreshFailed": "Fetch failed",
+      "modelRefreshEmpty": "No models returned",
+      "channelProxy": "Channel proxy",
+      "matchRegex": "Match regex",
+      "paramOverride": "Param override",
+      "customHeader": "Custom headers",
+      "customHeaderKey": "Header key",
+      "customHeaderValue": "Header value",
+      "customHeaderAdd": "Add header",
+      "edit": "Edit",
+      "delete": "Delete",
+      "submit": "Create",
+      "save": "Save",
+      "cancel": "Cancel",
+      "backToStats": "Back to Stats",
+      "grantClearAll": "Clear all models",
+      "modelRemove": "Remove model",
+      "grantRemove": "Remove this key’s grant"
+    }
+  },
+  "site": {
+    "overview": {
+      "title": "Site Overview",
+      "subtitle": "Manage sites and accounts, trigger syncs and check-ins, and track balances.",
+      "totalBalance": "Total Balance",
+      "totalUsed": "Total Used",
+      "todayIncome": "Today's Income",
+      "enabledAccounts": "Enabled Accounts",
+      "projectedChannels": "Projected Channels",
+      "checkinToday": "Today's Check-ins:",
+      "checkinSuccess": "Success",
+      "checkinFailed": "Failed",
+      "checkinIdle": "Pending",
+      "checkinDisabled": "Disabled"
+    },
+    "actions": {
+      "newSite": "New Site",
+      "import": "Import",
+      "refresh": "Refresh",
+      "syncAll": "Sync All Sites",
+      "syncingAll": "Syncing...",
+      "checkinAll": "Check In All Sites",
+      "checkingInAll": "Checking in...",
+      "edit": "Edit",
+      "delete": "Delete",
+      "archive": "Archive",
+      "restore": "Restore",
+      "cancel": "Cancel",
+      "confirm": "Confirm",
+      "save": "Save",
+      "saving": "Saving...",
+      "create": "Create",
+      "close": "Close",
+      "clear": "Clear",
+      "apply": "Apply",
+      "applying": "Applying...",
+      "selectAll": "Select all",
+      "clearSelection": "Clear selection"
+    },
+    "view": {
+      "active": "Active Sites",
+      "archived": "Archived Sites",
+      "searchPlaceholder": "Search sites, URLs, tags or accounts...",
+      "tagFilter": "Tags",
+      "clearFilters": "Clear filters"
+    },
+    "sync": {
+      "lastSync": "Last sync: {time}",
+      "lastCheckin": "Last check-in: {time}",
+      "never": "Never",
+      "triggeredSync": "Sync all sites triggered",
+      "triggeredCheckin": "Check-in all sites triggered",
+      "syncFailed": "Failed to sync all sites",
+      "checkinFailed": "Failed to check in all sites"
+    },
+    "card": {
+      "accounts": "Accounts ({count})",
+      "accountsLabel": "Accounts",
+      "noAccounts": "No accounts yet. Add one to start syncing groups, models and projected channels.",
+      "addAccount": "Add Account",
+      "manualCheckin": "Manual check-in",
+      "projectedChannels": "Projected",
+      "archivedAt": "Archived {time}",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "showingAccounts": "Showing {visible} of {total} accounts",
+      "sortOrder": "Order {order}",
+      "selectSite": "Select site {name}",
+      "pinned": "Pinned",
+      "empty": {
+        "title": "No sites yet",
+        "description": "Create a site, then add an account to sync groups, models and projected channels automatically.",
+        "create": "Create your first site"
+      },
+      "noMatch": {
+        "title": "No matching sites",
+        "description": "No sites or accounts match the current search and filters.",
+        "action": "Clear filters"
+      },
+      "archivedEmpty": {
+        "title": "No archived sites",
+        "description": "Archived sites will appear here and can be restored at any time."
+      }
+    },
+    "platforms": {
+      "newApi": "New API",
+      "anyRouter": "AnyRouter",
+      "agentRouter": "AgentRouter",
+      "oneApi": "One API",
+      "oneHub": "One Hub",
+      "doneHub": "Done Hub",
+      "sub2api": "Sub2API",
+      "api": "API Direct"
+    },
+    "credential": {
+      "usernamePassword": "Username / Password",
+      "accessToken": "Access Token",
+      "apiKey": "API Key"
+    },
+    "status": {
+      "idle": "Idle",
+      "success": "Success",
+      "partial": "Partial",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "waitingSync": "Waiting for first sync",
+      "waitingCheckin": "Waiting for first check-in",
+      "checkinUnsupported": "This platform does not support check-in"
+    },
+    "account": {
+      "syncNow": "Sync now",
+      "checkinNow": "Check in now",
+      "edit": "Edit account",
+      "delete": "Delete account",
+      "enable": "Enable account",
+      "disable": "Disable account",
+      "tokens": "Keys",
+      "groups": "Groups",
+      "models": "Models",
+      "balance": "Balance",
+      "used": "Used",
+      "todayIncome": "Today's Income",
+      "projected": "Projected",
+      "notProjected": "Not projected",
+      "projectedSummary": "{count} channels",
+      "projectionSuspended": "{count} group(s) suspended",
+      "autoSyncOn": "Auto sync",
+      "autoSyncOff": "Manual sync",
+      "autoCheckinOn": "Auto check-in",
+      "autoCheckinOff": "Manual check-in",
+      "randomCheckinOn": "Random check-in",
+      "lastSync": "Sync",
+      "lastCheckin": "Check-in",
+      "nextCheckin": "Next auto check-in: {time}",
+      "checkinSchedule": "Every >= {hours}h · random window {minutes}m",
+      "reward": "Reward: {reward}",
+      "syncSummary": "{groups} groups, {tokens} keys, {models} models",
+      "syncDone": "Sync completed",
+      "checkinDone": "Check-in completed"
+    },
+    "toast": {
+      "siteCreated": "Site created",
+      "siteUpdated": "Site updated",
+      "siteEnabled": "Site enabled",
+      "siteDisabled": "Site disabled",
+      "siteDeleted": "Site deleted",
+      "siteArchived": "Site archived. You can restore it in Archived Sites",
+      "siteRestored": "Site restored. Enable it in the list if needed",
+      "sitePinned": "Site pinned",
+      "siteUnpinned": "Unpinned",
+      "accountCreated": "Account created",
+      "accountUpdated": "Account updated",
+      "accountEnabled": "Account enabled",
+      "accountDisabled": "Account disabled",
+      "accountDeleted": "Account deleted",
+      "batchDone": "Done: {success} succeeded, {failed} failed",
+      "batchArchived": "Archived: {success} succeeded, {failed} failed"
+    },
+    "form": {
+      "createTitle": "New Site",
+      "editTitle": "Edit Site",
+      "name": "Site Name",
+      "namePlaceholder": "e.g. Main OneAPI",
+      "platform": "Platform",
+      "platformPlaceholder": "Select platform",
+      "baseUrl": "Site URL",
+      "baseUrlPlaceholder": "https://example.com",
+      "detect": "Detect",
+      "detecting": "Detecting...",
+      "detected": "Detected platform: {platform}",
+      "detectFailed": "Could not detect platform, please select it manually",
+      "defaultRouteType": "Default Route Type",
+      "defaultRouteTypeAuto": "Auto (default)",
+      "defaultRouteTypeHint": "Used for API direct sites; other platforms infer it automatically",
+      "externalCheckinUrl": "Manual Check-in URL",
+      "externalCheckinUrlPlaceholder": "Optional, e.g. https://example.com/signin",
+      "externalCheckinUrlHint": "When set, a shortcut to open the manual check-in page appears on the site card.",
+      "tags": "Tags",
+      "tagsPlaceholder": "Type a tag and press Enter",
+      "tagsHint": "Optional. Tags help filter sites in the list.",
+      "enabled": "Enable site",
+      "enabledHint": "Disabled sites stop projecting managed channels",
+      "advanced": "Advanced Settings",
+      "sortOrder": "Sort Order",
+      "globalWeight": "Global Weight",
+      "pin": "Pin site",
+      "customHeaders": "Custom Headers",
+      "customHeadersHint": "Extra headers sent to the upstream site. Both key and value are required.",
+      "customHeadersAdd": "Add Header",
+      "customHeadersEmpty": "No custom headers",
+      "headerKeyPlaceholder": "Header Key",
+      "headerValuePlaceholder": "Header Value",
+      "routeBaseUrls": "Route Base URL Overrides",
+      "routeBaseUrlsHint": "Override the base URL per protocol, e.g. Anthropic at https://example.com/anthropic/v1.",
+      "routeBaseUrlsAdd": "Add Override",
+      "routeBaseUrlsEmpty": "No route overrides",
+      "routeTypePlaceholder": "Route type",
+      "routeBaseUrlPlaceholder": "https://example.com/anthropic/v1",
+      "remove": "Remove",
+      "errors": {
+        "nameRequired": "Site name is required",
+        "platformRequired": "Please select a platform",
+        "baseUrlRequired": "Site URL is required",
+        "baseUrlInvalid": "Site URL must be a valid http(s) URL",
+        "checkinUrlInvalid": "Manual check-in URL must be a valid http(s) URL",
+        "headerIncomplete": "Custom header key and value are both required",
+        "routeIncomplete": "Route override type and URL are both required",
+        "routeDuplicate": "Duplicate route type in route overrides",
+        "routeInvalid": "Route override URL must be a valid http(s) URL"
+      }
+    },
+    "accountForm": {
+      "createTitle": "Add Site Account",
+      "editTitle": "Edit Site Account",
+      "name": "Account Name",
+      "namePlaceholder": "e.g. Main Account",
+      "credentialType": "Credential Type",
+      "username": "Username",
+      "usernamePlaceholder": "Enter username",
+      "password": "Password",
+      "passwordPlaceholder": "Enter password",
+      "accessToken": "Access Token",
+      "accessTokenPlaceholder": "Enter access token",
+      "apiKey": "API Key",
+      "apiKeyPlaceholder": "Enter API key",
+      "refreshToken": "Refresh Token",
+      "refreshTokenPlaceholder": "Optional, e.g. Sub2API refresh token",
+      "refreshTokenHint": "Used with Access Token to renew sessions automatically (recommended for Sub2API).",
+      "tokenExpiresAt": "Token Expires At",
+      "tokenExpiresAtPlaceholder": "Optional: timestamp or date string",
+      "tokenExpiresAtHint": "Optional. Unix timestamp in seconds or milliseconds, or a parsable date/time string.",
+      "agentRouterHint": "AgentRouter grants check-in quota on re-login. Fill username and password to enable check-in; sync still uses the Access Token.",
+      "flags": "Status & Automation",
+      "enabled": "Enable account",
+      "autoSync": "Auto sync",
+      "autoCheckin": "Auto check-in",
+      "randomCheckin": "Random check-in",
+      "randomCheckinHint": "Spread check-ins across a random delay window",
+      "intervalHours": "Min Check-in Interval (hours)",
+      "randomWindowMinutes": "Random Delay Window (minutes)",
+      "intervalHint": "1-720 hours",
+      "windowHint": "0-1440 minutes",
+      "errors": {
+        "nameRequired": "Account name is required",
+        "usernamePasswordRequired": "Username and password are required",
+        "accessTokenRequired": "Access Token is required",
+        "apiKeyRequired": "API Key is required",
+        "tokenExpiresAtInvalid": "Token expiration must be a positive timestamp or a parsable date",
+        "intervalInvalid": "Minimum check-in interval must be between 1 and 720 hours",
+        "windowInvalid": "Random delay window must be between 0 and 1440 minutes"
+      }
+    },
+    "import": {
+      "title": "Import Sites",
+      "description": "Upload or paste JSON exported from All API Hub or MetAPI. Sites are created or reused by platform and URL.",
+      "source": "Import Source",
+      "sourceAllAPIHub": "All API Hub",
+      "sourceMetapi": "MetAPI",
+      "fileLabel": "Upload JSON File",
+      "dropHint": "Click or drag a JSON file here",
+      "dropActiveHint": "Drop the JSON file to upload",
+      "fileSupportAllAPIHub": "Supports .json files exported from All API Hub",
+      "fileSupportMetapi": "Supports .json files exported from MetAPI",
+      "selectedFile": "Selected: {name}",
+      "clearFile": "Clear file",
+      "orPaste": "Or paste exported JSON",
+      "pastePlaceholderAllAPIHub": "Paste the complete All API Hub export JSON here",
+      "pastePlaceholderMetapi": "Paste the complete MetAPI export JSON here",
+      "pasteHintAllAPIHub": "Existing site settings are preserved; multiple keys in the same group are merged into one projected channel.",
+      "pasteHintMetapi": "MetAPI import migrates sites, accounts, keys, groups and models only; routing policies and downstream keys are skipped.",
+      "submit": "Import",
+      "importing": "Importing...",
+      "noPayload": "Select a JSON file or paste exported content first",
+      "resultTitle": "Import Result",
+      "resultSuccess": "Import completed: {sites} new sites, {accounts} new accounts, {updated} accounts updated",
+      "metrics": {
+        "createdSites": "New Sites",
+        "reusedSites": "Reused Sites",
+        "createdAccounts": "New Accounts",
+        "updatedAccounts": "Updated Accounts",
+        "skippedAccounts": "Skipped Accounts",
+        "scheduledSync": "Queued Syncs",
+        "importedTokens": "Imported Keys",
+        "importedGroups": "Imported Groups",
+        "importedModels": "Imported Models",
+        "disabledModels": "Disabled Models"
+      },
+      "warnings": "Warnings"
+    },
+    "batch": {
+      "title": "Batch Edit Sites",
+      "description": "Apply the following changes to {count} selected site(s). Untouched fields stay unchanged.",
+      "selected": "{count} selected",
+      "enable": "Enable",
+      "disable": "Disable",
+      "edit": "Batch Edit",
+      "archive": "Archive",
+      "delete": "Delete",
+      "addTags": "Add Tags",
+      "removeTags": "Remove Tags",
+      "headers": "Header Changes",
+      "headersAdd": "Add Header",
+      "headersHint": "Set adds or updates a header by key (case-insensitive); Delete removes it by key. Other headers on each site are preserved.",
+      "modeSet": "Set",
+      "modeDelete": "Delete",
+      "deletePlaceholder": "Delete this key (no value needed)",
+      "apply": "Apply to Selected",
+      "errorNoSelection": "Select sites first",
+      "errorHeaderIncomplete": "Header key and value are both required for Set rows",
+      "errorEmpty": "Fill in at least one change"
+    },
+    "confirm": {
+      "deleteSiteTitle": "Delete Site",
+      "deleteSiteMessage": "Delete site \"{name}\"? Its accounts, tokens, groups and projected channels will also be removed.",
+      "archiveSiteTitle": "Archive Site",
+      "archiveSiteMessage": "Archive site \"{name}\"? It will be disabled and moved to Archived Sites, where it can be restored.",
+      "deleteAccountTitle": "Delete Account",
+      "deleteAccountMessage": "Delete account \"{name}\" from site \"{site}\"? Its synced data and projected channels will be removed.",
+      "deleteSitesTitle": "Delete Sites",
+      "deleteSitesMessage": "Delete {count} selected site(s)? This cannot be undone.",
+      "deleteSiteButton": "Delete Site",
+      "archiveButton": "Archive Site",
+      "deleteAccountButton": "Delete Account",
+      "deleting": "Deleting...",
+      "archiving": "Archiving..."
+    },
+    "tags": {
+      "maxLength": "A tag cannot exceed {max} characters",
+      "maxCount": "A site cannot have more than {max} tags",
+      "remove": "Remove tag {tag}"
+    },
+    "errors": {
+      "invalidJson": "The import content is not valid JSON. Check the file format or pasted content.",
+      "emptyPayload": "The import content is empty. Select a JSON file or paste exported content.",
+      "unrecognizedAllAPIHub": "No All API Hub export data was recognized. Make sure you selected the correct exported JSON.",
+      "unrecognizedMetapi": "No MetAPI account export data was recognized. Make sure you selected the correct exported JSON.",
+      "noImportableAllAPIHub": "No importable All API Hub site account data was found.",
+      "noImportableMetapi": "No importable MetAPI site account data was found.",
+      "missingGroupKey": "Group \"{groupKey}\" has no available key. Create a key for this group on the site and sync again.",
+      "missingGroupModelsOrKey": "Failed to fetch models: the current group has no available models or key.",
+      "generic": "Operation failed"
+    },
+    "loading": "Loading sites...",
+    "loadFailed": "Failed to load sites: {message}",
+    "retry": "Retry",
+    "archivedLoading": "Loading archived sites...",
+    "archivedLoadFailed": "Failed to load archived sites: {message}"
+  }
 }
