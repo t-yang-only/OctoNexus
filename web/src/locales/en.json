@@ -335,10 +335,39 @@
             "clear": {
                 "label": "Clear History Logs",
                 "button": "Clear",
-                "clearing": "Clearing..."
+                "clearing": "Clearing...",
+                "detail": "Hide history logs and release stored request/response bodies; aggregate statistics are retained.",
+                "confirmTitle": "Clear history logs?",
+                "confirmDescription": "All current history logs will be hidden and their stored request/response bodies released. Aggregate statistics and usage totals are retained and cannot be restored.",
+                "confirm": "Clear history",
+                "cancel": "Cancel"
             },
-            "clearSuccess": "Logs cleared",
-            "clearFailed": "Failed to clear logs"
+            "clearSuccess": "Cleared {count} history logs",
+            "clearFailed": "Failed to clear logs",
+            "storage": {
+                "label": "Log Storage",
+                "total": "Stored logs",
+                "oldest": "Oldest",
+                "newest": "Newest",
+                "retention": "Retention",
+                "retentionDays": "{days} days",
+                "keepForever": "Keep forever",
+                "loading": "Loading log storage...",
+                "unavailable": "Failed to load log storage"
+            },
+            "retention": {
+                "cleanup": "Clean up expired",
+                "cleaning": "Cleaning...",
+                "cleanupSuccess": "Removed {count} expired logs",
+                "cleanupFailed": "Failed to clean up expired logs",
+                "keepForeverHint": "Retention is set to keep forever; set a retention period above to enable cleanup."
+            }
+        },
+        "logRetentionDays": {
+            "label": "Log Retention (days)",
+            "placeholder": "0–3650",
+            "hint": "0 = keep forever; logs older than the retention period are cleaned up automatically (max 3650 days).",
+            "invalid": "Enter a whole number between 0 and 3650"
         }
     },
     "group": {
@@ -428,10 +457,26 @@
     "log": {
         "list": {
             "empty": "No logs yet",
-            "disconnected": "Log stream disconnected, reconnecting"
+            "disconnected": "Log stream disconnected, reconnecting",
+            "history": "History",
+            "live": "Live ({count})",
+            "failed": "Failed to load logs",
+            "noMatching": "No logs match the current filters",
+            "clearFilters": "Clear filters",
+            "retry": "Retry",
+            "loadMore": "Load more",
+            "loadingMore": "Loading...",
+            "noMore": "No more logs",
+            "stackedFailures": "{count} failed attempts",
+            "expand": "Expand",
+            "collapse": "Collapse"
         },
         "status": {
-            "committed": "Responding"
+            "committed": "Responding",
+            "running": "Running",
+            "success": "Success",
+            "failed": "Failed",
+            "canceled": "Canceled"
         },
         "card": {
             "errorInfo": "Error Info",
@@ -456,7 +501,104 @@
             "cancelFailed": "Failed to cancel current request",
             "waitingChannelSelection": "Waiting for channel selection",
             "waitingResponse": "Waiting for upstream response",
-            "responseStreaming": "Upstream responded; streaming is in progress"
+            "responseStreaming": "Upstream responded; streaming is in progress",
+            "time": "Time",
+            "apiKey": "API Key",
+            "firstToken": "First Token",
+            "totalTime": "Duration",
+            "tokenSpeed": "Speed",
+            "input": "Input",
+            "cacheRead": "Cache Read",
+            "cacheRate": "Cache Hit",
+            "cacheWrite": "Cache Write",
+            "output": "Output",
+            "cost": "Cost",
+            "reasoningEffort": "Effective reasoning effort sent upstream",
+            "reasoningOverride": "Reasoning effort overridden by channel: {client} → {effective}",
+            "reasoningOverrideNote": "Channel override applied: client requested \"{client}\", effective upstream value is \"{effective}\".",
+            "success": "Success",
+            "failed": "Failed",
+            "canceled": "Canceled",
+            "running": "Running",
+            "skipped": "Skipped",
+            "attemptsCount": "{count} attempts",
+            "retrying": "Retrying ({count} failed)",
+            "disableModel": "Disable site model",
+            "disabling": "Disabling...",
+            "disabled": "Site model disabled",
+            "disabledSuccess": "Disabled model {model}",
+            "disableFailed": "Failed to disable site model",
+            "confirmDisableTitle": "Disable site model?",
+            "confirmDisableDescription": "Disable model {model} in {site} / {account} / {group}. The projected channel will refresh to reflect the change.",
+            "confirmDisable": "Disable",
+            "cancel": "Cancel",
+            "channel": "Channel",
+            "target": "Target",
+            "protocol": "Protocol",
+            "clientProtocol": "Client protocol",
+            "targetProtocol": "Target protocol",
+            "requestId": "Request ID",
+            "round": "Round",
+            "startedAt": "Started at"
+        },
+        "filters": {
+            "range": {
+                "1h": "1h",
+                "24h": "24h",
+                "7d": "7d",
+                "30d": "30d",
+                "all": "All",
+                "custom": "Custom"
+            },
+            "startDate": "Start date",
+            "endDate": "End date",
+            "status": {
+                "all": "All statuses",
+                "success": "Success",
+                "failed": "Failed",
+                "canceled": "Canceled"
+            },
+            "modelAll": "All models",
+            "apiKeyAll": "All API keys",
+            "keywordPlaceholder": "Search model, channel, API key, error...",
+            "clearFilter": "Clear search",
+            "refresh": "Refresh",
+            "matched": "{count} matching logs",
+            "reset": "Reset filters",
+            "channel": {
+                "title": "Channels",
+                "all": "All channels",
+                "clear": "Clear",
+                "searchPlaceholder": "Search channels...",
+                "empty": "No channels found",
+                "manual": "Manual",
+                "manualHint": "Not bound to a site",
+                "siteFallback": "Site #{id}",
+                "selectedCount": "{count} selected"
+            }
+        },
+        "summary": {
+            "title": "Usage Summary",
+            "requests": "Requests",
+            "successRate": "Success Rate",
+            "tokens": "Tokens",
+            "tokensBreakdown": "Input {input}, Output {output}, Cached {cached}",
+            "cost": "Cost",
+            "avgWaitTime": "Avg Duration",
+            "firstTokenTime": "Avg First Token",
+            "scope": "{channels} channels · {models} models",
+            "cacheRate": "Cache Hit",
+            "dailyTrend": "Daily Trend",
+            "byChannel": "By Channel",
+            "byModel": "By Model",
+            "noData": "No data",
+            "noDailyData": "No daily data for this range",
+            "dayTooltip": "{date} · {tokens} tokens · {requests} requests",
+            "legendTokens": "Tokens",
+            "peakTokens": "Peak {value}",
+            "scrollEarlier": "Scroll earlier",
+            "scrollLater": "Scroll later",
+            "bucketRequests": "{count} req"
         }
     },
     "channel": {

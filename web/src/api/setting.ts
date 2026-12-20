@@ -15,6 +15,7 @@ export const SettingKey = {
     ModelInfoUpdateInterval: 'model_info_update_interval',
     CORSAllowOrigins: 'cors_allow_origins',
     ModelFilter: 'model_filter',
+    LogRetentionDays: 'log_retention_days',
 } as const;
 
 /**

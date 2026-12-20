@@ -193,3 +193,13 @@ html.dark,
     left: 5%;
   }
 }
+
+/* 日志汇总的每日柱状图横向滚动时不显示滚动条，交由鼠标拖动与左右按钮控制。 */
+.day-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.day-scroll::-webkit-scrollbar {
+  display: none;
+}

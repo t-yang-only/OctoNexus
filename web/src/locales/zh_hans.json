@@ -335,10 +335,39 @@
             "clear": {
                 "label": "清空历史日志",
                 "button": "清空",
-                "clearing": "清空中..."
+                "clearing": "清空中...",
+                "detail": "隐藏历史日志并释放已存储的请求/响应正文；汇总统计会保留。",
+                "confirmTitle": "确认清空历史日志？",
+                "confirmDescription": "将隐藏全部现有历史日志并释放其请求/响应正文。汇总统计与用量数据会保留，但日志内容无法恢复。",
+                "confirm": "确认清空",
+                "cancel": "取消"
             },
-            "clearSuccess": "日志已清空",
-            "clearFailed": "清空失败"
+            "clearSuccess": "已清空 {count} 条历史日志",
+            "clearFailed": "清空失败",
+            "storage": {
+                "label": "日志存储",
+                "total": "日志总数",
+                "oldest": "最早",
+                "newest": "最新",
+                "retention": "保留策略",
+                "retentionDays": "{days} 天",
+                "keepForever": "永久保留",
+                "loading": "正在加载日志存储信息...",
+                "unavailable": "无法加载日志存储信息"
+            },
+            "retention": {
+                "cleanup": "清理过期日志",
+                "cleaning": "清理中...",
+                "cleanupSuccess": "已清理 {count} 条过期日志",
+                "cleanupFailed": "清理过期日志失败",
+                "keepForeverHint": "当前保留策略为永久保留；请在上方设置保留天数后再清理。"
+            }
+        },
+        "logRetentionDays": {
+            "label": "日志保留天数（天）",
+            "placeholder": "0–3650",
+            "hint": "0 表示永久保留；超过保留天数的日志会被自动清理（最大 3650 天）。",
+            "invalid": "请输入 0 到 3650 之间的整数"
         }
     },
     "group": {
@@ -428,10 +457,26 @@
     "log": {
         "list": {
             "empty": "暂无日志",
-            "disconnected": "日志连接已断开，正在重连"
+            "disconnected": "日志连接已断开，正在重连",
+            "history": "历史记录",
+            "live": "实时 ({count})",
+            "failed": "日志加载失败",
+            "noMatching": "当前筛选条件下没有日志",
+            "clearFilters": "清空筛选",
+            "retry": "重试",
+            "loadMore": "加载更多",
+            "loadingMore": "加载中...",
+            "noMore": "没有更多日志",
+            "stackedFailures": "{count} 次失败请求",
+            "expand": "展开",
+            "collapse": "收起"
         },
         "status": {
-            "committed": "响应中"
+            "committed": "响应中",
+            "running": "进行中",
+            "success": "成功",
+            "failed": "失败",
+            "canceled": "已取消"
         },
         "card": {
             "errorInfo": "错误信息",
@@ -456,7 +501,104 @@
             "cancelFailed": "取消当前请求失败",
             "waitingChannelSelection": "正在等待选择渠道",
             "waitingResponse": "正在等待上游响应",
-            "responseStreaming": "上游已响应，流式传输正在进行"
+            "responseStreaming": "上游已响应，流式传输正在进行",
+            "time": "时间",
+            "apiKey": "API 密钥",
+            "firstToken": "首字",
+            "totalTime": "总耗时",
+            "tokenSpeed": "速度",
+            "input": "输入",
+            "cacheRead": "缓存读取",
+            "cacheRate": "缓存命中",
+            "cacheWrite": "缓存写入",
+            "output": "输出",
+            "cost": "费用",
+            "reasoningEffort": "实际生效的上游思考等级",
+            "reasoningOverride": "思考等级已被渠道覆盖：{client} → {effective}",
+            "reasoningOverrideNote": "已应用渠道参数覆盖：客户端请求为“{client}”，实际发往上游为“{effective}”。",
+            "success": "成功",
+            "failed": "失败",
+            "canceled": "已取消",
+            "running": "进行中",
+            "skipped": "已跳过",
+            "attemptsCount": "{count} 次尝试",
+            "retrying": "重试中（已失败 {count} 次）",
+            "disableModel": "禁用站点模型",
+            "disabling": "禁用中...",
+            "disabled": "站点模型已禁用",
+            "disabledSuccess": "已禁用模型 {model}",
+            "disableFailed": "禁用站点模型失败",
+            "confirmDisableTitle": "确认禁用站点模型？",
+            "confirmDisableDescription": "将在 {site} / {account} / {group} 中禁用模型 {model}。禁用后对应投影渠道会刷新为最新状态。",
+            "confirmDisable": "确认禁用",
+            "cancel": "取消",
+            "channel": "渠道",
+            "target": "上游模型",
+            "protocol": "协议",
+            "clientProtocol": "客户端协议",
+            "targetProtocol": "上游协议",
+            "requestId": "请求 ID",
+            "round": "轮次",
+            "startedAt": "开始时间"
+        },
+        "filters": {
+            "range": {
+                "1h": "1小时",
+                "24h": "24小时",
+                "7d": "7天",
+                "30d": "30天",
+                "all": "全部",
+                "custom": "自定义"
+            },
+            "startDate": "开始日期",
+            "endDate": "结束日期",
+            "status": {
+                "all": "全部状态",
+                "success": "成功",
+                "failed": "失败",
+                "canceled": "已取消"
+            },
+            "modelAll": "全部模型",
+            "apiKeyAll": "全部 API 密钥",
+            "keywordPlaceholder": "搜索模型、渠道、API 密钥、错误...",
+            "clearFilter": "清空搜索",
+            "refresh": "刷新",
+            "matched": "匹配 {count} 条日志",
+            "reset": "重置筛选",
+            "channel": {
+                "title": "渠道",
+                "all": "全部渠道",
+                "clear": "清空",
+                "searchPlaceholder": "搜索渠道...",
+                "empty": "没有渠道",
+                "manual": "手动渠道",
+                "manualHint": "未绑定站点",
+                "siteFallback": "站点 #{id}",
+                "selectedCount": "已选 {count} 个"
+            }
+        },
+        "summary": {
+            "title": "调用汇总",
+            "requests": "请求数",
+            "successRate": "成功率",
+            "tokens": "词元",
+            "tokensBreakdown": "输入 {input}，输出 {output}，缓存 {cached}",
+            "cost": "费用",
+            "avgWaitTime": "平均耗时",
+            "firstTokenTime": "平均首字",
+            "scope": "{channels} 个渠道 · {models} 个模型",
+            "cacheRate": "缓存命中",
+            "dailyTrend": "每日趋势",
+            "byChannel": "按渠道",
+            "byModel": "按模型",
+            "noData": "暂无数据",
+            "noDailyData": "该时间范围内暂无每日数据",
+            "dayTooltip": "{date} · {tokens} 词元 · {requests} 次请求",
+            "legendTokens": "词元",
+            "peakTokens": "峰值 {value}",
+            "scrollEarlier": "向左查看",
+            "scrollLater": "向右查看",
+            "bucketRequests": "{count} 次"
         }
     },
     "channel": {

@@ -335,10 +335,39 @@
             "clear": {
                 "label": "清空歷史日誌",
                 "button": "清空",
-                "clearing": "清空中..."
+                "clearing": "清空中...",
+                "detail": "隱藏歷史日誌並釋放已儲存的請求/回應正文；彙總統計會保留。",
+                "confirmTitle": "確認清空歷史日誌？",
+                "confirmDescription": "將隱藏全部現有歷史日誌並釋放其請求/回應正文。彙總統計與用量資料會保留，但日誌內容無法復原。",
+                "confirm": "確認清空",
+                "cancel": "取消"
             },
-            "clearSuccess": "日誌已清空",
-            "clearFailed": "清空失敗"
+            "clearSuccess": "已清空 {count} 筆歷史日誌",
+            "clearFailed": "清空失敗",
+            "storage": {
+                "label": "日誌儲存",
+                "total": "日誌總數",
+                "oldest": "最早",
+                "newest": "最新",
+                "retention": "保留策略",
+                "retentionDays": "{days} 天",
+                "keepForever": "永久保留",
+                "loading": "正在載入日誌儲存資訊...",
+                "unavailable": "無法載入日誌儲存資訊"
+            },
+            "retention": {
+                "cleanup": "清理過期日誌",
+                "cleaning": "清理中...",
+                "cleanupSuccess": "已清理 {count} 筆過期日誌",
+                "cleanupFailed": "清理過期日誌失敗",
+                "keepForeverHint": "目前保留策略為永久保留；請在上方設定保留天數後再清理。"
+            }
+        },
+        "logRetentionDays": {
+            "label": "日誌保留天數（天）",
+            "placeholder": "0–3650",
+            "hint": "0 表示永久保留；超過保留天數的日誌會被自動清理（最大 3650 天）。",
+            "invalid": "請輸入 0 到 3650 之間的整數"
         }
     },
     "group": {
@@ -428,10 +457,26 @@
     "log": {
         "list": {
             "empty": "暫無日誌",
-            "disconnected": "日誌連線已中斷，正在重新連線"
+            "disconnected": "日誌連線已中斷，正在重新連線",
+            "history": "歷史記錄",
+            "live": "即時 ({count})",
+            "failed": "日誌載入失敗",
+            "noMatching": "目前篩選條件下沒有日誌",
+            "clearFilters": "清除篩選",
+            "retry": "重試",
+            "loadMore": "載入更多",
+            "loadingMore": "載入中...",
+            "noMore": "沒有更多日誌",
+            "stackedFailures": "{count} 次失敗請求",
+            "expand": "展開",
+            "collapse": "收起"
         },
         "status": {
-            "committed": "回應中"
+            "committed": "回應中",
+            "running": "進行中",
+            "success": "成功",
+            "failed": "失敗",
+            "canceled": "已取消"
         },
         "card": {
             "errorInfo": "錯誤訊息",
@@ -456,7 +501,104 @@
             "cancelFailed": "取消目前請求失敗",
             "waitingChannelSelection": "正在等待選擇供應源",
             "waitingResponse": "正在等待上游回應",
-            "responseStreaming": "上游已回應，串流傳輸正在進行"
+            "responseStreaming": "上游已回應，串流傳輸正在進行",
+            "time": "時間",
+            "apiKey": "API 金鑰",
+            "firstToken": "首字",
+            "totalTime": "總耗時",
+            "tokenSpeed": "速度",
+            "input": "輸入",
+            "cacheRead": "快取讀取",
+            "cacheRate": "快取命中",
+            "cacheWrite": "快取寫入",
+            "output": "輸出",
+            "cost": "費用",
+            "reasoningEffort": "實際生效的上游思考等級",
+            "reasoningOverride": "思考等級已被供應商覆蓋：{client} → {effective}",
+            "reasoningOverrideNote": "已套用供應商參數覆蓋：用戶端請求為「{client}」，實際送往上游為「{effective}」。",
+            "success": "成功",
+            "failed": "失敗",
+            "canceled": "已取消",
+            "running": "進行中",
+            "skipped": "已略過",
+            "attemptsCount": "{count} 次嘗試",
+            "retrying": "重試中（已失敗 {count} 次）",
+            "disableModel": "停用站點模型",
+            "disabling": "停用中...",
+            "disabled": "站點模型已停用",
+            "disabledSuccess": "已停用模型 {model}",
+            "disableFailed": "停用站點模型失敗",
+            "confirmDisableTitle": "確認停用站點模型？",
+            "confirmDisableDescription": "將在 {site} / {account} / {group} 中停用模型 {model}。停用後對應投影供應商會重新整理為最新狀態。",
+            "confirmDisable": "確認停用",
+            "cancel": "取消",
+            "channel": "供應商",
+            "target": "上游模型",
+            "protocol": "協定",
+            "clientProtocol": "用戶端協定",
+            "targetProtocol": "上游協定",
+            "requestId": "請求 ID",
+            "round": "輪次",
+            "startedAt": "開始時間"
+        },
+        "filters": {
+            "range": {
+                "1h": "1小時",
+                "24h": "24小時",
+                "7d": "7天",
+                "30d": "30天",
+                "all": "全部",
+                "custom": "自訂"
+            },
+            "startDate": "開始日期",
+            "endDate": "結束日期",
+            "status": {
+                "all": "全部狀態",
+                "success": "成功",
+                "failed": "失敗",
+                "canceled": "已取消"
+            },
+            "modelAll": "全部模型",
+            "apiKeyAll": "全部 API 金鑰",
+            "keywordPlaceholder": "搜尋模型、供應商、API 金鑰、錯誤...",
+            "clearFilter": "清除搜尋",
+            "refresh": "重新整理",
+            "matched": "符合 {count} 筆日誌",
+            "reset": "重設篩選",
+            "channel": {
+                "title": "供應商",
+                "all": "全部供應商",
+                "clear": "清除",
+                "searchPlaceholder": "搜尋供應商...",
+                "empty": "沒有供應商",
+                "manual": "手動供應商",
+                "manualHint": "未綁定站點",
+                "siteFallback": "站點 #{id}",
+                "selectedCount": "已選 {count} 個"
+            }
+        },
+        "summary": {
+            "title": "呼叫彙總",
+            "requests": "請求數",
+            "successRate": "成功率",
+            "tokens": "詞元",
+            "tokensBreakdown": "輸入 {input}，輸出 {output}，快取 {cached}",
+            "cost": "費用",
+            "avgWaitTime": "平均耗時",
+            "firstTokenTime": "平均首字",
+            "scope": "{channels} 個供應商 · {models} 個模型",
+            "cacheRate": "快取命中",
+            "dailyTrend": "每日趨勢",
+            "byChannel": "依供應商",
+            "byModel": "依模型",
+            "noData": "暫無資料",
+            "noDailyData": "此時間範圍內暫無每日資料",
+            "dayTooltip": "{date} · {tokens} 詞元 · {requests} 次請求",
+            "legendTokens": "詞元",
+            "peakTokens": "峰值 {value}",
+            "scrollEarlier": "向左查看",
+            "scrollLater": "向右查看",
+            "bucketRequests": "{count} 次"
         }
     },
     "channel": {
