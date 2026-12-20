@@ -3,3 +3,50 @@ build
 static/out/*
 !static/out/README.md
 .vscode
+
+# Local environment, credentials and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+.secrets/
+credentials*.json
+service-account*.json
+
+# Local databases and runtime artifacts
+*.db
+*.db-*
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
+logs/
+coverage.out
+*.test
+*.exe
+
+# Local deployment / server configuration (never commit host details)
+deploy/
+deploy-local/
+docker-compose.override.yml
+caddy/
+nginx/
+*.deploy.json
+*.deploy.env
+
+# Local archives and scratch directories
+/OctoNexus/
+/OctoNexus-backup/
+/research/
+/worktrees/
+/docs/superpowers/
+/.gopath/
+/.gocache/
+/.pnpm-store/
+/.npmcache/
