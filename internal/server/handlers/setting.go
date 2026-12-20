@@ -70,6 +70,9 @@ func setSetting(c *gin.Context) {
 			return
 		}
 		task.Update(string(setting.Key), time.Duration(hours)*time.Hour)
+	case model.SettingKeyLogRetentionDays:
+		// 修改保留天数后异步清理一次, 不必等下一个整点; 设为 0 时清理自身会跳过。
+		go op.RequestLogCleanupTask()
 	}
 	resp.Success(c, setting)
 }

@@ -14,8 +14,10 @@ const (
 	SettingKeyProxyURL                SettingKey = "proxy_url"
 	SettingKeyStatsSaveInterval       SettingKey = "stats_save_interval"        // 将统计信息写入数据库的周期(分钟)
 	SettingKeyModelInfoUpdateInterval SettingKey = "model_info_update_interval" // 模型信息更新间隔(小时)
+	SettingKeyLogRetentionDays        SettingKey = "log_retention_days"         // 请求日志保留天数, 0 表示永久保留
+	SettingKeyJWTSecret               SettingKey = "jwt_secret"                 // JWT 签名密钥, 为空时首次使用自动生成并持久化
 	SettingKeyCORSAllowOrigins        SettingKey = "cors_allow_origins"         // 跨域白名单(逗号分隔, 如 "example.com,example2.com"). 为空不允许跨域, "*"允许所有
-	SettingKeyModelFilter             SettingKey = "model_filter"              // 渠道获取模型时的全局过滤表达式; 留空表示不过滤
+	SettingKeyModelFilter             SettingKey = "model_filter"               // 渠道获取模型时的全局过滤表达式; 留空表示不过滤
 )
 
 type Setting struct {
@@ -29,6 +31,8 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyStatsSaveInterval, Value: "10"},       // 默认10分钟保存一次统计信息
 		{Key: SettingKeyCORSAllowOrigins, Value: ""},          // CORS 默认不允许跨域，设置为 "*" 才允许所有来源
 		{Key: SettingKeyModelInfoUpdateInterval, Value: "24"}, // 默认24小时更新一次模型信息
+		{Key: SettingKeyLogRetentionDays, Value: "7"},         // 默认保留7天请求日志
+		{Key: SettingKeyJWTSecret, Value: ""},                 // 默认留空, 首次使用时生成并持久化
 		{Key: SettingKeyModelFilter, Value: ""},               // 默认不过滤模型
 	}
 }
@@ -40,6 +44,18 @@ func (s *Setting) Validate() error {
 		if err != nil {
 			return fmt.Errorf("model info update interval must be an integer")
 		}
+		return nil
+	case SettingKeyLogRetentionDays:
+		days, err := strconv.Atoi(s.Value)
+		if err != nil {
+			return fmt.Errorf("log retention days must be an integer")
+		}
+		if days < 0 || days > 3650 {
+			return fmt.Errorf("log retention days must be between 0 and 3650")
+		}
+		return nil
+	case SettingKeyJWTSecret:
+		// JWT 密钥允许任意字符串, 空值表示首次使用时自动生成。
 		return nil
 	case SettingKeyModelFilter:
 		if s.Value == "" {

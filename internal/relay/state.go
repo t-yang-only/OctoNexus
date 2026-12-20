@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,29 +26,33 @@ const (
 
 // 客户端请求的完整进程内状态, 同时作为状态流的消息形状; 上半部分在请求到达时写入并在结束时定稿, 下半部分每轮循环覆盖。
 type RequestState struct {
-	ID                 uint64         `json:"id"`                   // 请求在当前进程内的唯一标识。
-	Status             Status         `json:"status"`               // 请求当前状态。
-	StartedAt          time.Time      `json:"started_at"`           // 请求到达时间。
-	Duration           time.Duration  `json:"duration"`             // 请求从到达到结束的总耗时, 未结束时为零。
-	FirstTokenDuration time.Duration  `json:"first_token_duration"` // 流式正确响应轮次开始到首字节提交的耗时, 非流式响应为零。
-	StreamDuration     time.Duration  `json:"stream_duration"`      // 流式响应从首字节提交到响应结束的耗时, 非流式响应为零。
-	ResponseDuration   time.Duration  `json:"response_duration"`    // 非流式正确响应轮次开始到完整响应提交的耗时, 流式响应为零。
-	Model           string         `json:"model"`            // 客户端请求的模型名称, 即分组名称。
-	ReasoningEffort string         `json:"reasoning_effort"` // 客户端请求的思考等级, 未指定时为空。
-	Protocol        model.Protocol `json:"protocol"`        // 客户端请求使用的协议, 由入站格式定出, 单个协议位而非掩码组合。
-	GroupID         int            `json:"group_id"`        // 承载本请求的分组 ID, 供界面按主键直接定位分组而不必按名称回查。
-	APIKeyName      string         `json:"api_key_name"`    // 发起请求时的 API Key 名称。
-	Usage           llm.Usage      `json:"usage"`           // 请求结束时写入的展示用量。
-	Cost            float64        `json:"cost"`            // 请求结束时写入的累计费用。
-	OutputChars     int            `json:"output_chars"`    // 流式过程中按事件数量估算并实时累计的输出字符数, 仅用于界面展示, 不参与结算。
+	ID                    uint64         `json:"id"`                                // 请求在当前进程内的唯一标识。
+	Status                Status         `json:"status"`                            // 请求当前状态。
+	StartedAt             time.Time      `json:"started_at"`                        // 请求到达时间。
+	Duration              time.Duration  `json:"duration"`                          // 请求从到达到结束的总耗时, 未结束时为零。
+	FirstTokenDuration    time.Duration  `json:"first_token_duration"`              // 流式正确响应轮次开始到首字节提交的耗时, 非流式响应为零。
+	StreamDuration        time.Duration  `json:"stream_duration"`                   // 流式响应从首字节提交到响应结束的耗时, 非流式响应为零。
+	ResponseDuration      time.Duration  `json:"response_duration"`                 // 非流式正确响应轮次开始到完整响应提交的耗时, 流式响应为零。
+	Model                 string         `json:"model"`                             // 客户端请求的模型名称, 即分组名称。
+	ClientReasoningEffort string         `json:"client_reasoning_effort,omitempty"` // 客户端入站解析出的原始思考等级, 整次请求固定不变。
+	ReasoningEffort       string         `json:"reasoning_effort"`                  // 本轮生效的上游思考等级, 含渠道 ParamOverride 覆盖。
+	Protocol              model.Protocol `json:"protocol"`                          // 客户端请求使用的协议, 由入站格式定出, 单个协议位而非掩码组合。
+	GroupID               int            `json:"group_id"`                          // 承载本请求的分组 ID, 供界面按主键直接定位分组而不必按名称回查。
+	APIKeyName            string         `json:"api_key_name"`                      // 发起请求时的 API Key 名称。
+	Usage                 llm.Usage      `json:"usage"`                             // 请求结束时写入的展示用量。
+	Cost                  float64        `json:"cost"`                              // 请求结束时写入的累计费用。
+	OutputChars           int            `json:"output_chars"`                      // 流式过程中按事件数量估算并实时累计的输出字符数, 仅用于界面展示, 不参与结算。
 
-	Round          int            `json:"round"`            // 最新一轮循环的递增序号, 人工中止按此匹配以免误杀下一轮。
-	RoundStartedAt time.Time      `json:"round_started_at"` // 最新一轮上游请求的开始时间。
-	TargetChannelKey string       `json:"target_channel_key"` // 最新一轮选中的渠道名称和 Key 名称, 以空格分隔。
-	TargetModel    string         `json:"target_model"`     // 最新一轮实际请求上游的模型名称。
-	TargetProtocol model.Protocol `json:"target_protocol"`  // 最新一轮实际请求上游的协议, 与 Protocol 不同即本轮做了跨协议转换; 0 表示尚未选出。
-	Sending        bool           `json:"sending"`          // 最新一轮是否仍在等待上游响应。
-	Error          string         `json:"error,omitempty"`  // 最新一轮的失败原因, 请求结束后即为最终错误。
+	Round            int            `json:"round"`                  // 最新一轮循环的递增序号, 人工中止按此匹配以免误杀下一轮。
+	RoundStartedAt   time.Time      `json:"round_started_at"`       // 最新一轮上游请求的开始时间。
+	TargetChannelKey string         `json:"target_channel_key"`     // 最新一轮选中的渠道名称和 Key 名称, 以空格分隔。
+	TargetModel      string         `json:"target_model"`           // 最新一轮实际请求上游的模型名称。
+	TargetProtocol   model.Protocol `json:"target_protocol"`        // 最新一轮实际请求上游的协议, 与 Protocol 不同即本轮做了跨协议转换; 0 表示尚未选出。
+	ChannelID        int            `json:"channel_id,omitempty"`   // 最新一轮选中渠道的 ID, 供持久化日志按渠道筛选。
+	ChannelName      string         `json:"channel_name,omitempty"` // 最新一轮选中渠道的名称快照。
+	KeyName          string         `json:"key_name,omitempty"`     // 最新一轮选中渠道凭据的名称快照。
+	Sending          bool           `json:"sending"`                // 最新一轮是否仍在等待上游响应。
+	Error            string         `json:"error,omitempty"`        // 最新一轮的失败原因, 请求结束后即为最终错误。
 
 	requestBody  string // 客户端原始请求体, 体积大故不进状态流, 由独立接口按需拉取。
 	responseBody string // 聚合后的完整最终响应体, 同样按需拉取。
@@ -60,6 +65,7 @@ type RequestState struct {
 	streamStarted time.Time          // 流式响应首字节提交时间, 用于计算实际流式传输耗时。
 }
 
+const contextSeparator = " · "                       // 渠道名与凭据名的展示分隔符, 界面与日志共用。
 const streamBuffer = 16                              // 单个状态流连接的非阻塞消息缓冲容量。
 const maxFinished = 50                               // 进程内最多保留的已结束请求数量。
 const outputPublishInterval = 500 * time.Millisecond // 输出字符数实时推送的最短发布间隔。
@@ -77,18 +83,20 @@ func newRequestState(ctx context.Context, modelName, reasoningEffort string, gro
 	mu.Lock()
 	defer mu.Unlock()
 
+	effort := normalizeReasoningEffort(reasoningEffort)
 	request := &RequestState{
-		ID:              idSeq.Add(1),
-		Status:          StatusRunning,
-		StartedAt:       time.Now(),
-		Model:           modelName,
-		ReasoningEffort: reasoningEffort,
-		Protocol:        protocol,
-		GroupID:         groupID,
-		requestBody:     body,
-		apiKeyID:        apiKeyID,
-		requestCtx:      requestCtx,
-		requestCancel:   requestCancel,
+		ID:                    idSeq.Add(1),
+		Status:                StatusRunning,
+		StartedAt:             time.Now(),
+		Model:                 modelName,
+		ClientReasoningEffort: effort,
+		ReasoningEffort:       effort,
+		Protocol:              protocol,
+		GroupID:               groupID,
+		requestBody:           body,
+		apiKeyID:              apiKeyID,
+		requestCtx:            requestCtx,
+		requestCancel:         requestCancel,
 	}
 	// 登记时保存名称快照, 查询失败时留空。
 	if apiKey, err := op.APIKeyGet(apiKeyID, ctx); err == nil {
@@ -100,7 +108,8 @@ func newRequestState(ctx context.Context, modelName, reasoningEffort string, gro
 }
 
 // startRound 记录本轮选中的目标并进入上游请求, cancel 供人工中止本轮, 返回递增的轮次序号。
-func (r *RequestState) startRound(cancel context.CancelFunc, channelKeyName, modelName string, protocol model.Protocol) int {
+// 每轮开始时思考等级重置为客户端原始值, 避免上一轮的渠道覆盖残留到下一轮。
+func (r *RequestState) startRound(cancel context.CancelFunc, channelID int, channelName, keyName, modelName string, protocol model.Protocol) int {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -108,14 +117,37 @@ func (r *RequestState) startRound(cancel context.CancelFunc, channelKeyName, mod
 	r.RoundStartedAt = time.Now()
 	r.OutputChars = 0 // 新一轮从头计数, 避免累计上一轮未提交的输出。
 	r.lastPublish = time.Time{}
-	r.TargetChannelKey = channelKeyName
+	r.ChannelID = channelID
+	r.ChannelName = channelName
+	r.KeyName = keyName
+	r.TargetChannelKey = channelName + contextSeparator + keyName
 	r.TargetModel = modelName
 	r.TargetProtocol = protocol
+	r.ReasoningEffort = r.ClientReasoningEffort
 	r.Sending = true
 	r.Error = ""
 	r.roundCancel = cancel
 	publishRequestLocked(r)
 	return r.Round
+}
+
+// normalizeReasoningEffort 统一思考等级的大小写与首尾空白, 便于界面与持久化比较。
+func normalizeReasoningEffort(effort string) string {
+	return strings.ToLower(strings.TrimSpace(effort))
+}
+
+// setReasoningEffort 更新本轮实际发往上游的思考等级并推送快照; 与当前值相同时不重复发布。
+// 渠道 ParamOverride 改写请求体后由转发路径调用, 使实时状态与持久化日志展示生效值。
+func (r *RequestState) setReasoningEffort(effort string) {
+	normalized := normalizeReasoningEffort(effort)
+	mu.Lock()
+	defer mu.Unlock()
+
+	if r.ReasoningEffort == normalized {
+		return
+	}
+	r.ReasoningEffort = normalized
+	publishRequestLocked(r)
 }
 
 // finishRound 记录本轮上游结果, errText 为空表示已取得可提交响应。
@@ -216,18 +248,19 @@ func (r *RequestState) finishStream() {
 // markSucceeded 以成功终态定稿请求。
 func (r *RequestState) markSucceeded(responseBody string, usage *llm.Usage) {
 	mu.Lock()
-	defer mu.Unlock()
 
 	r.Status = StatusSuccess
 	r.Error = ""
 	r.responseBody = responseBody
-	r.finishLocked(usage)
+	entry := r.finishLocked(usage)
+	mu.Unlock()
+	// 投递给写库协程, 不阻塞转发路径, 也避免持锁期间触发持久化。
+	op.RequestLogEnqueue(entry)
 }
 
 // markFailed 以失败终态定稿请求, 最终错误取自本次失败原因。
 func (r *RequestState) markFailed(err error, responseBody string, usage *llm.Usage) {
 	mu.Lock()
-	defer mu.Unlock()
 
 	if r.requestCtx.Err() != nil {
 		r.Status = StatusCanceled
@@ -239,24 +272,27 @@ func (r *RequestState) markFailed(err error, responseBody string, usage *llm.Usa
 	if responseBody != "" {
 		r.responseBody = responseBody
 	}
-	r.finishLocked(usage)
+	entry := r.finishLocked(usage)
+	mu.Unlock()
+	op.RequestLogEnqueue(entry)
 }
 
 // markCanceled 以取消终态定稿请求, 用于客户端提前断开或主动取消。
 func (r *RequestState) markCanceled(err error, responseBody string, usage *llm.Usage) {
 	mu.Lock()
-	defer mu.Unlock()
 
 	r.Status = StatusCanceled
 	r.Error = err.Error()
 	if responseBody != "" {
 		r.responseBody = responseBody
 	}
-	r.finishLocked(usage)
+	entry := r.finishLocked(usage)
+	mu.Unlock()
+	op.RequestLogEnqueue(entry)
 }
 
-// finishLocked 写入用量和费用, 发布终态, 更新请求级统计并裁剪历史; 调用方必须持有锁。
-func (r *RequestState) finishLocked(usage *llm.Usage) {
+// finishLocked 写入用量和费用, 发布终态, 更新请求级统计并裁剪历史, 返回待持久化的日志快照; 调用方必须持有锁。
+func (r *RequestState) finishLocked(usage *llm.Usage) *model.RequestLog {
 	r.Sending = false
 	r.roundCancel = nil
 	if r.requestCancel != nil {
@@ -281,6 +317,7 @@ func (r *RequestState) finishLocked(usage *llm.Usage) {
 	if r.apiKeyID > 0 {
 		_ = op.StatsAPIKeyUpdate(r.apiKeyID, metrics)
 	}
+	entry := r.toRequestLog()
 	publishRequestLocked(r)
 
 	finished := 0
@@ -296,6 +333,48 @@ func (r *RequestState) finishLocked(usage *llm.Usage) {
 	}
 	if finished > maxFinished {
 		delete(requests, oldest)
+	}
+	return entry
+}
+
+// toRequestLog 把终态请求转换为持久化记录; 调用方必须持有锁。
+func (r *RequestState) toRequestLog() *model.RequestLog {
+	var cachedTokens, writeCachedTokens int64
+	if r.Usage.PromptTokensDetails != nil {
+		cachedTokens = r.Usage.PromptTokensDetails.CachedTokens
+		writeCachedTokens = r.Usage.PromptTokensDetails.WriteCachedTokens
+	}
+	return &model.RequestLog{
+		RequestID:             r.ID,
+		Status:                string(r.Status),
+		StartedAt:             r.StartedAt,
+		Duration:              r.Duration.Nanoseconds(),
+		FirstTokenDuration:    r.FirstTokenDuration.Nanoseconds(),
+		StreamDuration:        r.StreamDuration.Nanoseconds(),
+		ResponseDuration:      r.ResponseDuration.Nanoseconds(),
+		Model:                 r.Model,
+		ClientReasoningEffort: r.ClientReasoningEffort,
+		ReasoningEffort:       r.ReasoningEffort,
+		Protocol:              uint8(r.Protocol),
+		GroupID:               r.GroupID,
+		APIKeyID:              r.apiKeyID,
+		APIKeyName:            r.APIKeyName,
+		PromptTokens:          r.Usage.PromptTokens,
+		CompletionTokens:      r.Usage.CompletionTokens,
+		CachedTokens:          cachedTokens,
+		WriteCachedTokens:     writeCachedTokens,
+		Cost:                  r.Cost,
+		OutputChars:           r.OutputChars,
+		Round:                 r.Round,
+		ChannelID:             r.ChannelID,
+		ChannelName:           r.ChannelName,
+		KeyName:               r.KeyName,
+		TargetChannelKey:      r.TargetChannelKey,
+		TargetModel:           r.TargetModel,
+		TargetProtocol:        uint8(r.TargetProtocol),
+		Error:                 r.Error,
+		RequestBody:           model.TextBody(r.requestBody),
+		ResponseBody:          model.TextBody(r.responseBody),
 	}
 }
 
@@ -360,26 +439,36 @@ func CloseRequestStream(stream chan RequestState) {
 	}
 }
 
-// RequestBody 返回指定请求保存的原始请求体, 记录不存在时返回空串。
+// RequestBody 返回指定请求保存的原始请求体; 记录已被裁剪时回落到持久化日志, 使历史卡片仍能展开详情。
 func RequestBody(id uint64) string {
 	mu.Lock()
-	defer mu.Unlock()
-
-	if request := requests[id]; request != nil {
-		return request.requestBody
+	request := requests[id]
+	var body string
+	if request != nil {
+		body = request.requestBody
 	}
-	return ""
+	mu.Unlock()
+	if request != nil {
+		return body
+	}
+	requestBody, _ := op.RequestLogBodies(context.Background(), id)
+	return requestBody
 }
 
-// ResponseBody 返回指定请求当前保存的响应体, 记录不存在或响应未完成时返回空串。
+// ResponseBody 返回指定请求当前保存的响应体; 记录已被裁剪时回落到持久化日志, 响应未完成时返回空串。
 func ResponseBody(id uint64) string {
 	mu.Lock()
-	defer mu.Unlock()
-
-	if request := requests[id]; request != nil {
-		return request.responseBody
+	request := requests[id]
+	var body string
+	if request != nil {
+		body = request.responseBody
 	}
-	return ""
+	mu.Unlock()
+	if request != nil {
+		return body
+	}
+	_, responseBody := op.RequestLogBodies(context.Background(), id)
+	return responseBody
 }
 
 // Clear 删除全部已结束的请求记录。
