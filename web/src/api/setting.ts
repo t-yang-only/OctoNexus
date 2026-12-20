@@ -15,6 +15,8 @@ export const SettingKey = {
     ModelInfoUpdateInterval: 'model_info_update_interval',
     CORSAllowOrigins: 'cors_allow_origins',
     ModelFilter: 'model_filter',
+    SiteSyncInterval: 'site_sync_interval',
+    SiteCheckinInterval: 'site_checkin_interval',
 } as const;
 
 /**
