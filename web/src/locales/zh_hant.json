@@ -40,6 +40,7 @@
   },
   "navbar": {
     "home": "主頁",
+    "monitor": "監控",
     "channel": "供應源",
     "group": "分組",
     "model": "價格",
@@ -93,6 +94,76 @@
     "add": "新增",
     "edit": "編輯",
     "refresh": "重新整理"
+  },
+  "monitor": {
+    "title": "Token 監控",
+    "subtitle": "按分組與供應源 Key 檢視每日 Token 消耗趨勢",
+    "refresh": "重新整理",
+    "retry": "重試",
+    "loading": "正在載入 Token 統計資料...",
+    "error": "載入 Token 統計資料失敗",
+    "updatedAt": "更新於 {time}",
+    "dimension": {
+      "label": "統計維度",
+      "group": "按分組",
+      "key": "按 Key"
+    },
+    "period": {
+      "label": "時間範圍",
+      "days": "{days} 天"
+    },
+    "summary": {
+      "title": "Token 彙總",
+      "totalTokens": "總 Token",
+      "inputTokens": "輸入 Token",
+      "outputTokens": "輸出 Token",
+      "cachedTokens": "快取 Token",
+      "requests": "請求數",
+      "successRate": "成功率",
+      "cost": "費用",
+      "ofTotal": "佔總 Token {percent}%",
+      "requestsSub": "成功 {success} · 失敗 {failed}",
+      "successSub": "成功 {success} / {total} 次",
+      "perRequest": "{cost} / 次請求",
+      "noRequests": "暫無請求",
+      "noData": "—"
+    },
+    "chart": {
+      "title": "每日 Token 趨勢",
+      "legendLabel": "圖例",
+      "legendHint": "點擊圖例可顯示或隱藏對應系列",
+      "series": "{count} 個系列",
+      "other": "其他",
+      "otherHint": "其餘 {count} 個較小系列合併顯示",
+      "tooltipTitle": "{date} - {tokens} tokens",
+      "emptyTitle": "此時間範圍內暫無 Token 資料",
+      "emptyDescription": "可以切換統計維度或選擇更長的時間範圍；產生請求後這裡會自動顯示趨勢。",
+      "allHidden": "所有系列均已隱藏，點擊圖例即可重新顯示。"
+    },
+    "table": {
+      "title": "統計明細",
+      "subtitle": "共 {count} 個系列（所選時間範圍內）",
+      "searchPlaceholder": "搜尋分組、供應源或 Key...",
+      "searchLabel": "搜尋系列",
+      "clearSearch": "清除搜尋",
+      "noMatch": "沒有符合的系列",
+      "empty": "暫無統計資料",
+      "emptyHint": "所選維度與時間範圍內沒有 Token 紀錄。",
+      "nameGroup": "分組",
+      "nameKey": "供應源 · Key",
+      "channel": "供應源",
+      "key": "Key",
+      "totalTokens": "總 Token",
+      "input": "輸入",
+      "output": "輸出",
+      "cached": "快取",
+      "requests": "請求數",
+      "successRate": "成功率",
+      "cost": "費用",
+      "share": "佔比",
+      "total": "合計",
+      "noData": "—"
+    }
   },
   "home": {
     "metric": {

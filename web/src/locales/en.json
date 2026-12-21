@@ -40,6 +40,7 @@
   },
   "navbar": {
     "home": "Home",
+    "monitor": "Monitor",
     "channel": "Channel",
     "group": "Group",
     "model": "Price",
@@ -93,6 +94,76 @@
     "add": "Add",
     "edit": "Edit",
     "refresh": "Refresh"
+  },
+  "monitor": {
+    "title": "Token Monitor",
+    "subtitle": "Daily token consumption by group and channel key",
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "loading": "Loading token statistics...",
+    "error": "Failed to load token statistics",
+    "updatedAt": "Updated {time}",
+    "dimension": {
+      "label": "Statistics dimension",
+      "group": "By Group",
+      "key": "By Key"
+    },
+    "period": {
+      "label": "Time period",
+      "days": "{days} days"
+    },
+    "summary": {
+      "title": "Token summary",
+      "totalTokens": "Total Tokens",
+      "inputTokens": "Input Tokens",
+      "outputTokens": "Output Tokens",
+      "cachedTokens": "Cached Tokens",
+      "requests": "Requests",
+      "successRate": "Success Rate",
+      "cost": "Cost",
+      "ofTotal": "{percent}% of total",
+      "requestsSub": "{success} succeeded · {failed} failed",
+      "successSub": "{success} / {total} requests",
+      "perRequest": "{cost} / request",
+      "noRequests": "No requests",
+      "noData": "—"
+    },
+    "chart": {
+      "title": "Daily Token Trend",
+      "legendLabel": "Chart series",
+      "legendHint": "Click a legend item to show or hide a series",
+      "series": "{count} series",
+      "other": "Other",
+      "otherHint": "{count} smaller series combined",
+      "tooltipTitle": "{date} - {tokens} tokens",
+      "emptyTitle": "No token data for this period",
+      "emptyDescription": "Try another dimension or a longer period. Statistics will appear here as soon as requests are recorded.",
+      "allHidden": "All series are hidden. Click a legend item to show it again."
+    },
+    "table": {
+      "title": "Detailed Statistics",
+      "subtitle": "{count} series in the selected period",
+      "searchPlaceholder": "Search group, channel or key...",
+      "searchLabel": "Search series",
+      "clearSearch": "Clear search",
+      "noMatch": "No series match your search",
+      "empty": "No statistics to display",
+      "emptyHint": "There are no token records for the selected dimension and period.",
+      "nameGroup": "Group",
+      "nameKey": "Channel · Key",
+      "channel": "Channel",
+      "key": "Key",
+      "totalTokens": "Total Tokens",
+      "input": "Input",
+      "output": "Output",
+      "cached": "Cached",
+      "requests": "Requests",
+      "successRate": "Success Rate",
+      "cost": "Cost",
+      "share": "Share",
+      "total": "Total",
+      "noData": "—"
+    }
   },
   "home": {
     "metric": {
