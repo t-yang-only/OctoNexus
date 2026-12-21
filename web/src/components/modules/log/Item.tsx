@@ -4,6 +4,7 @@ import {
     ArrowDown,
     ArrowDownToLine,
     ArrowRight,
+    ArrowUpRight,
     ArrowUpFromLine,
     Brain,
     ChevronDown,
@@ -14,6 +15,7 @@ import {
     DatabaseZap,
     DollarSign,
     Gauge,
+    Info,
     KeyRound,
     Loader2,
     MessageSquare,
@@ -22,6 +24,7 @@ import {
     Send,
     SlidersHorizontal,
     Square,
+    Terminal,
     Timer,
     Zap,
     type LucideIcon,
@@ -617,6 +620,57 @@ function DeferredJsonContent({ content, fallbackText, isLoading }: { content: st
     );
 }
 
+// BodyTab 是详情弹窗内的正文页签: 客户端原始请求/归一化响应/实际出站请求/上游原始响应。
+type BodyTab = 'request' | 'response' | 'effective' | 'upstream';
+
+function isBodyTab(value: string): value is BodyTab {
+    return value === 'request' || value === 'response' || value === 'effective' || value === 'upstream';
+}
+
+// looksLikeSSE 判断捕获内容是否为原始 SSE 帧(含以 data:/event: 开头的行)。
+function looksLikeSSE(content: string): boolean {
+    return content.split(/\r?\n/).some((line) => line.startsWith('data:') || line.startsWith('event:'));
+}
+
+// isStructuredJson 判断正文是否为可折叠展示的 JSON 对象或数组。
+function isStructuredJson(content: string): boolean {
+    const trimmed = content.trim();
+    if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return false;
+    try {
+        const data: unknown = JSON.parse(trimmed);
+        return data !== null && typeof data === 'object';
+    } catch {
+        return false;
+    }
+}
+
+// RawUpstreamContent 忠实展示上游原始响应: SSE 帧保持原文, JSON 使用折叠视图, 其余文本按原文展示。
+function RawUpstreamContent({ content, emptyText }: { content: string; emptyText: string }) {
+    if (!content.trim()) {
+        return (
+            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-center text-xs text-muted-foreground">
+                <Terminal aria-hidden="true" className="size-5 opacity-70" />
+                <span className="max-w-md leading-relaxed">{emptyText}</span>
+            </div>
+        );
+    }
+    if (looksLikeSSE(content)) {
+        return (
+            <pre className="p-4 font-mono text-xs leading-relaxed whitespace-pre text-foreground">
+                {content}
+            </pre>
+        );
+    }
+    if (isStructuredJson(content)) {
+        return <DeferredJsonContent content={content} fallbackText={emptyText} />;
+    }
+    return (
+        <pre className="p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-muted-foreground">
+            {content}
+        </pre>
+    );
+}
+
 // AttemptDisableButton 在站点操作元数据可用时呈现禁用模型入口, 缺失或不允许操作时自动隐藏。
 function AttemptDisableButton({
     target,
@@ -675,7 +729,7 @@ interface LogDetailProps {
 // LogDetail 渲染日志详情弹窗内容, 仅在弹窗打开期间挂载, 由此避免列表中的卡片持有详情查询和状态。
 function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingKey, onDisable }: LogDetailProps) {
     const t = useTranslations('log.card');
-    const [bodyTab, setBodyTab] = useState<'request' | 'response'>('request');
+    const [bodyTab, setBodyTab] = useState<BodyTab>('request');
     const [detailReady, setDetailReady] = useState(false);
     const [diagnosticExpanded, setDiagnosticExpanded] = useState(() => {
         const hasError = Boolean(log.error);
@@ -702,8 +756,9 @@ function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingK
         return () => window.clearTimeout(timer);
     }, []);
 
-    // 请求体: 持久化日志读取详情接口, 实时请求按进程内请求 ID 读取内存正文。
-    const persistedDetail = useLogDetail(log.log_id, detailReady && log.persisted && bodyTab === 'request');
+    // 请求体与实际出站/上游原始记录都只在详情接口返回; 实时请求按进程内请求 ID 读取内存正文。
+    const needsPersistedDetail = bodyTab === 'request' || bodyTab === 'effective' || bodyTab === 'upstream';
+    const persistedDetail = useLogDetail(log.log_id, detailReady && log.persisted && needsPersistedDetail);
     const liveRequestBody = useLogRequestBody(log.request_id, log.started_at, detailReady && !log.persisted && bodyTab === 'request');
     // 响应体: 持久化日志按日志主键只取响应体; 实时请求在终态后按进程内请求 ID 读取。
     const persistedResponse = useLogResponseBodyByLog(log.log_id, detailReady && log.persisted && bodyTab === 'response');
@@ -713,6 +768,11 @@ function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingK
     const responseQuery = log.persisted ? persistedResponse : liveResponseBody;
     const requestContent = log.persisted ? persistedDetail.data?.request_body : liveRequestBody.data;
     const responseContent = log.persisted ? persistedResponse.data : liveResponseBody.data;
+    const effectiveUrl = (persistedDetail.data?.effective_request_url ?? '').trim();
+    const effectiveHeaders = (persistedDetail.data?.effective_request_headers ?? '').trimEnd();
+    const effectiveBody = persistedDetail.data?.effective_request_body ?? '';
+    const hasEffectiveRequest = Boolean(effectiveUrl || effectiveHeaders || effectiveBody.trim());
+    const upstreamContent = persistedDetail.data?.upstream_response_body ?? '';
 
     const hasError = Boolean(log.error);
     const showDiagnosticPanel = hasError || terminalFailed || totalRounds > 1 || observedRounds.length > 1;
@@ -935,25 +995,40 @@ function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingK
 
                 <Tabs
                     value={bodyTab}
-                    onValueChange={(value) => setBodyTab(value === 'response' ? 'response' : 'request')}
+                    onValueChange={(value) => {
+                        if (isBodyTab(value)) setBodyTab(value);
+                    }}
                     className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-muted/20"
                 >
                     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-muted/50 px-2 md:px-3">
-                        <TabsList variant="text" className="h-full p-0">
-                            <TabsTrigger value="request" className="gap-1.5 px-2 text-xs">
+                        <TabsList
+                            variant="text"
+                            className="h-full min-w-0 flex-1 justify-start overflow-x-auto p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                        >
+                            <TabsTrigger value="request" className="shrink-0 flex-none gap-1.5 px-2 text-xs">
                                 <Send aria-hidden="true" className="size-3.5 text-green-500" />
                                 {t('requestContent')}
                             </TabsTrigger>
-                            <TabsTrigger value="response" className="gap-1.5 px-2 text-xs">
+                            <TabsTrigger value="response" className="shrink-0 flex-none gap-1.5 px-2 text-xs">
                                 <MessageSquare aria-hidden="true" className="size-3.5 text-purple-500" />
                                 {t('responseContent')}
                             </TabsTrigger>
+                            <TabsTrigger value="effective" className="shrink-0 flex-none gap-1.5 px-2 text-xs">
+                                <ArrowUpRight aria-hidden="true" className="size-3.5 text-sky-500" />
+                                {t('effectiveRequest')}
+                            </TabsTrigger>
+                            <TabsTrigger value="upstream" className="shrink-0 flex-none gap-1.5 px-2 text-xs">
+                                <Terminal aria-hidden="true" className="size-3.5 text-amber-500" />
+                                {t('upstreamRawResponse')}
+                            </TabsTrigger>
                         </TabsList>
-                        <Badge variant="secondary" className="ml-auto text-xs">
-                            {bodyTab === 'request'
-                                ? `${log.usage.prompt_tokens.toLocaleString()} ${t('tokens')}`
-                                : `${log.usage.completion_tokens.toLocaleString()} ${t('tokens')}`}
-                        </Badge>
+                        {bodyTab === 'request' || bodyTab === 'response' ? (
+                            <Badge variant="secondary" className="ml-auto shrink-0 text-xs">
+                                {bodyTab === 'request'
+                                    ? `${log.usage.prompt_tokens.toLocaleString()} ${t('tokens')}`
+                                    : `${log.usage.completion_tokens.toLocaleString()} ${t('tokens')}`}
+                            </Badge>
+                        ) : null}
                     </div>
 
                     <TabsContent value="request" className="m-0 min-h-0 flex-1 overflow-auto">
@@ -1009,6 +1084,137 @@ function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingK
                                         : responseContent}
                                 fallbackText={t('noResponseContent')}
                             />
+                        )}
+                    </TabsContent>
+
+                    <TabsContent value="effective" className="m-0 min-h-0 flex-1 overflow-auto">
+                        {!log.persisted ? (
+                            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-center text-xs text-muted-foreground">
+                                <Info aria-hidden="true" className="size-5 opacity-70" />
+                                <span className="max-w-md leading-relaxed">{t('effectiveUnavailableLive')}</span>
+                            </div>
+                        ) : !detailReady || persistedDetail.isLoading ? (
+                            <div className="flex min-h-32 items-center justify-center p-4">
+                                <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
+                            </div>
+                        ) : persistedDetail.error ? (
+                            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-xs text-destructive">
+                                <AlertCircle aria-hidden="true" className="size-5" />
+                                <span>{t('detailUnavailable')}</span>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-3 p-4">
+                                <div className="flex items-start gap-2 rounded-xl border border-sky-500/20 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-700 dark:text-sky-300">
+                                    <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                                    <span>{t('effectiveRequestNote')}</span>
+                                </div>
+                                {effectiveEffort || clientEffort ? (
+                                    <div className="flex items-start gap-2 rounded-xl border border-violet-500/20 bg-violet-500/10 px-3 py-2 text-[11px] leading-relaxed text-violet-700 dark:text-violet-300">
+                                        {overridden ? (
+                                            <SlidersHorizontal aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                                        ) : (
+                                            <Brain aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                                        )}
+                                        <span>
+                                            {overridden
+                                                ? t('reasoningOverrideNote', { client: clientEffort, effective: effectiveEffort })
+                                                : t('effectiveReasoningNote', { effort: effectiveEffort || clientEffort })}
+                                        </span>
+                                    </div>
+                                ) : null}
+                                {!hasEffectiveRequest ? (
+                                    <div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                                        <Info aria-hidden="true" className="size-5 opacity-70" />
+                                        <span className="max-w-md leading-relaxed">{t('noEffectiveRequest')}</span>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <section className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-xs font-medium text-foreground">{t('effectiveUrl')}</span>
+                                                {effectiveUrl ? (
+                                                    <CopyIconButton
+                                                        text={effectiveUrl}
+                                                        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                        copyIconClassName="size-3.5"
+                                                        checkIconClassName="size-3.5"
+                                                    />
+                                                ) : null}
+                                            </div>
+                                            {effectiveUrl ? (
+                                                <pre className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-foreground">{effectiveUrl}</pre>
+                                            ) : (
+                                                <span className="px-1 text-xs italic text-muted-foreground">-</span>
+                                            )}
+                                        </section>
+                                        <section className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-xs font-medium text-foreground">{t('effectiveHeaders')}</span>
+                                                {effectiveHeaders ? (
+                                                    <CopyIconButton
+                                                        text={effectiveHeaders}
+                                                        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                        copyIconClassName="size-3.5"
+                                                        checkIconClassName="size-3.5"
+                                                    />
+                                                ) : null}
+                                            </div>
+                                            {effectiveHeaders ? (
+                                                <pre className="max-h-56 overflow-auto rounded-lg border border-border/60 bg-muted/40 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-muted-foreground">{effectiveHeaders}</pre>
+                                            ) : (
+                                                <span className="px-1 text-xs italic text-muted-foreground">{t('noEffectiveHeaders')}</span>
+                                            )}
+                                        </section>
+                                        <section className="flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-xs font-medium text-foreground">{t('effectiveBody')}</span>
+                                                {effectiveBody ? (
+                                                    <CopyIconButton
+                                                        text={effectiveBody}
+                                                        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                        copyIconClassName="size-3.5"
+                                                        checkIconClassName="size-3.5"
+                                                    />
+                                                ) : null}
+                                            </div>
+                                            <div className="overflow-hidden rounded-lg border border-border/60 bg-muted/20">
+                                                <DeferredJsonContent
+                                                    content={effectiveBody}
+                                                    fallbackText={t('noEffectiveBody')}
+                                                />
+                                            </div>
+                                        </section>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                    </TabsContent>
+
+                    <TabsContent value="upstream" className="m-0 min-h-0 flex-1 overflow-auto">
+                        {!log.persisted ? (
+                            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-center text-xs text-muted-foreground">
+                                <Info aria-hidden="true" className="size-5 opacity-70" />
+                                <span className="max-w-md leading-relaxed">{t('upstreamUnavailableLive')}</span>
+                            </div>
+                        ) : !detailReady || persistedDetail.isLoading ? (
+                            <div className="flex min-h-32 items-center justify-center p-4">
+                                <Loader2 aria-hidden="true" className="size-5 animate-spin text-muted-foreground" />
+                            </div>
+                        ) : persistedDetail.error ? (
+                            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-4 text-xs text-destructive">
+                                <AlertCircle aria-hidden="true" className="size-5" />
+                                <span>{t('detailUnavailable')}</span>
+                            </div>
+                        ) : (
+                            <>
+                                {upstreamContent.trim() ? (
+                                    <div className="flex items-start gap-2 border-b border-border/50 bg-muted/30 px-4 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                                        <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                                        <span>{t('upstreamRawNote')}</span>
+                                    </div>
+                                ) : null}
+                                <RawUpstreamContent content={upstreamContent} emptyText={t('noUpstreamResponse')} />
+                            </>
                         )}
                     </TabsContent>
                 </Tabs>

@@ -623,7 +623,21 @@
       "targetProtocol": "上游協定",
       "requestId": "請求 ID",
       "round": "輪次",
-      "startedAt": "開始時間"
+      "startedAt": "開始時間",
+      "effectiveRequest": "實際出站請求",
+      "upstreamRawResponse": "上游原始回應",
+      "effectiveRequestNote": "經供應商 ParamOverride 覆蓋後實際送往上游的最終請求（「請求體」頁籤為用戶端原始請求）。敏感請求標頭已脫敏為 [REDACTED]。",
+      "effectiveUrl": "出站位址",
+      "effectiveHeaders": "出站請求標頭",
+      "effectiveBody": "出站請求體",
+      "noEffectiveRequest": "未擷取到該記錄的實際出站請求。",
+      "noEffectiveHeaders": "（無出站請求標頭）",
+      "noEffectiveBody": "（無出站請求體）",
+      "noUpstreamResponse": "未擷取到上游原始回應；舊記錄或不支援的請求可能為空。",
+      "effectiveUnavailableLive": "實際出站請求詳情將在請求落庫後可用。",
+      "upstreamUnavailableLive": "上游原始回應將在請求落庫後可用。",
+      "effectiveReasoningNote": "頂部徽章顯示實際生效的上游思考等級：{effort}。",
+      "upstreamRawNote": "上游回傳的原始內容（非串流正文或原始 SSE 幀，最多保留 512 KB）。"
     },
     "filters": {
       "range": {

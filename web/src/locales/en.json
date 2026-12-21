@@ -623,7 +623,21 @@
       "targetProtocol": "Target protocol",
       "requestId": "Request ID",
       "round": "Round",
-      "startedAt": "Started at"
+      "startedAt": "Started at",
+      "effectiveRequest": "Effective Request",
+      "upstreamRawResponse": "Upstream Raw Response",
+      "effectiveRequestNote": "Final request sent upstream after channel ParamOverride (Request Body shows the client original). Sensitive headers are redacted as [REDACTED].",
+      "effectiveUrl": "Outbound URL",
+      "effectiveHeaders": "Outbound Headers",
+      "effectiveBody": "Outbound Request Body",
+      "noEffectiveRequest": "No effective outbound request was captured for this record.",
+      "noEffectiveHeaders": "(No outbound headers captured)",
+      "noEffectiveBody": "(No outbound request body)",
+      "noUpstreamResponse": "No raw upstream response was captured. It may be unavailable for older records or unsupported requests.",
+      "effectiveUnavailableLive": "Effective outbound request details are available after this request is persisted.",
+      "upstreamUnavailableLive": "Raw upstream response is available after this request is persisted.",
+      "effectiveReasoningNote": "Header badge shows the effective outbound reasoning effort: {effort}.",
+      "upstreamRawNote": "Raw response as received from upstream (non-stream body or raw SSE frames, up to 512 KB)."
     },
     "filters": {
       "range": {
