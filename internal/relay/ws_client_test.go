@@ -93,11 +93,29 @@ func writeWSSSEEvents(w http.ResponseWriter, events ...string) {
 	}
 }
 
+// isWSUpgradeRequest 判断请求是否是一次 WebSocket 握手升级请求。
+func isWSUpgradeRequest(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") ||
+		strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
+}
+
+// httpOnlyUpstreamHandler 模拟只支持 HTTP SSE 的假上游: 收到 WS 升级探测直接返回 405,
+// 测试处理器仍只会看到真实 POST 请求, 同时验证 WS 不可用时自动回退 HTTP。
+func httpOnlyUpstreamHandler(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isWSUpgradeRequest(r) {
+			http.Error(w, "websocket not supported", http.StatusMethodNotAllowed)
+			return
+		}
+		handler(w, r)
+	}
+}
+
 // newWSTestEnv 启动假上游, 并通过真实 APIKeyAuth 中间件把 WS 客户端接到 HandleWSResponse。
 func newWSTestEnv(t *testing.T, upstreamHandler http.HandlerFunc, configureKey func(*model.APIKey)) *wsTestEnv {
 	t.Helper()
 	ensureWSTestDB(t)
-	upstream := httptest.NewServer(upstreamHandler)
+	upstream := httptest.NewServer(httpOnlyUpstreamHandler(upstreamHandler))
 	t.Cleanup(upstream.Close)
 
 	suffix := uniqueTestName("ws")
@@ -474,8 +492,15 @@ func TestWSSequentialTurnsOnOneConnection(t *testing.T) {
 	if err := json.Unmarshal(secondBody, &secondReq); err != nil {
 		t.Fatalf("decode second upstream body: %v", err)
 	}
-	if string(secondReq["previous_response_id"]) != `"resp_seq_1"` || string(secondReq["stream"]) != "true" {
+	if _, ok := secondReq["previous_response_id"]; ok || string(secondReq["stream"]) != "true" {
 		t.Fatalf("second upstream body = %s", secondBody)
+	}
+	var secondInput []json.RawMessage
+	if err := json.Unmarshal(secondReq["input"], &secondInput); err != nil {
+		t.Fatalf("decode second input: %v (body=%s)", err, secondBody)
+	}
+	if len(secondInput) != 2 || !strings.Contains(string(secondBody), "one") || !strings.Contains(string(secondBody), "two") {
+		t.Fatalf("second upstream input = %s, want merged history with one and two", secondReq["input"])
 	}
 }
 
@@ -762,7 +787,7 @@ func TestWSUpstreamErrorBeforeCommitBecomesErrorEvent(t *testing.T) {
 func TestWSFailoverTriesNextMemberOnUpstreamError(t *testing.T) {
 	ensureWSTestDB(t)
 	var hitsA, hitsB atomic.Int32
-	upstreamA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstreamA := httptest.NewServer(httpOnlyUpstreamHandler(func(w http.ResponseWriter, r *http.Request) {
 		hitsA.Add(1)
 		_, _ = io.ReadAll(r.Body)
 		http.Error(w, `{"error":{"message":"channel a down"}}`, http.StatusInternalServerError)
@@ -770,7 +795,7 @@ func TestWSFailoverTriesNextMemberOnUpstreamError(t *testing.T) {
 	defer upstreamA.Close()
 	created := `{"type":"response.created","sequence_number":0,"response":{"id":"resp_b","object":"response","status":"in_progress","model":"upstream-model","output":[]}}`
 	completed := `{"type":"response.completed","sequence_number":1,"response":{"id":"resp_b","object":"response","status":"completed","model":"upstream-model","output":[]}}`
-	upstreamB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstreamB := httptest.NewServer(httpOnlyUpstreamHandler(func(w http.ResponseWriter, r *http.Request) {
 		hitsB.Add(1)
 		_, _ = io.ReadAll(r.Body)
 		writeWSSSEEvents(w, created, completed)
@@ -941,7 +966,7 @@ func TestWSClientDisconnectCancelsInFlightTurn(t *testing.T) {
 func TestWSAuthRejectedBeforeUpgrade(t *testing.T) {
 	ensureWSTestDB(t)
 	var upstreamHits atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewServer(httpOnlyUpstreamHandler(func(w http.ResponseWriter, r *http.Request) {
 		upstreamHits.Add(1)
 		http.Error(w, "unexpected upstream call", http.StatusInternalServerError)
 	}))

@@ -208,6 +208,7 @@ func ProjectAccount(ctx context.Context, accountID int) ([]int, error) {
 				config.ParamOverride = existingChannel.ParamOverride
 				config.MatchRegex = existingChannel.MatchRegex
 				config.AutoGroup = existingChannel.AutoGroup
+				config.WSMode = existingChannel.WSMode
 			}
 			detail := model.ChannelDetail{
 				ChannelConfig: config,
