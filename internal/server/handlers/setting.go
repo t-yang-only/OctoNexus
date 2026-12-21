@@ -187,9 +187,14 @@ func importDB(c *gin.Context) {
 		if dump.Groups[i].Mode == "" {
 			dump.Groups[i].Mode = model.GroupModeManual
 		}
+		dump.Groups[i].RoutePolicyMode = model.NormalizeGroupRoutePolicyMode(dump.Groups[i].RoutePolicyMode)
 		model.NormalizeGroupRelayConfig(&dump.Groups[i].RelayConfig)
-		if dump.Groups[i].Mode != model.GroupModeManual && dump.Groups[i].Mode != model.GroupModeFailover {
+		if !dump.Groups[i].Mode.Valid() {
 			resp.Error(c, http.StatusBadRequest, "invalid group relay mode")
+			return
+		}
+		if !model.ValidGroupRoutePolicyMode(dump.Groups[i].RoutePolicyMode) {
+			resp.Error(c, http.StatusBadRequest, "invalid group route policy mode")
 			return
 		}
 	}

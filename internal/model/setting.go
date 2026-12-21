@@ -35,6 +35,7 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyJWTSecret, Value: ""},                 // 默认留空, 首次使用时生成并持久化
 		{Key: SettingKeyModelFilter, Value: ""},               // 默认不过滤模型
 	}
+	settings = append(settings, DefaultRoutePolicySettings()...)
 	return append(settings, DefaultSiteSettings()...)
 }
 
@@ -66,6 +67,13 @@ func (s *Setting) Validate() error {
 		if _, err := regexp2.Compile(s.Value, regexp2.ECMAScript); err != nil {
 			return fmt.Errorf("model filter regex is invalid: %w", err)
 		}
+		return nil
+	case SettingKeyRoutePolicyDefaults:
+		normalized, err := NormalizeRoutePolicyDefaultsValue(s.Value)
+		if err != nil {
+			return err
+		}
+		s.Value = normalized
 		return nil
 	case SettingKeyProxyURL:
 		if s.Value == "" {

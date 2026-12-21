@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/model"
@@ -87,8 +88,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				request.setReasoningEffort(effort)
 			}
 		}
-		failedItemID := 0 // 当前累计连续失败次数的成员 ID。
-		failures := 0     // 该成员包含首次请求的连续失败次数。
+		failuresByItem := make(map[int]int) // 各成员在本请求内的失败次数; 负载均衡下成员交错尝试也能累计到各自上限。
+		totalAttempts := 0                  // 本请求已消耗的上游尝试与失败轮次总数。
+		lastErr := error(nil)               // 最近一次失败原因, 用于达到总尝试上限后回给客户端。
 
 		for {
 			if ctx.Err() != nil {
@@ -99,17 +101,35 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 分组配置和成员随时可改, 故每轮重新读取; 分组被删除时等待它重新出现。
 			group, err = op.GroupGetByName(metadata.Model)
 			if err != nil {
-				if !request.wait(ctx, model.DefaultGroupRelayConfig().MemberRetryIntervalSeconds) {
+				loopPolicy := model.DefaultGroupRelayConfig()
+				totalAttempts++
+				lastErr = err
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					failForwardRequest(c, inbound, request, ctx, format, upstreamFailureStatus(lastErr), lastErr)
+					return
+				}
+				if !request.wait(ctx, loopPolicy.MemberRetryIntervalSeconds) {
 					return
 				}
 				continue
 			}
+			// 尚未确定成员与渠道时, 循环上限与等待间隔按分组当前策略解析(继承模式取全局默认)。
+			loopPolicy := op.ResolveRoutePolicy(&group, nil)
 
 			// 手动模式取人工指定的成员, 故障转移模式按优先级选择未禁用且不在冷却中的成员。
+			// 负载均衡模式在可用成员间轮询选择; 无可用成员时等待重新选择。
 			// 没有目标时等待重新选择, 期间人工切换渠道, 补齐成员或成员冷却到期即可让请求继续。
 			item := pickGroupItem(group)
 			if item.ID == 0 {
-				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+				totalAttempts++
+				if lastErr == nil {
+					lastErr = errors.New("no available channel for request")
+				}
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					failForwardRequest(c, inbound, request, ctx, format, upstreamFailureStatus(lastErr), lastErr)
+					return
+				}
+				if !request.wait(ctx, loopPolicy.MemberRetryIntervalSeconds) {
 					return
 				}
 				continue
@@ -119,7 +139,14 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// ChannelGrantGet 一次校验齐这几种情况, 取到的授权必然可直接转发, 无需再逐项检查。
 			grant, err := op.ChannelGrantGet(item.ChannelGrantID)
 			if err != nil {
-				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+				releaseRouteProbe(group, item.ID)
+				totalAttempts++
+				lastErr = err
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					failForwardRequest(c, inbound, request, ctx, format, upstreamFailureStatus(lastErr), lastErr)
+					return
+				}
+				if !request.wait(ctx, loopPolicy.MemberRetryIntervalSeconds) {
 					return
 				}
 				continue
@@ -130,11 +157,20 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 成员指向的渠道已被删除时同样等待, 该成员可能很快被改回可用渠道。
 			channel, err := op.ChannelGet(channelModel.ChannelID)
 			if err != nil {
-				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+				releaseRouteProbe(group, item.ID)
+				totalAttempts++
+				lastErr = err
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					failForwardRequest(c, inbound, request, ctx, format, upstreamFailureStatus(lastErr), lastErr)
+					return
+				}
+				if !request.wait(ctx, loopPolicy.MemberRetryIntervalSeconds) {
 					return
 				}
 				continue
 			}
+			// 命中渠道后按分组策略来源解析本次实际生效的 Relay 配置。
+			policy := op.ResolveRoutePolicy(&group, &channel)
 
 			// 将分组成员配置的真实模型写入本轮上游请求。
 			raw.Body, err = sjson.SetBytes(raw.Body, "model", channelModel.Name)
@@ -164,6 +200,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				cancelRoundCause(context.Canceled)
 			}
 			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, targetProtocol)
+			// 每次进入上游轮次(含构造出站请求失败)都消耗一次总尝试预算。
+			totalAttempts++
 
 			roundStartedAt := time.Now() // 本轮上游调用的开始时间, 用于统计首个有效响应耗时。
 
@@ -171,10 +209,10 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 同协议渠道原样直通, 跨协议渠道经转换后请求; 此时尚未写给客户端, 失败仍可换目标重试。
 			var result *upstreamResponse
 			if err == nil {
-				timeoutSeconds := group.RelayConfig.MemberNonStreamResponseTimeoutSeconds // 非流式等待完整响应, 流式分支限制首个可提交响应的等待时间。
-				timeoutErr := errors.New("upstream non-stream response timeout")          // 具体错误用于区分超时与人工中止。
+				timeoutSeconds := policy.MemberNonStreamResponseTimeoutSeconds   // 非流式等待完整响应, 流式分支限制首个可提交响应的等待时间。
+				timeoutErr := errors.New("upstream non-stream response timeout") // 具体错误用于区分超时与人工中止。
 				if metadata.Streaming {
-					timeoutSeconds = group.RelayConfig.MemberStreamFirstEventTimeoutSeconds
+					timeoutSeconds = policy.MemberStreamFirstEventTimeoutSeconds
 					timeoutErr = errors.New("upstream stream first event timeout")
 				}
 				// 计时器取消本轮上下文, 让等待 HTTP 响应或暂存启动事件的调用及时返回。
@@ -224,18 +262,19 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				_ = op.ChannelModelStatsUpdate(channelModel.ID, metrics)
 				_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
 
-				// 成员改变时重新开始累计该成员在本请求内的连续失败次数。
-				if failedItemID == item.ID {
-					failures++
-				} else {
-					failedItemID = item.ID
-					failures = 1
+				// 按成员累计本请求内的失败次数, 达到成员尝试上限时冷却并立即重新选路, 否则等待后重试。
+				failuresByItem[item.ID]++
+				lastErr = err
+				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				// 达到整次请求的总尝试上限后立即停止重试与等待, 以客户端协议错误格式返回。
+				if totalAttempts >= policy.MaxTotalAttempts {
+					failForwardRequest(c, inbound, request, ctx, format, upstreamFailureStatus(lastErr), lastErr)
+					return
 				}
-				// 达到总尝试次数时成员进入冷却并立即重新选路, 否则等待后重试。
-				if recordRouteFailure(group, item.ID, failures) {
+				if cooled {
 					continue
 				}
-				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+				if !request.wait(ctx, policy.MemberRetryIntervalSeconds) {
 					return
 				}
 				continue
@@ -250,7 +289,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 			roundWaitTime := time.Since(roundStartedAt).Milliseconds() // 流式响应统计到启动事件可以提交为止。
 			// 上游成功后解除该成员的冷却与探测占用, 并按路由配置开始亲和。
-			recordRouteSuccess(group, item.ID)
+			recordRouteSuccess(group, item.ID, policy)
 			// 同协议透传时原样返回上游响应头; 跨协议响应没有需要透传的响应头。
 			for key, values := range result.header {
 				c.Writer.Header()[key] = values
@@ -373,6 +412,44 @@ func rejectRequest(c *gin.Context, inbound transformer.Inbound, err error) {
 	response := inbound.TransformError(c.Request.Context(), &llm.ResponseError{
 		StatusCode: http.StatusBadRequest,
 		Detail:     llm.ErrorDetail{Message: err.Error(), Type: "invalid_request_error"},
+	})
+	c.Data(response.StatusCode, "application/json", response.Body)
+	c.Abort()
+}
+
+// upstreamFailureStatus 按最近一次失败原因选择返回给客户端的状态码: 无可用目标 503, 超时 504, 其余上游失败 502。
+func upstreamFailureStatus(err error) int {
+	if err == nil {
+		return http.StatusServiceUnavailable
+	}
+	message := strings.ToLower(err.Error())
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(message, "timeout") {
+		return http.StatusGatewayTimeout
+	}
+	if strings.Contains(message, "no available channel") || strings.Contains(message, "not found") {
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusBadGateway
+}
+
+// failForwardRequest 以失败终态定稿请求并按客户端入站协议格式写出上游错误响应。
+func failForwardRequest(c *gin.Context, inbound transformer.Inbound, request *RequestState, ctx context.Context, format llm.APIFormat, status int, err error) {
+	if ctx.Err() != nil {
+		request.markCanceled(ctx.Err(), "", nil)
+		return
+	}
+	if err == nil {
+		err = errors.New("upstream request failed")
+	}
+	request.markFailed(err, "", nil)
+	errorType := "upstream_error"
+	if format == llm.APIFormatAnthropicMessage {
+		// Anthropic 错误信封顶层 type 固定为 error, 由入站转换器原样带入。
+		errorType = "error"
+	}
+	response := inbound.TransformError(c.Request.Context(), &llm.ResponseError{
+		StatusCode: status,
+		Detail:     llm.ErrorDetail{Message: err.Error(), Type: errorType},
 	})
 	c.Data(response.StatusCode, "application/json", response.Body)
 	c.Abort()

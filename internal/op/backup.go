@@ -184,9 +184,13 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		if dump.Groups[i].Mode == "" {
 			dump.Groups[i].Mode = model.GroupModeManual
 		}
+		dump.Groups[i].RoutePolicyMode = model.NormalizeGroupRoutePolicyMode(dump.Groups[i].RoutePolicyMode)
 		model.NormalizeGroupRelayConfig(&dump.Groups[i].RelayConfig)
-		if dump.Groups[i].Mode != model.GroupModeManual && dump.Groups[i].Mode != model.GroupModeFailover {
+		if !dump.Groups[i].Mode.Valid() {
 			return nil, fmt.Errorf("import group %d: invalid group relay mode", dump.Groups[i].ID)
+		}
+		if !model.ValidGroupRoutePolicyMode(dump.Groups[i].RoutePolicyMode) {
+			return nil, fmt.Errorf("import group %d: invalid group route policy mode", dump.Groups[i].ID)
 		}
 	}
 

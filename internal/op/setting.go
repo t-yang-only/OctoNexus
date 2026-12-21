@@ -32,6 +32,13 @@ func SettingGetString(key model.SettingKey) (string, error) {
 }
 
 func SettingSetString(key model.SettingKey, value string) error {
+	if key == model.SettingKeyRoutePolicyDefaults {
+		normalized, err := model.NormalizeRoutePolicyDefaultsValue(value)
+		if err != nil {
+			return fmt.Errorf("invalid setting %s: %w", key, err)
+		}
+		value = normalized
+	}
 	valueCache, ok := settingCache.Get(key)
 	if !ok {
 		return fmt.Errorf("setting not found")
