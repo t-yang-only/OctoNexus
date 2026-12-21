@@ -408,6 +408,51 @@
         "success": "Check-in all sites triggered",
         "failed": "Failed to check in all sites"
       }
+    },
+    "routePolicy": {
+      "title": "Global Route Policy",
+      "description": "Applies to groups whose route policy source is Inherit. The effective policy starts from these global defaults and is overridden field by field by the channel-level route policy; groups in Custom mode use their own routing configuration instead.",
+      "loading": "Loading route policy...",
+      "loadFailed": "Failed to load route policy settings",
+      "retry": "Retry",
+      "save": "Save",
+      "saving": "Saving...",
+      "reset": "Reset to defaults",
+      "saved": "Route policy saved",
+      "saveFailed": "Failed to save route policy",
+      "invalid": "Please fix invalid fields before saving",
+      "rangeInvalid": "Enter an integer ≥ {min}",
+      "rangeInvalidMax": "Enter an integer from {min} to {max}",
+      "fields": {
+        "memberMaxAttempts": {
+          "label": "Maximum Attempts",
+          "hint": "Total attempts per member, including the first request (minimum 1)"
+        },
+        "memberRetryInterval": {
+          "label": "Retry Interval (s)",
+          "hint": "Wait time between attempts on the same member (minimum 1)"
+        },
+        "memberNonStreamTimeout": {
+          "label": "Non-stream Timeout (s)",
+          "hint": "Maximum wait for a complete non-stream response (minimum 1)"
+        },
+        "memberStreamTimeout": {
+          "label": "Stream First Event Timeout (s)",
+          "hint": "Maximum wait for the first valid stream event (minimum 1)"
+        },
+        "memberCooldown": {
+          "label": "Cooldown (s)",
+          "hint": "Time a member is paused after retries are exhausted (minimum 1)"
+        },
+        "memberAffinity": {
+          "label": "Failover Affinity (s)",
+          "hint": "Time to keep the fallback member after a successful failover; 0 disables affinity"
+        },
+        "maxTotalAttempts": {
+          "label": "Max Total Attempts",
+          "hint": "Maximum total attempts per client request across all members and rounds (1–1000)"
+        }
+      }
     }
   },
   "group": {
@@ -426,7 +471,8 @@
       "activate": "Set as active",
       "cooling": "Cooling {seconds}s",
       "affinity": "Affinity {seconds}s",
-      "matchRegex": "Auto-group regex"
+      "matchRegex": "Auto-group regex",
+      "inheritPolicyHint": "Route policy inherited from global defaults and channel overrides"
     },
     "detail": {
       "actions": {
@@ -438,9 +484,15 @@
     "form": {
       "name": "Group Name",
       "mode": "Routing Mode",
-      "modeHint": "Manual fixes one member; failover follows member order and switches on failures",
+      "modeHint": "Manual fixes one member; failover follows member order and switches on failures; load balance round-robins healthy members",
       "manual": "Manual",
       "failover": "Failover",
+      "loadBalance": "Load Balance",
+      "modeDesc": {
+        "manual": "Always route to the manually selected member.",
+        "failover": "Route in member order, retry on failures, and skip members in cooldown.",
+        "load_balance": "Round-robin among healthy members, skip members in cooldown, and fail over on errors."
+      },
       "members": "Members",
       "relay": "Routing",
       "retryCount": "Maximum Attempts",
@@ -455,6 +507,23 @@
       "cooldownHint": "Time a member is paused after retries are exhausted",
       "affinity": "Failover Affinity (s)",
       "affinityHint": "Time to keep the fallback member after its first successful request",
+      "maxTotalAttempts": "Max Total Attempts",
+      "maxTotalAttemptsHint": "Maximum total attempts for one client request across all members and failure rounds (1–1000)",
+      "routePolicyMode": "Route Policy Source",
+      "routePolicyModeHint": "Custom uses this group's routing configuration; Inherit uses global defaults with channel-level overrides",
+      "policyCustom": "Custom",
+      "policyInherit": "Inherit global",
+      "policyCustomDesc": "Custom mode uses the routing fields below and ignores the global and channel-level route policies.",
+      "policyInheritDesc": "Inherit mode ignores the custom fields below: the effective policy starts from the global route policy defaults and is overridden field by field by the selected channel's route policy.",
+      "inheritBanner": "Custom routing fields below are disabled because this group inherits the global route policy with channel-level overrides.",
+      "inheritChain": "Global defaults → Channel route policy override → Effective policy",
+      "minInvalid": "Enter an integer ≥ {min}",
+      "rangeInvalid": "Enter an integer from {min} to {max}",
+      "childGroups": "Child Groups",
+      "childGroup": "Child group",
+      "childGroupHint": "Nested groups expand into their available member channels in priority order (max depth 8).",
+      "noChildGroups": "No child groups available",
+      "childGroupCycle": "Would create a group reference cycle",
       "items": "Member Order",
       "addItem": "Add Model",
       "autoAdd": "Auto Add",
@@ -462,6 +531,24 @@
       "matchRegex": "Match Regex",
       "matchRegexHint": "When set, auto grouping matches model names with this regex (ECMAScript) first, regardless of the selected modes. Existing members stay unchanged.",
       "matchRegexInvalid": "Invalid regular expression"
+    },
+    "meta": {
+      "context": "Context window",
+      "output": "Max output",
+      "contextTooltip": "Context window: {tokens} tokens",
+      "contextTooltipWithOutput": "Context window: {tokens} tokens · Max output: {output} tokens",
+      "capability": {
+        "reasoning": "Reasoning",
+        "vision": "Vision",
+        "video": "Video",
+        "tools": "Tools",
+        "image": "Image",
+        "audio": "Audio",
+        "file": "File",
+        "web": "Web search",
+        "code": "Code",
+        "json": "Structured output"
+      }
     },
     "autoGroup": {
       "trigger": "Auto Group",

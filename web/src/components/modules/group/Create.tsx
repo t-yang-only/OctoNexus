@@ -5,6 +5,7 @@ import {
 import { useCreateGroup } from '@/api/group';
 import { useTranslations } from 'use-intl';
 import { GroupEditor } from './Editor';
+import { memberToItemInput } from './utils';
 import { toast } from 'sonner';
 
 export function CreateDialogContent() {
@@ -20,14 +21,15 @@ export function CreateDialogContent() {
                     submittingText={t('create.submitting')}
                     isSubmitting={createGroup.isPending}
                     onCancel={() => setIsOpen(false)}
-                    onSubmit={({ name, match_regex, mode, relay_config, members }) => {
+                    onSubmit={({ name, match_regex, mode, route_policy_mode, relay_config, members }) => {
                         createGroup.mutate(
                             {
                                 name,
                                 match_regex,
                                 mode,
+                                route_policy_mode,
                                 relay_config,
-                                items: members.map((member) => ({ channel_grant_id: member.channel_grant_id })),
+                                items: members.map(memberToItemInput),
                             },
                             {
                                 onSuccess: () => setIsOpen(false),

@@ -1,8 +1,17 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
-import { Check, ChevronDownIcon, HelpCircle, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDownIcon, FolderTree, HelpCircle, Info, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { Protocol, useChannelGrantList } from '@/api/channel';
+import {
+    DEFAULT_GROUP_RELAY_CONFIG,
+    GroupRoutePolicyMode,
+    MAX_GROUP_TOTAL_ATTEMPTS,
+    normalizeGroupRelayConfig,
+    useGroupList,
+    type GroupMode,
+    type GroupRelayConfig,
+} from '@/api/group';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -12,27 +21,25 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { getModelIcon } from '@/lib/model-icons';
-import type { GroupMode, GroupRelayConfig } from '@/api/group';
-import type { SelectedMember } from './ItemList';
+import { ModelMetaBadges } from './ModelMeta';
 import { MemberList } from './ItemList';
-import { matchesGroupRule, memberKey, normalizeKey } from './utils';
+import {
+    groupReferencesGroup,
+    matchesGroupRule,
+    memberKey,
+    normalizeKey,
+    type SelectedChildGroupMember,
+    type SelectedGrantMember,
+    type SelectedMember,
+} from './utils';
 
 export type GroupEditorValues = {
     name: string;
     match_regex: string;
     mode: GroupMode;
+    route_policy_mode: GroupRoutePolicyMode;
     relay_config: GroupRelayConfig;
     members: SelectedMember[];
-};
-
-// defaultRelayConfig 提供创建分组时的前端初始配置。
-const defaultRelayConfig: GroupRelayConfig = {
-    member_max_attempts: 2,
-    member_retry_interval_seconds: 1,
-    member_non_stream_response_timeout_seconds: 120,
-    member_stream_first_event_timeout_seconds: 30,
-    member_cooldown_seconds: 60,
-    member_affinity_seconds: 0,
 };
 
 // PROTOCOL_TAGS 是凭据行上的协议标识。
@@ -58,14 +65,90 @@ function FieldHelp({ text }: { text: string }) {
     );
 }
 
+// RelayConfigNumberField 是 Relay 策略的整数输入：输入期间保留草稿，合法值即时回写，失焦时恢复或规范化。
+function RelayConfigNumberField({
+    id,
+    label,
+    hint,
+    value,
+    min,
+    max,
+    disabled,
+    onChange,
+}: {
+    id: string;
+    label: string;
+    hint: string;
+    value: number;
+    min: number;
+    max?: number;
+    disabled?: boolean;
+    onChange: (value: number) => void;
+}) {
+    const t = useTranslations('group');
+    const [draft, setDraft] = useState(String(value));
+    const parsed = draft.trim() === '' ? Number.NaN : Number(draft);
+    const invalid = !Number.isInteger(parsed) || parsed < min || (max !== undefined && parsed > max);
+
+    const handleChange = (raw: string) => {
+        setDraft(raw);
+        const next = raw.trim() === '' ? Number.NaN : Number(raw);
+        if (Number.isInteger(next) && next >= min && (max === undefined || next <= max)) {
+            onChange(next);
+        }
+    };
+
+    const handleBlur = () => {
+        if (invalid) {
+            setDraft(String(value));
+            return;
+        }
+        const next = Number(parsed);
+        if (next !== value) onChange(next);
+        setDraft(String(next));
+    };
+
+    return (
+        <Field>
+            <FieldLabel htmlFor={id}>
+                {label}
+                <FieldHelp text={hint} />
+            </FieldLabel>
+            <Input
+                id={id}
+                type="number"
+                inputMode="numeric"
+                min={min}
+                max={max}
+                step={1}
+                value={draft}
+                disabled={disabled}
+                aria-invalid={invalid}
+                onChange={(event) => handleChange(event.target.value)}
+                onBlur={handleBlur}
+                className="rounded-xl"
+            />
+            {invalid && !disabled && (
+                <p className="text-xs text-destructive">
+                    {max !== undefined
+                        ? t('form.rangeInvalid', { min, max })
+                        : t('form.minInvalid', { min })}
+                </p>
+            )}
+        </Field>
+    );
+}
+
 function ModelPickerSection({
     grantMembers,
+    childGroups,
     selectedMembers,
     onAdd,
     onAutoAdd,
     autoAddDisabled,
 }: {
-    grantMembers: SelectedMember[];
+    grantMembers: SelectedGrantMember[];
+    childGroups: SelectedChildGroupMember[];
     selectedMembers: SelectedMember[];
     onAdd: (channel: SelectedMember) => void;
     onAutoAdd: () => void;
@@ -83,7 +166,7 @@ function ModelPickerSection({
         const byChannel = new Map<number, {
             id: number;
             name: string;
-            models: Map<string, SelectedMember[]>;
+            models: Map<string, SelectedGrantMember[]>;
         }>();
         grantMembers.forEach((mc) => {
             let channel = byChannel.get(mc.channel_id);
@@ -116,6 +199,18 @@ function ModelPickerSection({
             return acc;
         }, []);
     }, [channels, normalizedSearch]);
+
+    const filteredChildGroups = useMemo(() => {
+        if (!normalizedSearch) return childGroups;
+        return childGroups.filter((group) => group.name.toLowerCase().includes(normalizedSearch));
+    }, [childGroups, normalizedSearch]);
+
+    const childGroupTotal = filteredChildGroups.length;
+    const childGroupSelected = filteredChildGroups.reduce(
+        (acc, group) => acc + (selectedKeys.has(memberKey(group)) ? 1 : 0),
+        0
+    );
+    const childGroupAvailable = childGroupTotal - childGroupSelected;
 
     return (
         <div className="rounded-xl border border-border/50 bg-muted/30 flex flex-col min-h-0">
@@ -151,6 +246,54 @@ function ModelPickerSection({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto p-2">
+                {filteredChildGroups.length > 0 && (
+                    <div className="mb-2 rounded-lg border border-border/50 bg-background">
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                            <span className="flex items-center gap-2 text-sm font-medium">
+                                <FolderTree aria-hidden="true" className="size-4 text-muted-foreground" />
+                                {t('form.childGroups')}
+                            </span>
+                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                {childGroupAvailable}/{childGroupTotal}
+                            </span>
+                        </div>
+                        <div className="flex flex-col border-t border-border/50">
+                            {filteredChildGroups.map((group) => {
+                                const key = memberKey(group);
+                                const isSelected = selectedKeys.has(key);
+                                return (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        title={t('form.childGroupHint')}
+                                        onClick={() => !isSelected && onAdd(group)}
+                                        disabled={isSelected}
+                                        className={cn(
+                                            'flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors',
+                                            isSelected ? 'opacity-60 cursor-not-allowed' : 'hover:bg-muted'
+                                        )}
+                                    >
+                                        <span className="flex min-w-0 items-center gap-2">
+                                            <FolderTree aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                                            <span className="truncate text-sm text-foreground">{group.name}</span>
+                                            <span className="shrink-0 rounded border border-primary/30 bg-primary/10 px-1 text-[9px] font-medium leading-4 text-primary">
+                                                {t('form.childGroup')}
+                                            </span>
+                                        </span>
+                                        <span className="shrink-0 text-muted-foreground">
+                                            {isSelected ? (
+                                                <Check className="size-4 text-primary" />
+                                            ) : (
+                                                <Plus className="size-4" />
+                                            )}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
                 <Accordion type="multiple" className="w-full space-y-2">
                     {filteredChannels.map((channel) => {
                         // 计数按授权算而非按模型: 展开后每份凭据都是一个可选项。
@@ -181,13 +324,25 @@ function ModelPickerSection({
                                                 (acc, m) => acc + (selectedKeys.has(memberKey(m)) ? 1 : 0),
                                                 0
                                             );
+                                            const metaSource = model.grants.find((grant) =>
+                                                grant.max_context_tokens !== undefined ||
+                                                grant.max_output_tokens !== undefined ||
+                                                (grant.capabilities && grant.capabilities.length > 0)
+                                            );
                                             return (
                                                 <div key={model.name} className="rounded-lg border border-border/50 bg-background">
                                                     {/* 模型行只作分组标题, 不可点选: 可选的是它下面的凭据, 一份凭据一条授权。 */}
                                                     <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                                                        <span className="flex items-center gap-2 min-w-0">
+                                                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                                             <Icon aria-hidden="true" className={iconClassName} width={16} height={16} />
                                                             <span className="text-sm font-medium truncate">{model.name}</span>
+                                                            {metaSource && (
+                                                                <ModelMetaBadges
+                                                                    maxContextTokens={metaSource.max_context_tokens}
+                                                                    maxOutputTokens={metaSource.max_output_tokens}
+                                                                    capabilities={metaSource.capabilities}
+                                                                />
+                                                            )}
                                                         </span>
                                                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                                                             {model.grants.length - modelSelected}/{model.grants.length}
@@ -302,6 +457,7 @@ function SortSection({
 
 export function GroupEditor({
     initial,
+    currentGroupId,
     submitText,
     submittingText,
     isSubmitting,
@@ -312,9 +468,11 @@ export function GroupEditor({
         name?: string;
         match_regex?: string;
         mode?: GroupMode;
+        route_policy_mode?: GroupRoutePolicyMode;
         relay_config?: Partial<GroupRelayConfig>;
         members?: SelectedMember[];
     };
+    currentGroupId?: number; // 编辑已有分组时排除自身及会造成环路的子分组候选。
     submitText: string;
     submittingText: string;
     isSubmitting: boolean;
@@ -323,28 +481,55 @@ export function GroupEditor({
 }) {
     const t = useTranslations('group');
     const { data: grantCandidates = [] } = useChannelGrantList();
-    const grantMembers = useMemo<SelectedMember[]>(() => grantCandidates.map((grant) => ({
-        id: String(grant.id),
-        channel_grant_id: grant.id,
-        name: grant.model_name,
-        enabled: grant.available,
-        channel_id: grant.channel_id,
-        channel_name: grant.channel_name,
-        key_name: grant.key_name,
-        protocols: grant.protocols,
-    })), [grantCandidates]);
+    const { data: groups = [] } = useGroupList();
+    const grantMembers = useMemo<SelectedGrantMember[]>(() => grantCandidates.map((grant) => {
+        const member: SelectedGrantMember = {
+            id: '',
+            kind: 'grant',
+            channel_grant_id: grant.id,
+            name: grant.model_name,
+            enabled: grant.available,
+            channel_id: grant.channel_id,
+            channel_name: grant.channel_name,
+            key_name: grant.key_name,
+            protocols: grant.protocols,
+            max_context_tokens: grant.max_context_tokens,
+            max_output_tokens: grant.max_output_tokens,
+            capabilities: grant.capabilities,
+        };
+        return { ...member, id: memberKey(member) };
+    }), [grantCandidates]);
+    const childGroupMembers = useMemo<SelectedChildGroupMember[]>(() => (
+        groups
+            .filter((group) => group.id !== currentGroupId)
+            .filter((group) => currentGroupId === undefined || !groupReferencesGroup(groups, group.id, currentGroupId))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((group) => {
+                const member: SelectedChildGroupMember = {
+                    id: '',
+                    kind: 'child_group',
+                    child_group_id: group.id,
+                    name: group.name,
+                    enabled: true,
+                };
+                return { ...member, id: memberKey(member) };
+            })
+    ), [groups, currentGroupId]);
 
     const [groupName, setGroupName] = useState(initial?.name ?? '');
     const [matchRegex, setMatchRegex] = useState(initial?.match_regex ?? '');
     const [mode, setMode] = useState<GroupMode>(initial?.mode ?? 'manual');
-    const [relayConfig, setRelayConfig] = useState<GroupRelayConfig>(() => ({
-        ...defaultRelayConfig,
-        ...initial?.relay_config,
-    }));
+    const [routePolicyMode, setRoutePolicyMode] = useState<GroupRoutePolicyMode>(
+        initial?.route_policy_mode ?? GroupRoutePolicyMode.Custom
+    );
+    const [relayConfig, setRelayConfig] = useState<GroupRelayConfig>(() => normalizeGroupRelayConfig(
+        initial?.relay_config ?? DEFAULT_GROUP_RELAY_CONFIG
+    ));
     const [selectedMembers, setSelectedMembers] = useState<SelectedMember[]>(initial?.members ?? []);
     const [removingIds, setRemovingIds] = useState<Set<string>>(new Set());
 
     const groupKey = normalizeKey(groupName);
+    const inheritPolicy = routePolicyMode === GroupRoutePolicyMode.Inherit;
 
     const regexInvalid = useMemo(() => {
         const pattern = matchRegex.trim();
@@ -409,6 +594,7 @@ export function GroupEditor({
             name: groupName,
             match_regex: matchRegex.trim(),
             mode,
+            route_policy_mode: routePolicyMode,
             relay_config: relayConfig,
             members: selectedMembers,
         });
@@ -444,8 +630,10 @@ export function GroupEditor({
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value="manual" className="rounded-xl">{t('form.manual')}</SelectItem>
                                     <SelectItem value="failover" className="rounded-xl">{t('form.failover')}</SelectItem>
+                                    <SelectItem value="load_balance" className="rounded-xl">{t('form.loadBalance')}</SelectItem>
                                 </SelectContent>
                             </Select>
+                            <p className="text-xs text-muted-foreground">{t(`form.modeDesc.${mode}`)}</p>
                         </Field>
                     </div>
 
@@ -477,6 +665,7 @@ export function GroupEditor({
                             <div className="grid h-full min-h-0 grid-cols-1 gap-4 md:grid-cols-2">
                                 <ModelPickerSection
                                     grantMembers={grantMembers}
+                                    childGroups={childGroupMembers}
                                     selectedMembers={selectedMembers}
                                     onAdd={handleAddMember}
                                     onAutoAdd={handleAutoAdd}
@@ -493,121 +682,107 @@ export function GroupEditor({
                         </TabsContent>
 
                         <TabsContent value="relay" className="min-h-0 overflow-y-auto px-1">
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                <Field>
-                                    <FieldLabel htmlFor="group-retry-count">
-                                        {t('form.retryCount')}
-                                        <FieldHelp text={t('form.retryCountHint')} />
-                                    </FieldLabel>
-                                    <Input
+                            <div className="flex flex-col gap-4">
+                                <div className="rounded-xl border border-border/50 bg-muted/30 p-3">
+                                    <Field>
+                                        <FieldLabel htmlFor="group-route-policy-mode">
+                                            {t('form.routePolicyMode')}
+                                            <FieldHelp text={t('form.routePolicyModeHint')} />
+                                        </FieldLabel>
+                                        <Select
+                                            value={routePolicyMode}
+                                            onValueChange={(value) => setRoutePolicyMode(value as GroupRoutePolicyMode)}
+                                        >
+                                            <SelectTrigger id="group-route-policy-mode" className="w-full rounded-xl bg-background">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent className="rounded-xl">
+                                                <SelectItem value="custom" className="rounded-xl">{t('form.policyCustom')}</SelectItem>
+                                                <SelectItem value="inherit" className="rounded-xl">{t('form.policyInherit')}</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <p className="text-xs text-muted-foreground">
+                                            {inheritPolicy ? t('form.policyInheritDesc') : t('form.policyCustomDesc')}
+                                        </p>
+                                    </Field>
+                                </div>
+
+                                {inheritPolicy && (
+                                    <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                                        <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                                        <div className="space-y-0.5">
+                                            <p>{t('form.inheritBanner')}</p>
+                                            <p className="font-medium">{t('form.inheritChain')}</p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className={cn('grid grid-cols-1 gap-4 md:grid-cols-2', inheritPolicy && 'opacity-70')}>
+                                    <RelayConfigNumberField
                                         id="group-retry-count"
-                                        type="number"
-                                        inputMode="numeric"
-                                        min={0}
-                                        step={1}
-                                        value={String(relayConfig.member_max_attempts)}
-                                        onChange={(event) => {
-                                            const value = Number.parseInt(event.target.value, 10);
-                                            setRelayConfig((prev) => ({ ...prev, member_max_attempts: Number.isFinite(value) && value >= 1 ? value : 1 }));
-                                        }}
-                                        className="rounded-xl"
+                                        label={t('form.retryCount')}
+                                        hint={t('form.retryCountHint')}
+                                        value={relayConfig.member_max_attempts}
+                                        min={1}
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, member_max_attempts: value }))}
                                     />
-                                </Field>
-                                <Field>
-                                    <FieldLabel htmlFor="group-retry-interval">
-                                        {t('form.retryInterval')}
-                                        <FieldHelp text={t('form.retryIntervalHint')} />
-                                    </FieldLabel>
-                                    <Input
+                                    <RelayConfigNumberField
                                         id="group-retry-interval"
-                                        type="number"
-                                        inputMode="numeric"
+                                        label={t('form.retryInterval')}
+                                        hint={t('form.retryIntervalHint')}
+                                        value={relayConfig.member_retry_interval_seconds}
                                         min={1}
-                                        step={1}
-                                        value={String(relayConfig.member_retry_interval_seconds)}
-                                        onChange={(event) => {
-                                            const value = Number.parseInt(event.target.value, 10);
-                                            setRelayConfig((prev) => ({ ...prev, member_retry_interval_seconds: Number.isFinite(value) && value >= 1 ? value : 1 }));
-                                        }}
-                                        className="rounded-xl"
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, member_retry_interval_seconds: value }))}
                                     />
-                                </Field>
-                                <Field>
-                                    <FieldLabel htmlFor="group-non-stream-timeout">
-                                        {t('form.nonStreamTimeout')}
-                                        <FieldHelp text={t('form.nonStreamTimeoutHint')} />
-                                    </FieldLabel>
-                                    <Input
+                                    <RelayConfigNumberField
                                         id="group-non-stream-timeout"
-                                        type="number"
-                                        inputMode="numeric"
+                                        label={t('form.nonStreamTimeout')}
+                                        hint={t('form.nonStreamTimeoutHint')}
+                                        value={relayConfig.member_non_stream_response_timeout_seconds}
                                         min={1}
-                                        step={1}
-                                        value={String(relayConfig.member_non_stream_response_timeout_seconds)}
-                                        onChange={(event) => {
-                                            const value = Number.parseInt(event.target.value, 10);
-                                            setRelayConfig((prev) => ({ ...prev, member_non_stream_response_timeout_seconds: Number.isFinite(value) && value >= 1 ? value : 1 }));
-                                        }}
-                                        className="rounded-xl"
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, member_non_stream_response_timeout_seconds: value }))}
                                     />
-                                </Field>
-                                <Field>
-                                    <FieldLabel htmlFor="group-stream-timeout">
-                                        {t('form.streamTimeout')}
-                                        <FieldHelp text={t('form.streamTimeoutHint')} />
-                                    </FieldLabel>
-                                    <Input
+                                    <RelayConfigNumberField
                                         id="group-stream-timeout"
-                                        type="number"
-                                        inputMode="numeric"
+                                        label={t('form.streamTimeout')}
+                                        hint={t('form.streamTimeoutHint')}
+                                        value={relayConfig.member_stream_first_event_timeout_seconds}
                                         min={1}
-                                        step={1}
-                                        value={String(relayConfig.member_stream_first_event_timeout_seconds)}
-                                        onChange={(event) => {
-                                            const value = Number.parseInt(event.target.value, 10);
-                                            setRelayConfig((prev) => ({ ...prev, member_stream_first_event_timeout_seconds: Number.isFinite(value) && value >= 1 ? value : 1 }));
-                                        }}
-                                        className="rounded-xl"
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, member_stream_first_event_timeout_seconds: value }))}
                                     />
-                                </Field>
-                                <Field>
-                                    <FieldLabel htmlFor="group-cooldown">
-                                        {t('form.cooldown')}
-                                        <FieldHelp text={t('form.cooldownHint')} />
-                                    </FieldLabel>
-                                    <Input
+                                    <RelayConfigNumberField
                                         id="group-cooldown"
-                                        type="number"
-                                        inputMode="numeric"
+                                        label={t('form.cooldown')}
+                                        hint={t('form.cooldownHint')}
+                                        value={relayConfig.member_cooldown_seconds}
                                         min={1}
-                                        step={1}
-                                        value={String(relayConfig.member_cooldown_seconds)}
-                                        onChange={(event) => {
-                                            const value = Number.parseInt(event.target.value, 10);
-                                            setRelayConfig((prev) => ({ ...prev, member_cooldown_seconds: Number.isFinite(value) && value >= 1 ? value : 1 }));
-                                        }}
-                                        className="rounded-xl"
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, member_cooldown_seconds: value }))}
                                     />
-                                </Field>
-                                <Field>
-                                    <FieldLabel htmlFor="group-affinity">
-                                        {t('form.affinity')}
-                                        <FieldHelp text={t('form.affinityHint')} />
-                                    </FieldLabel>
-                                    <Input
+                                    <RelayConfigNumberField
                                         id="group-affinity"
-                                        type="number"
-                                        inputMode="numeric"
+                                        label={t('form.affinity')}
+                                        hint={t('form.affinityHint')}
+                                        value={relayConfig.member_affinity_seconds}
                                         min={0}
-                                        step={1}
-                                        value={String(relayConfig.member_affinity_seconds)}
-                                        onChange={(event) => {
-                                            const value = Number.parseInt(event.target.value, 10);
-                                            setRelayConfig((prev) => ({ ...prev, member_affinity_seconds: Number.isFinite(value) && value >= 0 ? value : 0 }));
-                                        }}
-                                        className="rounded-xl"
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, member_affinity_seconds: value }))}
                                     />
-                                </Field>
+                                    <RelayConfigNumberField
+                                        id="group-max-total-attempts"
+                                        label={t('form.maxTotalAttempts')}
+                                        hint={t('form.maxTotalAttemptsHint')}
+                                        value={relayConfig.max_total_attempts}
+                                        min={1}
+                                        max={MAX_GROUP_TOTAL_ATTEMPTS}
+                                        disabled={inheritPolicy}
+                                        onChange={(value) => setRelayConfig((prev) => ({ ...prev, max_total_attempts: value }))}
+                                    />
+                                </div>
                             </div>
                         </TabsContent>
                     </Tabs>
