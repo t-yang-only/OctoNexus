@@ -213,7 +213,29 @@ func decodeDBDump(body []byte, dump *model.DBDump) error {
 		return json.Unmarshal(body, &struct{}{})
 	}
 
-	if err := json.Unmarshal(body, dump); err != nil {
+	// 兼容包装在标准响应信封里的旧版备份, 交由 op 层识别并转换。
+	data := body
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(body, &envelope); err == nil {
+		if _, hasVersion := envelope["version"]; !hasVersion {
+			if _, hasChannels := envelope["channels"]; !hasChannels {
+				if payload, ok := envelope["data"]; ok {
+					var inner map[string]json.RawMessage
+					if json.Unmarshal(payload, &inner) == nil && len(inner) > 0 {
+						data = payload
+					}
+				}
+			}
+		}
+	}
+	if converted, handled, err := op.DecodeLegacyDBDump(data); err != nil {
+		return err
+	} else if handled {
+		*dump = *converted
+		return nil
+	}
+
+	if err := json.Unmarshal(data, dump); err != nil {
 		return err
 	}
 
@@ -245,7 +267,14 @@ func decodeDBDump(body []byte, dump *model.DBDump) error {
 			Data    json.RawMessage `json:"data"`
 		}
 		if err := json.Unmarshal(body, &wrapper); err == nil && len(wrapper.Data) > 0 {
-			return json.Unmarshal(wrapper.Data, dump)
+			inner := wrapper.Data
+			if converted, handled, err := op.DecodeLegacyDBDump(inner); err != nil {
+				return err
+			} else if handled {
+				*dump = *converted
+				return nil
+			}
+			return json.Unmarshal(inner, dump)
 		}
 	}
 
