@@ -17,6 +17,11 @@
 > - Site management, site account sync/check-in and `Channel + ChannelGrant` projection
 > - Regex-first automatic grouping (`match_regex`), v6 JSON/ZIP backup and DB-persisted JWT secret
 > - Fixes for upstream `#361` and `#409`, plus regex matching for projected site channels
+> - Upstream backlog features: nested group references, load-balancing mode with failover, request attempt limits,
+>   global/channel/group routing policies, per-channel scheduled availability windows and provider balance lookup
+> - Model context/output metadata, capability badges and per-model upstream probe (`/api/v1/channel/test`)
+> - Effective outbound request + redacted headers and raw upstream response capture in request logs
+> - OpenAI Responses WebSocket ingress (`GET /v1/responses`) and legacy v0.9–v0.12 backup import
 
 ## ❤️ Sponsors
 
