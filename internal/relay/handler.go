@@ -332,6 +332,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					}
 
 					if attemptErr == nil {
+						recordProtocolWorking(channel.ID, channelModel.Name, candidate.protocol)
 						result = attemptResult
 						selectedPass = candidate.passthrough
 						err = nil
@@ -372,10 +373,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 						rejectRequestStatus(c, inbound, http.StatusBadRequest, attemptErr)
 						return
 					}
-					// 提交前明确的协议/端点不兼容且仍有后续候选与预算时, 同一成员上换下一协议继续,
-					// 不计入成员失败也不写冷却。非协议失败(401/403/429/5xx/超时等)按原逻辑处理。
-					if isProtocolIncompatibilityError(attemptErr) &&
-						candidateIndex+1 < len(candidates) && totalAttempts < policy.MaxTotalAttempts {
+					// 提交前明确的协议/端点不兼容(含跨 Anthropic/OpenAI 鉴权体系 401/403)且仍有后续候选与预算时,
+					// 在同一成员上换下一协议继续, 并记录不兼容协议以免后续请求重复踩坑, 不计入成员失败也不写冷却。
+					if candidateIndex+1 < len(candidates) &&
+						totalAttempts < policy.MaxTotalAttempts &&
+						shouldFallbackProtocolCandidate(candidate.protocol, candidates[candidateIndex+1].protocol, grant.Protocols, attemptErr) {
+						recordProtocolIncompatible(channel.ID, channelModel.Name, candidate.protocol)
 						cancelRound()
 						continue
 					}

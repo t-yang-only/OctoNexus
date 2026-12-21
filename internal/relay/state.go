@@ -534,8 +534,9 @@ func ResponseBody(id uint64) string {
 	return responseBody
 }
 
-// Clear 删除全部已结束的请求记录。
+// Clear 删除全部已结束的请求记录并清空协议兼容学习缓存。
 func Clear() {
+	resetAllProtocolCompat()
 	mu.Lock()
 	defer mu.Unlock()
 

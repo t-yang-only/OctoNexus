@@ -8,15 +8,17 @@ import { AnimatedNumber } from '@/components/common/AnimatedNumber';
 import Logo from '@/components/modules/logo';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { useCopyToClipboard } from '@uidotdev/usehooks';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
 import {
     ArrowDownToLine,
     ArrowUpFromLine,
+    BookOpen,
     DollarSign,
     CheckCircle,
     XCircle,
     KeyRound,
+    LayoutDashboard,
     LogOut,
     Calendar,
     Wallet,
@@ -29,15 +31,19 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { ApiDocsContent } from '@/components/modules/docs';
+import { cn } from '@/lib/utils';
 import dayjs from 'dayjs';
 
 export function APIKeyDashboard() {
     const t = useTranslations('apiKeyDashboard');
+    const tDocs = useTranslations('docs');
     const { data, error } = useAPIKeyDashboardStats();
     const { logout } = useAuthStore();
     const { theme, setTheme } = useTheme();
     const { locale, setLocale } = useSettingStore();
     const [, copyToClipboard] = useCopyToClipboard();
+    const [activeView, setActiveView] = useState<'overview' | 'docs'>('overview');
 
     const copyWithToast = useCallback(
         async (text: string, label: string) => {
@@ -103,6 +109,34 @@ export function APIKeyDashboard() {
                 </div>
                 <h1 className="flex-1 truncate text-2xl font-bold tracking-tight">Octopus</h1>
                 <div className="flex items-center gap-1.5">
+                    <div className="mr-1 inline-flex items-center rounded-xl border border-border/70 bg-muted/55 p-0.5 dark:bg-white/[0.04]">
+                        <button
+                            type="button"
+                            onClick={() => setActiveView('overview')}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                activeView === 'overview'
+                                    ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_-4px_var(--primary-glow)]'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <LayoutDashboard className="size-3.5" />
+                            <span className="hidden sm:inline">{t('overviewTab')}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveView('docs')}
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                activeView === 'docs'
+                                    ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_-4px_var(--primary-glow)]'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            <BookOpen className="size-3.5" />
+                            <span className="hidden sm:inline">{tDocs('navTitle')}</span>
+                        </button>
+                    </div>
                     <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-xl hover:bg-card/80">
                         <Sun className="size-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
                         <Moon className="absolute size-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
@@ -118,6 +152,13 @@ export function APIKeyDashboard() {
             </header>
 
             <main className="mb-10">
+                {activeView === 'docs' ? (
+                    <ApiDocsContent
+                        defaultApiKey={info.api_key}
+                        availableModels={info.supported_models}
+                        embedded
+                    />
+                ) : (
                 <div className="space-y-6">
                     {/* Hero: Identity + Limits */}
                     <div className="relative overflow-hidden rounded-3xl border border-border bg-card">
@@ -278,6 +319,7 @@ export function APIKeyDashboard() {
                         </div>
                     )}
                 </div>
+                )}
             </main>
         </div>
     );

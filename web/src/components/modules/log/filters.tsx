@@ -104,7 +104,7 @@ export function LogFilters({ value, onChange, onRefresh, refreshing, total }: Lo
     const filtered = isLogFilterActive(value);
 
     return (
-        <div className="rounded-3xl border border-border bg-card p-3 text-card-foreground">
+        <div className="rounded-3xl border border-border bg-card px-3.5 py-2.5 text-card-foreground">
             <div className="flex flex-wrap items-center gap-2">
                 {/* 时间范围: 分段按钮, 选中项反色 */}
                 <div className="flex items-center rounded-xl border border-border/60 bg-muted/60 p-0.5 dark:bg-white/[0.04]">
@@ -115,7 +115,7 @@ export function LogFilters({ value, onChange, onRefresh, refreshing, total }: Lo
                             onClick={() => update({ range: key })}
                             aria-pressed={value.range === key}
                             className={cn(
-                                'rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                'rounded-lg px-2 py-1 text-xs font-medium transition-all',
                                 value.range === key
                                     ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_-4px_var(--primary-glow)]'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -181,40 +181,43 @@ export function LogFilters({ value, onChange, onRefresh, refreshing, total }: Lo
                     ariaLabel={t('apiKeyAll')}
                 />
 
-                <div className="relative ml-auto flex min-w-40 flex-1 items-center md:max-w-72">
-                    <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
-                    <Input
-                        value={value.keyword}
-                        onChange={(event) => update({ keyword: event.target.value })}
-                        placeholder={t('keywordPlaceholder')}
-                        className="h-8 rounded-xl pl-8 pr-7 text-xs"
-                    />
-                    {value.keyword && (
-                        <button
-                            type="button"
-                            onClick={() => update({ keyword: '' })}
-                            aria-label={t('clearFilter')}
-                            className="absolute right-2 text-muted-foreground transition-colors hover:text-foreground"
-                        >
-                            <X className="size-3.5" />
-                        </button>
-                    )}
-                </div>
+                {/* 搜索框与刷新按钮成组, 避免窄屏时刷新按钮孤立折行 */}
+                <div className="ml-auto flex min-w-44 flex-1 items-center gap-1.5 md:max-w-72">
+                    <div className="relative flex flex-1 items-center">
+                        <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+                        <Input
+                            value={value.keyword}
+                            onChange={(event) => update({ keyword: event.target.value })}
+                            placeholder={t('keywordPlaceholder')}
+                            className="h-8 rounded-xl pr-7 pl-8 text-xs md:text-xs"
+                        />
+                        {value.keyword && (
+                            <button
+                                type="button"
+                                onClick={() => update({ keyword: '' })}
+                                aria-label={t('clearFilter')}
+                                className="absolute right-2 text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        )}
+                    </div>
 
-                <button
-                    type="button"
-                    onClick={onRefresh}
-                    disabled={refreshing}
-                    aria-label={t('refresh')}
-                    title={t('refresh')}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-                >
-                    <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
-                </button>
+                    <button
+                        type="button"
+                        onClick={onRefresh}
+                        disabled={refreshing}
+                        aria-label={t('refresh')}
+                        title={t('refresh')}
+                        className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background/50 text-muted-foreground transition-colors hover:border-primary/35 hover:text-foreground disabled:opacity-50 dark:bg-white/[0.04]"
+                    >
+                        <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
+                    </button>
+                </div>
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">
-                <span>{t('matched', { count: total })}</span>
+                <span className="tabular-nums">{t('matched', { count: total })}</span>
                 {value.channelIds.length > 0 && (
                     <span className="tabular-nums">{t('channel.selectedCount', { count: value.channelIds.length })}</span>
                 )}
@@ -222,7 +225,7 @@ export function LogFilters({ value, onChange, onRefresh, refreshing, total }: Lo
                     <button
                         type="button"
                         onClick={() => onChange(createDefaultLogFilter())}
-                        className="text-primary transition-colors hover:opacity-80"
+                        className="font-medium text-primary transition-colors hover:opacity-80"
                     >
                         {t('reset')}
                     </button>

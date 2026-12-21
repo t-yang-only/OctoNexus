@@ -648,3 +648,166 @@ func TestBuildOutboundCandidatesOrder(t *testing.T) {
 		}
 	})
 }
+
+func TestAutoProtocolAnthropicClient401FallsBackToOpenAIAndCaches(t *testing.T) {
+	Clear()
+	defer Clear()
+
+	var mu sync.Mutex
+	hits := map[string]int{}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/messages":
+			// 模拟 OpenAI 专用中转站对 /v1/messages (x-api-key) 返回 401 invalid access token。
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":40100,"message":"invalid access token","error":{"message":"invalid access token","type":"gateway_error"}}`))
+		case "/v1/responses":
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte(`{"error":{"message":"responses api is not supported"}}`))
+		case "/v1/chat/completions":
+			if r.Header.Get("Authorization") != "Bearer upstream-secret" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(testOpenAIChatResponseBody))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	suffix := uniqueTestName("auto-anth-401-cache")
+	groupName := "group-" + suffix
+	channelModelName := "model-" + suffix
+	allThree := model.ProtocolOpenAIChatCompletion | model.ProtocolOpenAIResponse | model.ProtocolAnthropicMessage
+	channelID, grantID := createTestChannelForServer(t, upstream, channelModelName, allThree, nil)
+	createTestGroup(t, groupName, model.GroupModeManual, []int{grantID}, nil)
+	server := httptest.NewServer(newForwardTestEngine(createTestAPIKey(t)))
+	defer server.Close()
+
+	reqBody := fmt.Sprintf(`{"model":%q,"max_tokens":32,"messages":[{"role":"user","content":"hi"}]}`, groupName)
+
+	// 第一次请求: /v1/messages (401) -> /v1/responses (501) -> /v1/chat/completions (200)
+	resp, err := doJSONRequestForTest(http.MethodPost, server.URL+"/v1/messages", reqBody, nil)
+	if err != nil {
+		t.Fatalf("first request: %v", err)
+	}
+	body1, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body1), "ok") {
+		t.Fatalf("first request status=%d body=%s", resp.StatusCode, body1)
+	}
+	mu.Lock()
+	if hits["/v1/messages"] != 1 || hits["/v1/responses"] != 1 || hits["/v1/chat/completions"] != 1 {
+		t.Fatalf("first request hits=%v", hits)
+	}
+	mu.Unlock()
+
+	// 第二次请求: 命中协议学习缓存, 跳过已知不兼容的 /v1/messages 与 /v1/responses, 直接转换到 /v1/chat/completions。
+	resp2, err := doJSONRequestForTest(http.MethodPost, server.URL+"/v1/messages", reqBody, nil)
+	if err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	body2, _ := io.ReadAll(resp2.Body)
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK || !strings.Contains(string(body2), "ok") {
+		t.Fatalf("second request status=%d body=%s", resp2.StatusCode, body2)
+	}
+	mu.Lock()
+	if hits["/v1/messages"] != 1 || hits["/v1/responses"] != 1 || hits["/v1/chat/completions"] != 2 {
+		t.Fatalf("second request should use learned cache without retrying failed endpoints, hits=%v", hits)
+	}
+	mu.Unlock()
+
+	// 重置该渠道缓存后重新探测
+	ResetChannelProtocolCompat(channelID)
+	resp3, err := doJSONRequestForTest(http.MethodPost, server.URL+"/v1/messages", reqBody, nil)
+	if err != nil {
+		t.Fatalf("third request: %v", err)
+	}
+	_ = resp3.Body.Close()
+	if resp3.StatusCode != http.StatusOK {
+		t.Fatalf("third request status=%d", resp3.StatusCode)
+	}
+	mu.Lock()
+	if hits["/v1/messages"] != 2 || hits["/v1/chat/completions"] != 3 {
+		t.Fatalf("after reset expected fresh probe, hits=%v", hits)
+	}
+	mu.Unlock()
+}
+
+func TestAutoProtocolAllNineClientUpstreamPairs(t *testing.T) {
+	Clear()
+	defer Clear()
+
+	protocols := []struct {
+		name  string
+		proto model.Protocol
+		path  string
+		body  func(modelName string, stream bool) string
+	}{
+		{
+			name:  "chat",
+			proto: model.ProtocolOpenAIChatCompletion,
+			path:  "/v1/chat/completions",
+			body: func(m string, stream bool) string {
+				return fmt.Sprintf(`{"model":%q,"stream":%v,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, m, stream)
+			},
+		},
+		{
+			name:  "responses",
+			proto: model.ProtocolOpenAIResponse,
+			path:  "/v1/responses",
+			body: func(m string, stream bool) string {
+				return fmt.Sprintf(`{"model":%q,"stream":%v,"max_output_tokens":16,"input":"hi"}`, m, stream)
+			},
+		},
+		{
+			name:  "anthropic",
+			proto: model.ProtocolAnthropicMessage,
+			path:  "/v1/messages",
+			body: func(m string, stream bool) string {
+				return fmt.Sprintf(`{"model":%q,"stream":%v,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, m, stream)
+			},
+		},
+	}
+
+	for _, clientP := range protocols {
+		for _, upstreamP := range protocols {
+			for _, stream := range []bool{false, true} {
+				caseName := fmt.Sprintf("%s_to_%s_stream_%v", clientP.name, upstreamP.name, stream)
+				t.Run(caseName, func(t *testing.T) {
+					Clear()
+					upstreamMock := &protocolTestUpstream{accepted: upstreamP.proto, streaming: stream}
+					upstream := upstreamMock.server(t)
+					defer upstream.Close()
+
+					suffix := uniqueTestName("matrix-" + caseName)
+					groupName := "group-" + suffix
+					channelModelName := "model-" + suffix
+					_, grantID := createTestChannelForServer(t, upstream, channelModelName, upstreamP.proto, nil)
+					createTestGroup(t, groupName, model.GroupModeManual, []int{grantID}, nil)
+					server := httptest.NewServer(newForwardTestEngine(createTestAPIKey(t)))
+					defer server.Close()
+
+					resp, err := doJSONRequestForTest(http.MethodPost, server.URL+clientP.path, clientP.body(groupName, stream), nil)
+					if err != nil {
+						t.Fatalf("request failed: %v", err)
+					}
+					respBody, _ := io.ReadAll(resp.Body)
+					_ = resp.Body.Close()
+					if resp.StatusCode != http.StatusOK || !strings.Contains(string(respBody), "ok") {
+						t.Fatalf("status=%d body=%s", resp.StatusCode, respBody)
+					}
+					if upstreamMock.count(upstreamP.path) != 1 {
+						t.Fatalf("expected upstream hit on %s, got paths=%v", upstreamP.path, upstreamMock.paths())
+					}
+				})
+			}
+		}
+	}
+}

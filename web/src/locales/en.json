@@ -36,7 +36,8 @@
     "neverExpire": "Never",
     "daysLeft": "days left",
     "expired": "Expired",
-    "supportedModels": "Supported Models"
+    "supportedModels": "Supported Models",
+    "overviewTab": "Overview"
   },
   "navbar": {
     "home": "Home",
@@ -45,6 +46,7 @@
     "group": "Group",
     "model": "Price",
     "log": "Log",
+    "docs": "Docs",
     "setting": "Setting"
   },
   "toolbar": {
@@ -1549,6 +1551,63 @@
       "keyCreated": "Site key created",
       "modelAdded": "Manual model added",
       "settingsSaved": "Projected channel settings saved"
+    }
+  },
+  "docs": {
+    "navTitle": "API Docs",
+    "title": "API Integration Guide",
+    "subtitle": "Unified gateway supporting OpenAI Chat Completions, OpenAI Responses (HTTP & WebSocket), and Anthropic Messages with automatic cross-protocol conversion.",
+    "builder": {
+      "baseUrl": "API Base URL (auto-detected)",
+      "model": "Sample Model / Group",
+      "apiKey": "API Key (live-filled below)",
+      "placeholderKey": "Use placeholder (sk-octopus-YOUR_API_KEY)"
+    },
+    "features": {
+      "protocolTitle": "Auto Protocol Conversion",
+      "protocolDesc": "Seamlessly converts between Chat, Responses, and Anthropic Messages with automatic fallback and per-model protocol memory.",
+      "wsTitle": "Responses WebSocket",
+      "wsDesc": "Direct WSS transport on /v1/responses with local multi-turn replay and automatic fallback to HTTP SSE.",
+      "videoTitle": "Cross-Protocol Video & Media",
+      "videoDesc": "Preserves images and videos (URL or Base64) across all 9 client × upstream protocol combinations.",
+      "concurrencyTitle": "Failover & Concurrency Overflow",
+      "concurrencyDesc": "Supports failover, load balancing, and per-key max concurrency limits with automatic priority overflow."
+    },
+    "endpoints": {
+      "title": "Supported Endpoints & Authentication",
+      "colProtocol": "Protocol",
+      "colEndpoint": "Endpoint",
+      "colAuth": "Auth Header",
+      "colNote": "Notes",
+      "chatNote": "Standard OpenAI chat endpoint with SSE streaming, tools, vision, and reasoning",
+      "responsesNote": "Supports HTTP POST (SSE), WebSocket (WSS), and previous_response_id replay",
+      "anthropicNote": "Compatible with Claude Code & Anthropic SDKs (include anthropic-version header)",
+      "imageNote": "Also supports /v1/images/edits and /v1/images/variations",
+      "modelsNote": "Returns the list of model groups authorized for the API key"
+    },
+    "guides": {
+      "title": "Quickstart Integration",
+      "liveHint": "Snippets automatically use your live site URL, selected model, and key",
+      "guiClients": "Desktop / IDE Clients",
+      "claudeCodeNote": "Note: Anthropic SDKs and Claude Code take the root URL without /v1 (the SDK appends /v1/messages automatically). Even OpenAI-only upstreams work via automatic protocol conversion.",
+      "codexNote": "Codex CLI uses the OpenAI Responses API with the /v1 base URL, supporting multi-turn replay and upstream WebSocket.",
+      "codexRun": "Export key and launch",
+      "openaiNote": "Official OpenAI SDKs expect base_url with /v1 and support both Chat Completions and Responses APIs.",
+      "anthropicNote": "Official Anthropic SDKs expect base_url without /v1 and authenticate via x-api-key.",
+      "guiNote": "Any OpenAI-compatible or Anthropic-compatible client works out of the box—set the model to a configured group name.",
+      "guiOpenAITip": "Choose OpenAI-Compatible provider, paste the Base URL and sk-octopus-*** key, then fetch models.",
+      "guiIdeTip": "Use the /v1 Base URL for OpenAI-compatible mode, or the root URL {root} for Anthropic mode."
+    },
+    "errors": {
+      "title": "Status Codes & Troubleshooting",
+      "e401": "Invalid API key or missing auth header (Authorization: Bearer for OpenAI, x-api-key for Anthropic).",
+      "e403": "API key expired, quota exceeded, or model group not allowed for this key.",
+      "e404": "Requested model group does not exist. Verify available names via GET /v1/models.",
+      "e429": "Upstream rate-limited; the gateway retries other healthy members automatically.",
+      "e502": "Upstream returned an error or invalid credential. Inspect the raw upstream response in Logs.",
+      "e503": "No available channel members in the group (disabled, outside schedule window, or cooling down).",
+      "e504": "Upstream response or first-event timeout. Check upstream latency or route policy timeouts.",
+      "tip": "Tip: Verify connectivity with GET /v1/models first, then inspect outbound requests and raw upstream responses in the Logs page whenever debugging."
     }
   }
 }

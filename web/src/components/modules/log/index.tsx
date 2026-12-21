@@ -78,7 +78,8 @@ function matchesActiveFilters(entry: LogEntry, query: Omit<LogQuery, 'page' | 'p
 export function Log() {
     const t = useTranslations('log');
     const [filter, setFilter] = useLogFilterState();
-    const [summaryCollapsed, setSummaryCollapsed] = useState(false);
+    // 调用汇总默认折叠为单行指标条, 把主视口空间留给日志流; 点击即可展开每日趋势与渠道/模型排行。
+    const [summaryCollapsed, setSummaryCollapsed] = useState(true);
     const [manualRefreshing, setManualRefreshing] = useState(false);
     const { logs: liveStates, error: liveError, isLoading: liveLoading } = useLogs();
 
@@ -347,7 +348,7 @@ export function Log() {
                 />
             </div>
 
-            <div className="max-h-[45%] shrink-0 overflow-y-auto">
+            <div className="shrink-0">
                 <LogSummaryPanel
                     summary={summary}
                     loading={summaryFetching}
@@ -426,7 +427,8 @@ export function Log() {
                             items={rows}
                             layout="list"
                             columns={{ default: 1 }}
-                            estimateItemHeight={128}
+                            estimateItemHeight={108}
+                            gap={10}
                             overscan={8}
                             getItemKey={logRowKey}
                             renderItem={(row) => {

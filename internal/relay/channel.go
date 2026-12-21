@@ -86,6 +86,11 @@ func buildOutboundCandidates(channel model.Channel, grant model.ChannelGrant, ch
 	for _, protocol := range mainstreamChatProtocols {
 		add(protocol)
 	}
+	modelName := ""
+	if grant.ChannelModel != nil {
+		modelName = grant.ChannelModel.Name
+	}
+	protocols = applyLearnedProtocolOrder(channel.ID, modelName, protocols)
 
 	candidates := make([]outboundCandidate, 0, len(protocols))
 	var lastErr error

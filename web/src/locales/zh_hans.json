@@ -36,7 +36,8 @@
     "neverExpire": "永不过期",
     "daysLeft": "天后到期",
     "expired": "已过期",
-    "supportedModels": "支持的模型"
+    "supportedModels": "支持的模型",
+    "overviewTab": "用量概览"
   },
   "navbar": {
     "home": "主页",
@@ -45,6 +46,7 @@
     "group": "分组",
     "model": "价格",
     "log": "日志",
+    "docs": "接入文档",
     "setting": "设置"
   },
   "toolbar": {
@@ -1549,6 +1551,63 @@
       "keyCreated": "站点 Key 已创建",
       "modelAdded": "手动模型已添加",
       "settingsSaved": "投影渠道设置已保存"
+    }
+  },
+  "docs": {
+    "navTitle": "接入文档",
+    "title": "API 接入说明文档",
+    "subtitle": "统一兼容 OpenAI Chat、OpenAI Responses（HTTP / WebSocket）与 Anthropic Messages 三大协议，任意客户端协议可自动转换并路由至已配置的上游分组。",
+    "builder": {
+      "baseUrl": "API Base URL（自动识别当前站点）",
+      "model": "选择示例模型 / 分组",
+      "apiKey": "API 密钥（实时填充下方代码）",
+      "placeholderKey": "使用占位密钥 (sk-octopus-YOUR_API_KEY)"
+    },
+    "features": {
+      "protocolTitle": "三协议自动互通转换",
+      "protocolDesc": "支持 Chat、Responses 与 Anthropic Messages 双向自动转换；上游端点不兼容或跨鉴权拒绝时自动回退并记忆可用协议。",
+      "wsTitle": "Responses WebSocket 加速",
+      "wsDesc": "支持 WSS 直连 /v1/responses 与本地多轮会话回放，上游不支持 WS 时自动无缝回退 HTTP SSE。",
+      "videoTitle": "多模态与视频跨协议兼容",
+      "videoDesc": "图片与视频内容（URL / Base64）在三大协议间完整保留并自动转换，不静默丢弃。",
+      "concurrencyTitle": "故障转移与并发顺位溢出",
+      "concurrencyDesc": "支持多渠道故障转移、负载均衡及单 Key 并发上限控制，满载时自动按顺位溢出到备用 Key。"
+    },
+    "endpoints": {
+      "title": "接口端点与认证方式",
+      "colProtocol": "协议",
+      "colEndpoint": "路径",
+      "colAuth": "认证请求头",
+      "colNote": "说明",
+      "chatNote": "标准 OpenAI 对话接口，支持流式 SSE、工具调用、多模态与思考模型",
+      "responsesNote": "支持 HTTP POST（SSE）与 WebSocket（WSS）以及 previous_response_id 多轮续传",
+      "anthropicNote": "兼容 Claude Code 与 Anthropic 官方 SDK，需附带 anthropic-version 请求头",
+      "imageNote": "同步支持 /v1/images/edits 与 /v1/images/variations",
+      "modelsNote": "获取当前 API Key 有权访问的模型（分组）列表"
+    },
+    "guides": {
+      "title": "快速接入示例",
+      "liveHint": "下方代码已自动套用当前站点地址、模型与密钥，点击右上角即可复制",
+      "guiClients": "常用客户端",
+      "claudeCodeNote": "注意：Anthropic SDK 与 Claude Code 的 Base URL 不带 /v1 后缀（SDK 会自动拼接 /v1/messages）。即使上游渠道仅支持 OpenAI 协议，网关也会自动转换并记忆最佳协议。",
+      "codexNote": "Codex CLI 使用 OpenAI Responses 协议，填写带 /v1 后缀的 Base URL，支持长对话续传与 WebSocket 优先传输。",
+      "codexRun": "设置环境变量并启动",
+      "openaiNote": "官方 openai SDK 需填写带 /v1 后缀的 base_url，同时支持 Chat Completions 与 Responses API。",
+      "anthropicNote": "官方 anthropic SDK 需填写不带 /v1 后缀的站点根地址，并通过 api_key（即 x-api-key）鉴权。",
+      "guiNote": "任意支持 OpenAI 兼容或 Anthropic 协议的桌面/编辑器客户端均可直接接入，model 填写本网关的「分组名」。",
+      "guiOpenAITip": "服务商选择「OpenAI 兼容」，填入上方 Base URL 与你的 sk-octopus-*** 密钥，点击获取模型即可。",
+      "guiIdeTip": "若客户端选择 OpenAI 兼容模式，请填写带 /v1 的 Base URL；若选择 Anthropic 模式，请填写站点根地址 {root}。"
+    },
+    "errors": {
+      "title": "常见状态码与排查",
+      "e401": "API Key 无效、格式错误或未携带认证头（OpenAI 用 Authorization: Bearer，Anthropic 用 x-api-key）。",
+      "e403": "当前 API Key 已过期、超出额度上限，或未授权访问该模型分组。",
+      "e404": "请求的模型名称不存在，请先调用 GET /v1/models 核对可用分组名。",
+      "e429": "上游渠道触发限流，网关会自动尝试其他可用成员；全部限流时请稍后重试。",
+      "e502": "上游渠道返回错误或凭据异常，可在「日志」页展开查看具体上游原始响应。",
+      "e503": "当前分组下暂无可用渠道成员（可能均被禁用、处于定时窗口外或冷却中）。",
+      "e504": "上游首字或响应超时，请检查上游网络延迟或调大路由策略中的超时阈值。",
+      "tip": "建议先用 GET /v1/models 验证密钥与可用分组名，再按客户端类型选择对应协议接入；遇问题可直接在「日志」页查看出站请求与上游原始响应。"
     }
   }
 }

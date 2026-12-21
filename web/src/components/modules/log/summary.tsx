@@ -322,15 +322,38 @@ export function LogSummaryPanel({ summary, loading, range, collapsed = false, on
     );
 
     return (
-        <div className="rounded-3xl border border-border bg-card p-4 text-card-foreground">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="overflow-hidden rounded-3xl border border-border bg-card text-card-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
                 {titleButton}
                 <span className="text-[11px] text-muted-foreground">
                     {summary.requests === 0
                         ? t('noData')
                         : t('scope', { channels: summary.channel_count, models: summary.model_count })}
                 </span>
-                {!collapsed && (
+                {collapsed ? (
+                    <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <Activity aria-hidden="true" className="size-3 text-primary" />
+                            <span className="font-semibold text-card-foreground"><CountParts metric={formatCount(summary.requests)} /></span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <Gauge aria-hidden="true" className="size-3 text-chart-2" />
+                            <span className="font-semibold text-card-foreground"><CountParts metric={percentParts(successRate)} /></span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <Layers aria-hidden="true" className="size-3 text-chart-3" />
+                            <span className="font-semibold text-card-foreground"><CountParts metric={formatCount(totalTokens)} /></span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <DollarSign aria-hidden="true" className="size-3 text-emerald-500" />
+                            <span className="font-semibold text-emerald-600 dark:text-emerald-400"><CountParts metric={formatMoney(summary.cost)} /></span>
+                        </span>
+                        <span className="hidden items-center gap-1 text-muted-foreground sm:inline-flex">
+                            <Clock aria-hidden="true" className="size-3 text-primary" />
+                            <span className="font-semibold text-card-foreground"><CountParts metric={formatTime(summary.avg_wait_time)} /></span>
+                        </span>
+                    </div>
+                ) : (
                     <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Zap aria-hidden="true" className="size-3.5" />
                         {t('cacheRate')}
@@ -340,8 +363,8 @@ export function LogSummaryPanel({ summary, loading, range, collapsed = false, on
             </div>
 
             {!collapsed && (
-                <>
-                    <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+                <div className="max-h-[38vh] overflow-y-auto overscroll-contain border-t border-border/50 px-4 pt-3 pb-4">
+                    <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
                         {stats.map((stat) => (
                             <StatTile
                                 key={stat.key}
@@ -371,7 +394,7 @@ export function LogSummaryPanel({ summary, loading, range, collapsed = false, on
                         <BucketList title={t('byChannel')} buckets={summary.by_channel.slice(0, 5)} />
                         <BucketList title={t('byModel')} buckets={summary.by_model.slice(0, 5)} />
                     </div>
-                </>
+                </div>
             )}
         </div>
     );

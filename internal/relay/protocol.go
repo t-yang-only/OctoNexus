@@ -76,10 +76,10 @@ func upstreamErrorStatus(err error) (int, string) {
 }
 
 // isProtocolIncompatibilityStatus 判断 HTTP 状态是否表示协议/端点不兼容。
-// 404/405/415 明确指向端点或媒体类型不匹配; 400/422 需结合错误正文中的端点/路径/协议/格式线索判定。
+// 404/405/415/501 明确指向端点、方法、媒体类型或功能未实现; 400/422 需结合错误正文中的端点/路径/协议/格式线索判定。
 func isProtocolIncompatibilityStatus(status int, body string) bool {
 	switch status {
-	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnsupportedMediaType:
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnsupportedMediaType, http.StatusNotImplemented:
 		return true
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return messageIndicatesProtocolIncompatibility(body)
@@ -103,14 +103,18 @@ func messageIndicatesProtocolIncompatibility(text string) bool {
 		"unsupported route", "unknown route", "invalid route", "no route",
 		"unsupported protocol", "protocol not supported", "invalid protocol", "unknown protocol",
 		"wrong protocol", "protocol mismatch",
-		"unsupported api", "unknown api", "invalid api format", "unsupported api format",
+		"unsupported api", "unsupported_api", "unknown api", "invalid api format", "unsupported api format",
 		"unsupported format", "invalid format", "format not supported",
 		"unsupported content type", "invalid content type", "content-type", "content type",
 		"unsupported media type", "invalid media type",
 		"unrecognized request url", "invalid url", "unknown url",
-		"api format",
+		"api format", "not implemented",
+		"responses api is not supported", "does not support responses",
+		"messages api is not supported", "does not support messages",
+		"use /v1/chat/completions", "use /v1/responses", "use /v1/messages",
 		"only supported at", "only supported on", "not available at this endpoint",
 		"cannot post", "method not allowed",
+		"不支持该接口", "不支持此接口", "不支持的协议", "协议不支持", "接口不存在", "路由不存在", "未实现",
 	}
 	for _, clue := range strongClues {
 		if strings.Contains(lower, clue) {
@@ -238,6 +242,42 @@ func isProtocolIncompatibilityError(err error) bool {
 	// 客户端入站校验失败不是协议候选问题; 其余转换层明确的不兼容文本可触发候选回退。
 	if !errors.Is(err, transformer.ErrInvalidRequest) && !errors.Is(err, transformer.ErrInvalidModel) &&
 		messageIndicatesProtocolIncompatibility(err.Error()) {
+		return true
+	}
+	return false
+}
+
+// shouldFallbackProtocolCandidate 判断当前协议候选失败后是否应在同一成员上切换至下一协议候选。
+// 除明确的协议/端点不兼容错误外, 还处理跨鉴权体系的 401/403 场景:
+// Anthropic(/v1/messages) 使用 x-api-key, 而 OpenAI(/v1/chat/completions, /v1/responses) 使用 Authorization: Bearer;
+// 许多仅支持 OpenAI 的中转站在 /v1/messages 上返回 401 invalid access token, 切换到 OpenAI 协议即可直接成功。
+func shouldFallbackProtocolCandidate(current, next, declared model.Protocol, err error) bool {
+	if isProtocolIncompatibilityError(err) {
+		return true
+	}
+	if err == nil || isTimeoutOrCanceledError(err) {
+		return false
+	}
+	var inputVideoErr *videoInputError
+	if errors.As(err, &inputVideoErr) {
+		return false
+	}
+	var restoreVideoErr *videoRestoreError
+	if errors.As(err, &restoreVideoErr) {
+		return false
+	}
+	status, _ := upstreamErrorStatus(err)
+	if status != http.StatusUnauthorized && status != http.StatusForbidden {
+		return false
+	}
+	isCurrentAnthropic := current == model.ProtocolAnthropicMessage
+	isNextAnthropic := next == model.ProtocolAnthropicMessage
+	// 仅在跨越 Anthropic(x-api-key) <-> OpenAI(Bearer) 鉴权体系时尝试回退;
+	// 从 OpenAI 切向 Anthropic 仅当授权显式声明了 Anthropic 时触发, 避免无效 OpenAI Key 在所有协议上无意义循环。
+	if isCurrentAnthropic && !isNextAnthropic {
+		return true
+	}
+	if !isCurrentAnthropic && isNextAnthropic && declared&model.ProtocolAnthropicMessage != 0 {
 		return true
 	}
 	return false

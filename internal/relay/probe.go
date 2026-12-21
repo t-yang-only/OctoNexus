@@ -150,17 +150,32 @@ func ProbeChannelModel(ctx context.Context, channelID int, modelName, keyName st
 
 	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	// 首个协议或显式配置协议失败于协议/端点不兼容时, 自动尝试其余三种主流协议, 返回首个成功项及其协议。
+	// 首个协议或显式配置协议失败于协议/端点不兼容(含 Anthropic/OpenAI 跨鉴权 401/403)时, 自动尝试其余主流协议。
 	protocolCandidates := buildProbeProtocolCandidates(firstProtocol, selectedGrant.Protocols)
 	lastResult := result
-	for _, candidateProtocol := range protocolCandidates {
+	for idx, candidateProtocol := range protocolCandidates {
 		attempt, incompatible, attemptErr := runProbeAttempt(probeCtx, channel, channelKey, candidateProtocol, result, httpClient)
 		if attemptErr != nil {
 			return result, attemptErr
 		}
 		lastResult = attempt
-		if attempt.OK || !incompatible {
+		if attempt.OK {
+			recordProtocolWorking(channel.ID, result.Model, candidateProtocol)
 			return attempt, nil
+		}
+		nextProtocol := model.Protocol(0)
+		if idx+1 < len(protocolCandidates) {
+			nextProtocol = protocolCandidates[idx+1]
+		}
+		crossAuthFallback := nextProtocol != 0 &&
+			(attempt.StatusCode == http.StatusUnauthorized || attempt.StatusCode == http.StatusForbidden) &&
+			((candidateProtocol == model.ProtocolAnthropicMessage && nextProtocol != model.ProtocolAnthropicMessage) ||
+				(candidateProtocol != model.ProtocolAnthropicMessage && nextProtocol == model.ProtocolAnthropicMessage && selectedGrant.Protocols&model.ProtocolAnthropicMessage != 0))
+		if !incompatible && !crossAuthFallback {
+			return attempt, nil
+		}
+		if nextProtocol != 0 {
+			recordProtocolIncompatible(channel.ID, result.Model, candidateProtocol)
 		}
 	}
 	return lastResult, nil

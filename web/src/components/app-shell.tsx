@@ -42,9 +42,9 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                 >
                     <span
                         aria-hidden="true"
-                        className="glow-primary pointer-events-none absolute left-2.5 top-2.5 z-10 size-10 rounded-2xl bg-sidebar-primary transition-transform duration-300 ease-out [transform:translateX(var(--nav-offset-x))] md:left-3 md:top-3 md:size-12 md:[transform:translateY(var(--nav-offset-y))]"
+                        className="glow-primary pointer-events-none absolute left-2.5 top-2.5 z-10 size-9 rounded-xl bg-sidebar-primary transition-transform duration-300 ease-out [transform:translateX(var(--nav-offset-x))] md:left-3 md:top-3 md:size-12 md:rounded-2xl md:[transform:translateY(var(--nav-offset-y))]"
                         style={{
-                            '--nav-offset-x': `${activeIndex * 2.75}rem`,
+                            '--nav-offset-x': `${activeIndex * 2.5}rem`,
                             '--nav-offset-y': `${activeIndex * 3.625}rem`,
                         } as CSSProperties}
                     />
@@ -52,16 +52,16 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                         ref={hoverIndicatorRef}
                         aria-hidden="true"
                         className={cn(
-                            'pointer-events-none absolute left-2.5 top-2.5 z-0 size-10 [transform:translateX(var(--nav-offset-x))] md:left-3 md:top-3 md:size-12 md:[transform:translateY(var(--nav-offset-y))]',
+                            'pointer-events-none absolute left-2.5 top-2.5 z-0 size-9 [transform:translateX(var(--nav-offset-x))] md:left-3 md:top-3 md:size-12 md:[transform:translateY(var(--nav-offset-y))]',
                             isNavHovered ? 'transition-transform duration-300 ease-out' : 'transition-none',
                         )}
                         style={{
-                            '--nav-offset-x': `${(hoveredIndex ?? activeIndex) * 2.75}rem`,
+                            '--nav-offset-x': `${(hoveredIndex ?? activeIndex) * 2.5}rem`,
                             '--nav-offset-y': `${(hoveredIndex ?? activeIndex) * 3.625}rem`,
                         } as CSSProperties}
                     >
                         <span
-                            className="absolute inset-0 rounded-2xl bg-sidebar-accent transition-opacity duration-250 ease-out"
+                            className="absolute inset-0 rounded-xl bg-sidebar-accent transition-opacity duration-250 ease-out md:rounded-2xl"
                             style={{ opacity: isNavHovered ? 1 : 0 }}
                         />
                     </span>
@@ -94,7 +94,7 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                                             setCurrentPage(route.id);
                                         }}
                                         className={cn(
-                                            'relative z-20 flex size-10 items-center justify-center rounded-2xl p-2 transition-[color,transform] duration-150 ease-out hover:z-30 hover:scale-105 active:scale-95 md:size-12 md:p-3',
+                                            'relative z-20 flex size-9 items-center justify-center rounded-xl p-2 transition-[color,transform] duration-150 ease-out hover:z-30 hover:scale-105 active:scale-95 md:size-12 md:rounded-2xl md:p-3',
                                             isActive
                                                 ? 'text-sidebar-primary-foreground'
                                                 : 'text-sidebar-foreground/65 hover:text-sidebar-foreground',
