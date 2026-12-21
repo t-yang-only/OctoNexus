@@ -999,7 +999,20 @@
         "max_total_attempts": "單請求總嘗試上限"
       },
       "keyMaxConcurrency": "併發上限（0 為不限）",
-      "keyMaxConcurrencyPlaceholder": "不限"
+      "keyMaxConcurrencyPlaceholder": "不限",
+      "concurrencyProbeMax": "探測上限",
+      "concurrencyProbeCeilingHint": "一鍵測併發時的最高併發探測天花板",
+      "concurrencyProbeAction": "一鍵測併發上限",
+      "concurrencyProbeNeedModel": "請先拉取或新增至少一個模型後再測併發",
+      "concurrencyProbeRunning": "正在探測併發上限（{model} · 最高 ×{max}）...",
+      "concurrencyProbeLimitBadge": "測得上限 ×{count}",
+      "concurrencyProbeCeilingBadge": "≥ ×{count}（全部通過）",
+      "concurrencyProbeApply": "套用 ×{count}",
+      "concurrencyProbeAppliedShort": "已套用",
+      "concurrencyProbeApplied": "已將該憑證併發上限設為 ×{count}（儲存渠道後生效）",
+      "concurrencyProbeSuccessToast": "併發探測完成：建議上限 ×{count}",
+      "concurrencyProbeCeilingToast": "併發探測完成：測試至 ×{count} 全部通過",
+      "concurrencyProbeFailed": "併發探測失敗"
     },
     "balance": {
       "title": "服務商餘額",

@@ -207,6 +207,44 @@ export type ChannelTestResult = {
     checked_at: string; // 探测完成时间，UTC RFC3339。
 };
 
+// ChannelConcurrencyProbeRequest 是单 Key 并发上限探测请求；支持已保存渠道与表单草稿态直接探测。
+export type ChannelConcurrencyProbeRequest = {
+    channel_id?: number;
+    channel?: Omit<ChannelDetail, 'id' | 'keys' | 'models' | 'grants'>;
+    key?: string;
+    key_name?: string;
+    model?: string;
+    protocol?: number;
+    max_probe?: number;
+};
+
+// ChannelConcurrencyProbeWave 记录单轮并发探测明细。
+export type ChannelConcurrencyProbeWave = {
+    concurrency: number;
+    succeeded: number;
+    rate_limited: number;
+    failed: number;
+    avg_latency_ms: number;
+    max_latency_ms: number;
+    sample_error?: string;
+};
+
+// ChannelConcurrencyProbeResult 是单 Key 自动并发探测汇总结果。
+export type ChannelConcurrencyProbeResult = {
+    ok: boolean;
+    channel_id: number;
+    model: string;
+    key_name: string;
+    protocol: number;
+    max_probe: number;
+    recommended_concurrency: number;
+    reached_ceiling: boolean;
+    elapsed_ms: number;
+    message: string;
+    waves: ChannelConcurrencyProbeWave[];
+    checked_at: string;
+};
+
 // FetchModelRequest 按指定凭据试拉上游模型列表。
 // 渠道尚未保存时也可试拉，故随请求携带整份渠道配置：探测用的地址、协议路径、代理、Header 与过滤表达式
 // 必须和保存后生效的完全一致，直接给编辑态即可，探测用不上的字段后端忽略。
@@ -310,6 +348,17 @@ export function useTestChannelModel() {
     return useMutation({
         mutationFn: (data: ChannelTestRequest) =>
             apiRequest<ChannelTestResult>('/api/v1/channel/test', { method: 'POST', body: data }),
+    });
+}
+
+/**
+ * 自动探测单个渠道 Key 的并发上限，支持传入 AbortSignal 随时中断。
+ */
+export function probeChannelKeyConcurrency(data: ChannelConcurrencyProbeRequest, signal?: AbortSignal) {
+    return apiRequest<ChannelConcurrencyProbeResult>('/api/v1/channel/probe-concurrency', {
+        method: 'POST',
+        body: data,
+        signal,
     });
 }
 

@@ -171,3 +171,64 @@ func TestChannelProbeHandler(t *testing.T) {
 		})
 	}
 }
+
+func callChannelConcurrencyProbeHandler(t *testing.T, body string) (int, channelProbeTestEnvelope) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	c, rec := newSettingTestContext(http.MethodPost, "/api/v1/channel/probe-concurrency", bytes.NewBufferString(body), "application/json")
+	probeChannelKeyConcurrency(c)
+	var envelope channelProbeTestEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode concurrency probe response %q failed: %v", rec.Body.String(), err)
+	}
+	return rec.Code, envelope
+}
+
+func TestChannelConcurrencyProbeHandler(t *testing.T) {
+	setupSettingBackupHandlerDB(t)
+
+	okUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer okUpstream.Close()
+
+	const modelName = "gpt-conc-handler"
+	channelID, _ := createHandlerProbeChannel(t, okUpstream.URL, "conc-handler-channel", modelName, model.ProtocolOpenAIChatCompletion)
+
+	t.Run("saved channel mode", func(t *testing.T) {
+		status, envelope := callChannelConcurrencyProbeHandler(t, fmt.Sprintf(`{"channel_id":%d,"key_name":"default","max_probe":2}`, channelID))
+		if status != http.StatusOK || envelope.Code != http.StatusOK {
+			t.Fatalf("handler status=%d envelope=%+v", status, envelope)
+		}
+		var result model.ChannelConcurrencyProbeResult
+		if err := json.Unmarshal(envelope.Data, &result); err != nil {
+			t.Fatalf("decode result failed: %v", err)
+		}
+		if !result.OK || result.RecommendedConcurrency != 2 || !result.ReachedCeiling || result.Model != modelName {
+			t.Fatalf("unexpected concurrency result: %+v", result)
+		}
+	})
+
+	t.Run("inline draft mode", func(t *testing.T) {
+		body := fmt.Sprintf(`{"channel":{"base_url":%q,"openai_chat_completion_path":"/v1/chat/completions"},"key":"sk-inline","key_name":"k1","model":%q,"max_probe":2}`, okUpstream.URL, modelName)
+		status, envelope := callChannelConcurrencyProbeHandler(t, body)
+		if status != http.StatusOK || envelope.Code != http.StatusOK {
+			t.Fatalf("inline handler status=%d envelope=%+v", status, envelope)
+		}
+		var result model.ChannelConcurrencyProbeResult
+		if err := json.Unmarshal(envelope.Data, &result); err != nil {
+			t.Fatalf("decode inline result failed: %v", err)
+		}
+		if !result.OK || result.RecommendedConcurrency != 2 || result.KeyName != "k1" {
+			t.Fatalf("unexpected inline concurrency result: %+v", result)
+		}
+	})
+
+	t.Run("invalid payload", func(t *testing.T) {
+		status, _ := callChannelConcurrencyProbeHandler(t, `{}`)
+		if status != http.StatusBadRequest {
+			t.Fatalf("expected 400 for empty payload, got %d", status)
+		}
+	})
+}

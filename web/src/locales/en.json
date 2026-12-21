@@ -999,7 +999,20 @@
         "max_total_attempts": "Total attempts limit"
       },
       "keyMaxConcurrency": "Max concurrency (0 = unlimited)",
-      "keyMaxConcurrencyPlaceholder": "Unlimited"
+      "keyMaxConcurrencyPlaceholder": "Unlimited",
+      "concurrencyProbeMax": "Probe cap",
+      "concurrencyProbeCeilingHint": "Maximum concurrency ceiling for one-click key probing",
+      "concurrencyProbeAction": "Auto-test concurrency limit",
+      "concurrencyProbeNeedModel": "Fetch or add at least one model before probing concurrency",
+      "concurrencyProbeRunning": "Probing concurrency ({model} · up to ×{max})...",
+      "concurrencyProbeLimitBadge": "Detected limit ×{count}",
+      "concurrencyProbeCeilingBadge": "≥ ×{count} (all passed)",
+      "concurrencyProbeApply": "Apply ×{count}",
+      "concurrencyProbeAppliedShort": "Applied",
+      "concurrencyProbeApplied": "Set key max concurrency to ×{count} (save channel to apply)",
+      "concurrencyProbeSuccessToast": "Concurrency probe complete: recommended ×{count}",
+      "concurrencyProbeCeilingToast": "Concurrency probe complete: all passed up to ×{count}",
+      "concurrencyProbeFailed": "Concurrency probe failed"
     },
     "balance": {
       "title": "Provider balance",

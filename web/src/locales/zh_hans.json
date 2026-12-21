@@ -999,7 +999,20 @@
         "max_total_attempts": "单请求总尝试上限"
       },
       "keyMaxConcurrency": "并发上限（0 为不限）",
-      "keyMaxConcurrencyPlaceholder": "不限"
+      "keyMaxConcurrencyPlaceholder": "不限",
+      "concurrencyProbeMax": "探测上限",
+      "concurrencyProbeCeilingHint": "一键测并发时的最高并发探测天花板",
+      "concurrencyProbeAction": "一键测并发上限",
+      "concurrencyProbeNeedModel": "请先拉取或添加至少一个模型后再测并发",
+      "concurrencyProbeRunning": "正在探测并发上限（{model} · 最高 ×{max}）...",
+      "concurrencyProbeLimitBadge": "测得上限 ×{count}",
+      "concurrencyProbeCeilingBadge": "≥ ×{count}（全部通过）",
+      "concurrencyProbeApply": "应用 ×{count}",
+      "concurrencyProbeAppliedShort": "已应用",
+      "concurrencyProbeApplied": "已将该凭据并发上限设为 ×{count}（保存渠道后生效）",
+      "concurrencyProbeSuccessToast": "并发探测完成：推荐上限 ×{count}",
+      "concurrencyProbeCeilingToast": "并发探测完成：测试至 ×{count} 全部通过",
+      "concurrencyProbeFailed": "并发探测失败"
     },
     "balance": {
       "title": "服务商余额",
