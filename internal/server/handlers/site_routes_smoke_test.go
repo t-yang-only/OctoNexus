@@ -60,6 +60,7 @@ func TestSiteAndAutoGroupRoutesRegistered(t *testing.T) {
 		"GET /api/v1/group/auto-group/config",
 		"PUT /api/v1/group/auto-group/config",
 		"POST /api/v1/group/auto-group/run",
+		"GET /api/v1/monitor/tokens",
 	}
 	for _, key := range expected {
 		if !registered[key] {

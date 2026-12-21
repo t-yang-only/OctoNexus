@@ -48,4 +48,6 @@ func Init() {
 
 	// 首次启用站点模型统计时从历史 request_logs 异步回填, 不阻塞服务启动。
 	go op.StatsSiteModelBackfill(context.Background())
+	// Token 监控日聚合首次启用时同样从历史 request_logs 异步回填, 不阻塞服务启动。
+	go op.StatsMonitorBackfill(context.Background())
 }

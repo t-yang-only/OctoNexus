@@ -265,7 +265,9 @@ func decodeDBDump(body []byte, dump *model.DBDump) error {
 		len(dump.StatsHourly) == 0 &&
 		len(dump.StatsTotal) == 0 &&
 		len(dump.StatsAPIKey) == 0 &&
-		len(dump.StatsSiteModelHourly) == 0 {
+		len(dump.StatsSiteModelHourly) == 0 &&
+		len(dump.StatsGroupDaily) == 0 &&
+		len(dump.StatsKeyDaily) == 0 {
 		var wrapper struct {
 			Code    int             `json:"code"`
 			Message string          `json:"message"`

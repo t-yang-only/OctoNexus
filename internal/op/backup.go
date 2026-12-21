@@ -20,7 +20,8 @@ import (
 // 备份格式版本:
 //   - 版本 5: 渠道拆分为渠道、凭据、模型与渠道授权, api_keys.supported_models 改为 JSON 数组;
 //   - 版本 6: 新增站点相关表、站点模型小时统计与统一请求日志 request_logs,
-//     DBDump 增加 include_logs/include_stats 元数据。
+//     DBDump 增加 include_logs/include_stats 元数据; 后续增量补齐 Token 监控日聚合表,
+//     仍沿用版本 6, 旧备份缺少这些表字段时导入为空。
 //
 // 导入兼容版本 0(旧版)、5 与 6; 其余版本直接拒绝。
 const (
@@ -121,6 +122,12 @@ func DBExportAllWithOptions(ctx context.Context, opts DBExportOptions) (*model.D
 		}
 		if err := conn.Find(&d.StatsSiteModelHourly).Error; err != nil {
 			return nil, fmt.Errorf("export stats_site_model_hourly: %w", err)
+		}
+		if err := conn.Find(&d.StatsGroupDaily).Error; err != nil {
+			return nil, fmt.Errorf("export stats_group_daily: %w", err)
+		}
+		if err := conn.Find(&d.StatsKeyDaily).Error; err != nil {
+			return nil, fmt.Errorf("export stats_key_daily: %w", err)
 		}
 	}
 
@@ -328,6 +335,17 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 			return fmt.Errorf("import stats_api_key: %w", err)
 		} else {
 			res.RowsAffected["stats_api_key"] = n
+		}
+		// Token 监控日聚合按日期 + 分组/凭据复合主键整行覆盖导入; 旧备份缺失这些字段时为空, 记为 0 行。
+		if n, err := createUpsertAll(tx, dump.StatsGroupDaily, []clause.Column{{Name: "date"}, {Name: "group_key"}}); err != nil {
+			return fmt.Errorf("import stats_group_daily: %w", err)
+		} else {
+			res.RowsAffected["stats_group_daily"] = n
+		}
+		if n, err := createUpsertAll(tx, dump.StatsKeyDaily, []clause.Column{{Name: "date"}, {Name: "key_key"}}); err != nil {
+			return fmt.Errorf("import stats_key_daily: %w", err)
+		} else {
+			res.RowsAffected["stats_key_daily"] = n
 		}
 
 		// 站点模型小时统计按账号重映射; 找不到对应账号的孤儿行直接跳过, 避免外键失败中断整次导入。

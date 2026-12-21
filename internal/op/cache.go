@@ -27,6 +27,9 @@ func InitCache() error {
 	if err := statsRefreshCache(ctx); err != nil {
 		return fmt.Errorf("stats refresh cache error: %v", err)
 	}
+	if err := statsMonitorRefreshCache(ctx); err != nil {
+		return fmt.Errorf("stats monitor refresh cache error: %v", err)
+	}
 	// 日志写库协程随缓存初始化一并启动, 之后转发的请求才有地方投递记录。
 	RequestLogInit()
 	return nil

@@ -75,6 +75,8 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.SiteModel{},
 		&model.SiteChannelBinding{},
 		&model.StatsSiteModelHourly{},
+		&model.StatsGroupDaily{},
+		&model.StatsKeyDaily{},
 		&migrate.MigrationRecord{},
 	); err != nil {
 		return err
