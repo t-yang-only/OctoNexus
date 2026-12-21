@@ -290,6 +290,9 @@ func groupSnapshot(group model.Group) model.Group {
 		}
 		group.Items[i].ChannelID = channelModel.ChannelID
 		group.Items[i].ModelName = channelModel.Name
+		group.Items[i].MaxContextTokens = channelModel.MaxContextTokens
+		group.Items[i].MaxOutputTokens = channelModel.MaxOutputTokens
+		group.Items[i].Capabilities = slices.Clone(channelModel.Capabilities)
 		group.Items[i].KeyName = channelKey.Name
 		channel, channelOK := channelCache.Get(channelModel.ChannelID)
 		if !channelOK {

@@ -18,6 +18,7 @@ func TestSiteAndAutoGroupRoutesRegistered(t *testing.T) {
 		registered[route.Method+" "+route.Path] = true
 	}
 	expected := []string{
+		"POST /api/v1/channel/test",
 		"GET /api/v1/site/list",
 		"GET /api/v1/site/archived",
 		"GET /api/v1/site/last-sync-time",
