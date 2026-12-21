@@ -6,26 +6,68 @@ import {
     MorphingDialogDescription,
 } from '@/components/ui/morphing-dialog';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, DollarSign, Layers, MessageSquare, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, DollarSign, Layers, MessageSquare, XCircle } from 'lucide-react';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
 import { usePageActionsStore } from '@/components/common/PageActions';
 import { ChannelStats } from './Stats';
 import { ChannelForm } from './Form';
-import { useTranslations } from 'use-intl';
+import { useLocale, useTranslations } from 'use-intl';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { useState } from 'react';
+
+// formatNextScheduleChange 按渠道配置的时区展示下一次窗口开闭时间；未配置或非法时退回浏览器本地时区。
+function formatNextScheduleChange(ms: number, locale: string, timeZone: string): string {
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return '';
+    const options: Intl.DateTimeFormatOptions = {
+        month: 'short',
+        day: 'numeric',
+        weekday: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    };
+    if (timeZone) {
+        try {
+            return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(date);
+        } catch {
+            // 时区名非法时退回本地时区显示，避免卡片渲染失败。
+        }
+    }
+    return new Intl.DateTimeFormat(locale, options).format(date);
+}
 
 // Card 展示单个渠道的概览; 名称, 启停与统计都在同一条统计查询里, 整份配置只在点开编辑时另取。
 export function Card({ channel }: { channel: ChannelStatsFormatted }) {
     const t = useTranslations('channel.card');
+    const locale = useLocale();
     // 布局是渠道页共享的视图选项, 直接取用而不由列表层层传入。
     const layout = usePageActionsStore((state) => state.layouts.channel || 'grid');
     const enableChannel = useEnableChannel();
     // 弹窗默认展示统计, 编辑入口在统计视图的头部; 关闭后下次打开仍回到统计, 故点卡片时复位。
     const [openInEditing, setOpenInEditing] = useState(false);
     const metrics = channel.formatted;
+
+    // 定时窗口状态：effective_enabled 是总开关与窗口共同作用后的实际可用性。
+    // 总开关打开但处于窗口外时给出暂停态，总开关关闭但处于窗口内时标明窗口内·总开关已关。
+    const scheduleBadge = channel.schedule_enabled
+        ? {
+            label: channel.in_schedule
+                ? (channel.enabled ? t('inSchedule') : t('inScheduleMasterOff'))
+                : (channel.enabled ? t('outOfSchedulePaused') : t('outOfSchedule')),
+            className: channel.effective_enabled
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                : channel.enabled
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                    : 'border-border bg-muted/50 text-muted-foreground',
+        }
+        : null;
+    const nextScheduleChange = channel.schedule_enabled && channel.next_schedule_change_at !== null
+        ? formatNextScheduleChange(channel.next_schedule_change_at, locale, channel.schedule_timezone)
+        : '';
 
     // 列表布局的统计项, 缺少 unit 时只显示数值
     const listMetrics: { icon: React.ReactNode; label: string; value: string | number; unit?: string }[] = [
@@ -81,6 +123,23 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                             />
                         </div>
                     </header>
+
+                    {scheduleBadge && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                            <Badge variant="outline" className={`gap-1 text-[10px] ${scheduleBadge.className}`}>
+                                <Clock className="size-3" />
+                                {scheduleBadge.label}
+                            </Badge>
+                            {nextScheduleChange && (
+                                <span
+                                    className="min-w-0 truncate tabular-nums text-muted-foreground"
+                                    title={channel.schedule_timezone || undefined}
+                                >
+                                    {t('nextScheduleChange', { time: nextScheduleChange })}
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     {layout === 'list' ? (
                         <dl className="grid grid-cols-2 gap-2 lg:grid-cols-5">

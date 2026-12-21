@@ -1,7 +1,26 @@
 import { useState } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Eraser, Plus, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
+import {
+    CheckCircle2,
+    ChevronRight,
+    ChevronsDownUp,
+    ChevronsUpDown,
+    Eraser,
+    FlaskConical,
+    Loader2,
+    Plus,
+    RefreshCw,
+    Trash2,
+    XCircle,
+    type LucideIcon,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
-import { Protocol } from '@/api/channel';
+import {
+    Protocol,
+    useTestChannelModel,
+    type ChannelModelMeta,
+    type ChannelTestResult,
+} from '@/api/channel';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -12,8 +31,137 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { IconButton } from '@/components/common/IconButton';
+import { cn } from '@/lib/utils';
 import { useModelProbe } from './probe';
 import { grantKey, type ChannelFormState } from './state';
+
+const AUTO_TEST_KEY = '__auto__';
+const SUGGESTED_CAPABILITIES = ['reasoning', 'vision', 'image', 'audio', 'video', 'tools'] as const;
+const MODEL_CAPABILITY_MAX_COUNT = 32;
+const MODEL_CAPABILITY_MAX_LENGTH = 64;
+const EMPTY_MODEL_META: ChannelModelMeta = {
+    max_context_tokens: 0,
+    max_output_tokens: 0,
+    capabilities: [],
+};
+
+const PROTOCOL_NAMES: Record<number, string> = {
+    [Protocol.OpenAIChatCompletion]: 'Chat',
+    [Protocol.OpenAIResponse]: 'Responses',
+    [Protocol.AnthropicMessage]: 'Anthropic',
+    [Protocol.OpenAIImage]: 'Image',
+};
+
+function protocolName(protocol: number): string {
+    return PROTOCOL_NAMES[protocol] ?? `#${protocol}`;
+}
+
+// parseTokenInput 把输入框文本转为非负整数；空串与非法值按 0 处理，表示未配置。
+function parseTokenInput(raw: string): number {
+    if (raw.trim() === '') return 0;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return Math.min(Math.floor(value), Number.MAX_SAFE_INTEGER);
+}
+
+type ModelTestEntry =
+    | { kind: 'ok' | 'failed'; result: ChannelTestResult }
+    | { kind: 'error'; message: string };
+
+// ModelMetaEditor 编辑单个模型的上下文窗口、输出上限与能力标记。
+function ModelMetaEditor({ meta, onTokenChange, onToggleCapability, onAddCapability }: {
+    meta: ChannelModelMeta;
+    onTokenChange: (field: 'max_context_tokens' | 'max_output_tokens', value: number) => void;
+    onToggleCapability: (capability: string) => void;
+    onAddCapability: (raw: string) => boolean;
+}) {
+    const t = useTranslations('channel.form');
+    const [draft, setDraft] = useState('');
+    const capabilities = meta.capabilities;
+    const customCapabilities = capabilities.filter(
+        (capability) => !(SUGGESTED_CAPABILITIES as readonly string[]).includes(capability),
+    );
+    const chips = [...SUGGESTED_CAPABILITIES, ...customCapabilities];
+
+    const submitDraft = () => {
+        if (onAddCapability(draft)) setDraft('');
+    };
+
+    return (
+        <div className="space-y-2">
+            <div className="flex items-center gap-2">
+                <span className="shrink-0 text-[11px] font-medium text-muted-foreground">{t('modelMetaTitle')}</span>
+                <span className="truncate text-[10px] text-muted-foreground">{t('modelMetaHint')}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+                {([
+                    ['max_context_tokens', 'modelMetaContext', '128000'],
+                    ['max_output_tokens', 'modelMetaOutput', '8192'],
+                ] as const).map(([field, label, placeholder]) => (
+                    <label key={field} className="space-y-1">
+                        <span className="block text-[11px] text-muted-foreground">{t(label)}</span>
+                        <Input
+                            type="number"
+                            min={0}
+                            step={1}
+                            inputMode="numeric"
+                            placeholder={placeholder}
+                            value={meta[field] > 0 ? String(meta[field]) : ''}
+                            onChange={(e) => onTokenChange(field, parseTokenInput(e.target.value))}
+                            className="h-8 rounded-lg text-xs md:text-xs"
+                        />
+                    </label>
+                ))}
+            </div>
+            <div className="space-y-1">
+                <span className="block text-[11px] text-muted-foreground">{t('modelMetaCapabilities')}</span>
+                <div className="flex flex-wrap items-center gap-1">
+                    {chips.map((capability) => {
+                        const active = capabilities.includes(capability);
+                        return (
+                            <button
+                                key={capability}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onToggleCapability(capability)}
+                                className={cn(
+                                    'rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                    active
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                                )}
+                            >
+                                {capability}
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="flex items-center gap-1.5">
+                    <Input
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                submitDraft();
+                            }
+                        }}
+                        placeholder={t('modelMetaCapabilityPlaceholder')}
+                        className="h-8 flex-1 rounded-lg text-xs md:text-xs"
+                    />
+                    <IconButton
+                        onClick={submitDraft}
+                        disabled={!draft.trim()}
+                        className="size-8"
+                        tip={t('modelMetaCapabilityAdd')}
+                    >
+                        <Plus className="size-3.5" />
+                    </IconButton>
+                </div>
+            </div>
+        </div>
+    );
+}
 
 // GrantCells 渲染一行右侧固定的五格: chat, response, message, image 四个协议勾选和一个删除。
 // 表头, 模型行, 凭据子行的差别只是这一行覆盖的 (模型 × 凭据) 范围与删除动作, 勾选,
@@ -87,19 +235,109 @@ function GrantCells({ state, setState, models, keyNames, remove, icon: Icon, tip
 // FormGrants 模型集合与授权矩阵。
 // 模型行的复选框一键设置该模型下所有凭据, 凭据子行只改自己那一条授权;
 // 协议位全为空即该授权不存在, 提交时被丢弃。
-export function FormGrants({ state, setState }: {
+export function FormGrants({ state, setState, channelId }: {
     state: ChannelFormState;
     setState: (next: ChannelFormState) => void;
+    channelId?: number; // 仅已保存渠道可发起模型探测，新建态按钮禁用并提示先保存。
 }) {
     const t = useTranslations('channel.form');
     const { probe, pendingKey } = useModelProbe();
+    const testChannelModel = useTestChannelModel();
     const [expanded, setExpanded] = useState<Set<string>>(new Set()); // 已展开的模型名, 支持同时展开多个。
     const [adding, setAdding] = useState('');
     const [selectedKey, setSelectedKey] = useState('');
+    const [testKey, setTestKey] = useState(AUTO_TEST_KEY);
+    const [testingModel, setTestingModel] = useState<string | null>(null);
+    const [testResults, setTestResults] = useState<Record<string, ModelTestEntry>>({});
 
     const keyNames = state.keys.map((k) => k.name);
     const activeKey = selectedKey || keyNames[0] || '';
+    const activeTestKey = testKey === AUTO_TEST_KEY || keyNames.includes(testKey) ? testKey : AUTO_TEST_KEY;
     const allExpanded = state.models.length > 0 && state.models.every((m) => expanded.has(m));
+
+    const modelMetaOf = (modelName: string): ChannelModelMeta =>
+        state.model_meta[modelName] ?? EMPTY_MODEL_META;
+
+    const updateModelMeta = (modelName: string, updater: (current: ChannelModelMeta) => ChannelModelMeta) => {
+        setState({
+            ...state,
+            model_meta: {
+                ...state.model_meta,
+                [modelName]: updater(modelMetaOf(modelName)),
+            },
+        });
+    };
+
+    const addCapability = (modelName: string, raw: string): boolean => {
+        const capability = raw.trim().toLowerCase();
+        if (!capability) return false;
+        if (Array.from(capability).length > MODEL_CAPABILITY_MAX_LENGTH) {
+            toast.error(t('modelMetaCapabilityTooLong', { max: MODEL_CAPABILITY_MAX_LENGTH }));
+            return false;
+        }
+        const current = modelMetaOf(modelName);
+        if (current.capabilities.includes(capability)) return true;
+        if (current.capabilities.length >= MODEL_CAPABILITY_MAX_COUNT) {
+            toast.error(t('modelMetaCapabilityTooMany', { max: MODEL_CAPABILITY_MAX_COUNT }));
+            return false;
+        }
+        updateModelMeta(modelName, (meta) => ({
+            ...meta,
+            capabilities: meta.capabilities.includes(capability)
+                ? meta.capabilities
+                : [...meta.capabilities, capability],
+        }));
+        return true;
+    };
+
+    const toggleCapability = (modelName: string, capability: string) => {
+        const current = modelMetaOf(modelName);
+        if (current.capabilities.includes(capability)) {
+            updateModelMeta(modelName, (meta) => ({
+                ...meta,
+                capabilities: meta.capabilities.filter((item) => item !== capability),
+            }));
+            return;
+        }
+        addCapability(modelName, capability);
+    };
+
+    const runTest = async (modelName: string) => {
+        if (channelId === undefined || testingModel !== null) return;
+        if (!state.models.includes(modelName)) return;
+        setTestingModel(modelName);
+        try {
+            const result = await testChannelModel.mutateAsync({
+                channel_id: channelId,
+                model: modelName,
+                key_name: activeTestKey === AUTO_TEST_KEY ? undefined : activeTestKey,
+            });
+            setTestResults((prev) => ({
+                ...prev,
+                [modelName]: { kind: result.ok ? 'ok' : 'failed', result },
+            }));
+            const summary = result.status_code > 0
+                ? t('modelTestHttp', { status: result.status_code, latency: result.latency_ms })
+                : t('modelTestNoResponse', { latency: result.latency_ms });
+            const description = [
+                summary,
+                result.key_name,
+                result.protocol ? protocolName(result.protocol) : '',
+                result.message,
+            ].filter(Boolean).join(' · ');
+            if (result.ok) {
+                toast.success(`${t('modelTestSuccess')} · ${modelName}`, { description });
+            } else {
+                toast.error(`${t('modelTestFailed')} · ${modelName}`, { description });
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setTestResults((prev) => ({ ...prev, [modelName]: { kind: 'error', message } }));
+            toast.error(`${t('modelTestError')} · ${modelName}`, { description: message });
+        } finally {
+            setTestingModel(null);
+        }
+    };
 
     // removeGrant 移除该模型在指定凭据上的授权, 模型与凭据本身保留。
     const removeGrant = (modelName: string, keyName: string) => {
@@ -111,7 +349,28 @@ export function FormGrants({ state, setState }: {
     const removeModel = (modelName: string) => {
         const grants = new Map(state.grants);
         for (const keyName of keyNames) grants.delete(grantKey(modelName, keyName));
-        setState({ ...state, models: state.models.filter((m) => m !== modelName), grants });
+        // 元数据按模型名称索引，模型移除时一并丢弃，避免提交时把旧元数据挂到同名新模型上。
+        const model_meta = { ...state.model_meta };
+        delete model_meta[modelName];
+        setState({ ...state, models: state.models.filter((m) => m !== modelName), grants, model_meta });
+        setExpanded((prev) => {
+            if (!prev.has(modelName)) return prev;
+            const next = new Set(prev);
+            next.delete(modelName);
+            return next;
+        });
+        setTestResults((prev) => {
+            if (!(modelName in prev)) return prev;
+            const next = { ...prev };
+            delete next[modelName];
+            return next;
+        });
+    };
+
+    const clearAllModels = () => {
+        setState({ ...state, models: [], grants: new Map(), model_meta: {} });
+        setExpanded(new Set());
+        setTestResults({});
     };
 
     // 自定义模型直接授权给当前选中的凭据, 协议位沿用该凭据在其他模型上已有的并集。
@@ -128,6 +387,64 @@ export function FormGrants({ state, setState }: {
         if (activeKey) grants.set(grantKey(name, activeKey), protocols || Protocol.OpenAIResponse);
         setState({ ...state, models: [...state.models, name], grants });
         setAdding('');
+    };
+
+    const renderTestButton = (modelName: string) => (
+        <button
+            type="button"
+            onClick={() => runTest(modelName)}
+            disabled={channelId === undefined || testingModel !== null}
+            title={channelId === undefined ? t('modelTestSavedOnly') : t('modelTest')}
+            aria-label={t('modelTest')}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border px-2 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        >
+            {testingModel === modelName
+                ? <Loader2 className="size-3.5 animate-spin" />
+                : <FlaskConical className="size-3.5" />}
+            <span className="hidden sm:inline">{t('modelTest')}</span>
+        </button>
+    );
+
+    const renderTestResult = (modelName: string) => {
+        if (testingModel === modelName) {
+            return (
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    {t('modelTestPending')}
+                </span>
+            );
+        }
+        const entry = testResults[modelName];
+        if (!entry) return null;
+        if (entry.kind === 'error') {
+            return (
+                <span className="flex items-start gap-1 text-[11px] break-all text-destructive">
+                    <XCircle className="mt-px size-3.5 shrink-0" />
+                    <span>{t('modelTestError')} · {entry.message}</span>
+                </span>
+            );
+        }
+        const { result } = entry;
+        const ok = entry.kind === 'ok';
+        const summary = result.status_code > 0
+            ? t('modelTestHttp', { status: result.status_code, latency: result.latency_ms })
+            : t('modelTestNoResponse', { latency: result.latency_ms });
+        return (
+            <span className={cn(
+                'flex items-start gap-1 text-[11px] break-all',
+                ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive',
+            )}>
+                {ok
+                    ? <CheckCircle2 className="mt-px size-3.5 shrink-0" />
+                    : <XCircle className="mt-px size-3.5 shrink-0" />}
+                <span>
+                    {ok ? t('modelTestSuccess') : t('modelTestFailed')} · {summary}
+                    {result.key_name ? ` · ${result.key_name}` : ''}
+                    {result.protocol ? ` · ${protocolName(result.protocol)}` : ''}
+                    {result.message ? ` · ${result.message}` : ''}
+                </span>
+            </span>
+        );
     };
 
     if (state.keys.length === 0) {
@@ -192,7 +509,7 @@ export function FormGrants({ state, setState }: {
                     <GrantCells
                         state={state} setState={setState}
                         models={state.models} keyNames={keyNames}
-                        remove={() => setState({ ...state, models: [], grants: new Map() })}
+                        remove={clearAllModels}
                         icon={Eraser}
                         tip={t('grantClearAll')}
                     />
@@ -224,6 +541,7 @@ export function FormGrants({ state, setState }: {
                                             {granted}/{keyNames.length}
                                         </span>
                                     </button>
+                                    {renderTestButton(modelName)}
                                     <GrantCells
                                         state={state} setState={setState}
                                         models={[modelName]} keyNames={keyNames}
@@ -233,25 +551,75 @@ export function FormGrants({ state, setState }: {
                                     />
                                 </div>
 
-                                {/* 未授权的凭据也要列出, 否则没有入口给它打勾; 压暗以区分于已授权的凭据。 */}
-                                {isOpen && state.keys.map((channelKey) => {
-                                    const protocols = state.grants.get(grantKey(modelName, channelKey.name)) ?? 0;
-                                    return (
-                                        <div
-                                            key={channelKey.name}
-                                            className={`flex items-center gap-1 pl-9 pr-3 py-1.5 bg-muted/20 ${protocols === 0 ? 'opacity-45' : ''}`}
-                                        >
-                                            <span className="flex-1 text-xs text-muted-foreground truncate">{channelKey.name}</span>
-                                            <GrantCells
-                                                state={state} setState={setState}
-                                                models={[modelName]} keyNames={[channelKey.name]}
-                                                remove={protocols !== 0 ? () => removeGrant(modelName, channelKey.name) : undefined}
-                                                icon={Trash2}
-                                                tip={t('grantRemove')}
+                                {isOpen && (
+                                    <>
+                                        {/* 展开区先编辑该模型的上下文/输出上限与能力标记，再显示各凭据授权行。 */}
+                                        <div className="space-y-2.5 border-t border-border/60 bg-muted/10 px-3 py-2.5 pl-9">
+                                            <ModelMetaEditor
+                                                meta={modelMetaOf(modelName)}
+                                                onTokenChange={(field, value) => updateModelMeta(
+                                                    modelName,
+                                                    (meta) => ({ ...meta, [field]: value }),
+                                                )}
+                                                onToggleCapability={(capability) => toggleCapability(modelName, capability)}
+                                                onAddCapability={(raw) => addCapability(modelName, raw)}
                                             />
+                                            <div className="space-y-1.5 border-t border-border/60 pt-2">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    {keyNames.length > 0 && (
+                                                        <>
+                                                            <span className="text-[11px] text-muted-foreground">
+                                                                {t('modelTestKey')}
+                                                            </span>
+                                                            <Select value={activeTestKey} onValueChange={setTestKey}>
+                                                                <SelectTrigger className="h-8 w-44 rounded-lg text-xs">
+                                                                    <SelectValue />
+                                                                </SelectTrigger>
+                                                                <SelectContent className="rounded-xl">
+                                                                    <SelectItem value={AUTO_TEST_KEY} className="rounded-lg text-xs">
+                                                                        {t('modelTestAutoKey')}
+                                                                    </SelectItem>
+                                                                    {keyNames.map((name) => (
+                                                                        <SelectItem key={name} value={name} className="rounded-lg text-xs">
+                                                                            {name}
+                                                                        </SelectItem>
+                                                                    ))}
+                                                                </SelectContent>
+                                                            </Select>
+                                                        </>
+                                                    )}
+                                                    {renderTestButton(modelName)}
+                                                    {channelId === undefined && (
+                                                        <span className="text-[10px] text-muted-foreground">
+                                                            {t('modelTestSavedOnly')}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {renderTestResult(modelName)}
+                                            </div>
                                         </div>
-                                    );
-                                })}
+
+                                        {/* 未授权的凭据也要列出, 否则没有入口给它打勾; 压暗以区分于已授权的凭据。 */}
+                                        {state.keys.map((channelKey) => {
+                                            const protocols = state.grants.get(grantKey(modelName, channelKey.name)) ?? 0;
+                                            return (
+                                                <div
+                                                    key={channelKey.name}
+                                                    className={`flex items-center gap-1 pl-9 pr-3 py-1.5 bg-muted/20 ${protocols === 0 ? 'opacity-45' : ''}`}
+                                                >
+                                                    <span className="flex-1 text-xs text-muted-foreground truncate">{channelKey.name}</span>
+                                                    <GrantCells
+                                                        state={state} setState={setState}
+                                                        models={[modelName]} keyNames={[channelKey.name]}
+                                                        remove={protocols !== 0 ? () => removeGrant(modelName, channelKey.name) : undefined}
+                                                        icon={Trash2}
+                                                        tip={t('grantRemove')}
+                                                    />
+                                                </div>
+                                            );
+                                        })}
+                                    </>
+                                )}
                             </div>
                         );
                     })}

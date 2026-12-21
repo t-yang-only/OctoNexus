@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { IconButton } from '@/components/common/IconButton';
+import { ChannelBalancePanel } from './ChannelBalancePanel';
 import { useModelProbe } from './probe';
 import { grantKey, type ChannelFormState } from './state';
 
@@ -14,9 +15,10 @@ function maskKey(key: string) {
 
 // FormKeys 渠道凭据的增删改。
 // 凭据改名后其授权要跟着改名, 否则授权会指向已不存在的凭据; 删除凭据同时删掉它的全部授权。
-export function FormKeys({ state, setState }: {
+export function FormKeys({ state, setState, channelId }: {
     state: ChannelFormState;
     setState: (next: ChannelFormState) => void;
+    channelId?: number; // 仅编辑已保存渠道时传入，新建态不查询余额。
 }) {
     const t = useTranslations('channel.form');
     const { probe, pendingKey } = useModelProbe();
@@ -143,6 +145,10 @@ export function FormKeys({ state, setState }: {
                     </div>
                 ))}
             </div>
+
+            {channelId !== undefined && (
+                <ChannelBalancePanel channelId={channelId} baseUrl={state.base_url} />
+            )}
         </div>
     );
 }

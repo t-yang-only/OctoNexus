@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronLeft, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, Clock, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
 import {
@@ -24,8 +24,15 @@ import {
     toChannelDetail,
     type ChannelFormState,
 } from './state';
+import {
+    COMMON_TIMEZONES,
+    formatScheduleClock,
+    isValidScheduleTimeZone,
+    normalizeScheduleDays,
+    parseScheduleClock,
+} from './schedule';
 
-type StepID = 'preset' | 'connection' | 'keys' | 'grants' | 'advanced';
+type StepID = 'preset' | 'connection' | 'schedule' | 'keys' | 'grants' | 'advanced';
 
 // ChannelForm 新建与编辑共用; 编辑时按 id 取回整份配置, 到齐后再进表单。
 // 配置不随渠道列表下发, 故编辑必然要等这一趟请求; 占位与表单同高, 弹窗不会因此跳动。
@@ -66,7 +73,57 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
     // 新建与编辑弹窗可同时存在, 控件 id 需按渠道隔离。
     const idPrefix = channel ? `channel-${channel.id}` : 'new-channel';
 
-    // 后端会拒的四项在此先挡: 名称与地址非空, 路径以 / 开头, 至少一份填了 Key 的凭据, 至少一个模型。
+    // 定时窗口校验与后端 NormalizeSchedule 对齐：启用时开始与结束必填；
+    // 未启用时允许留空，但只填一端、格式非法或时区无法解析仍会挡住提交。
+    const scheduleStart = state.schedule_start.trim();
+    const scheduleEnd = state.schedule_end.trim();
+    const startMinutes = parseScheduleClock(scheduleStart);
+    const endMinutes = parseScheduleClock(scheduleEnd);
+    const scheduleDays = normalizeScheduleDays(state.schedule_days);
+    const scheduleError = !isValidScheduleTimeZone(state.schedule_timezone)
+        ? t('scheduleTimezoneInvalid')
+        : state.schedule_enabled
+            ? (!scheduleStart || !scheduleEnd
+                ? t('scheduleStartEndRequired')
+                : startMinutes === null || endMinutes === null
+                    ? t('scheduleInvalidTime')
+                    : null)
+            : ((scheduleStart === '') !== (scheduleEnd === ''))
+                ? t('scheduleStartEndPair')
+                : ((scheduleStart !== '' || scheduleEnd !== '') && (startMinutes === null || endMinutes === null))
+                    ? t('scheduleInvalidTime')
+                    : null;
+
+    // 人类可读的窗口摘要：例如 09:00–18:00 · 工作日 · Asia/Shanghai。
+    let scheduleSummary = t('scheduleDisabledSummary');
+    if (state.schedule_enabled) {
+        const rangeText = startMinutes !== null && endMinutes !== null
+            ? startMinutes === endMinutes
+                ? t('scheduleAllDay')
+                : `${formatScheduleClock(startMinutes)}–${formatScheduleClock(endMinutes)}${startMinutes > endMinutes ? ` (${t('scheduleCrossMidnight')})` : ''}`
+            : '—';
+        const isWeekdays = scheduleDays.length === 5 && scheduleDays.every((day, index) => day === index + 1);
+        const isWeekends = scheduleDays.length === 2 && scheduleDays[0] === 0 && scheduleDays[1] === 6;
+        const daysText = scheduleDays.length === 0
+            ? t('scheduleEveryDay')
+            : isWeekdays
+                ? t('scheduleWeekdays')
+                : isWeekends
+                    ? t('scheduleWeekends')
+                    : scheduleDays.map((day) => t(`day${day}`)).join(' ');
+        const timezoneText = state.schedule_timezone.trim() || t('scheduleTimezoneServer');
+        scheduleSummary = `${rangeText} · ${daysText} · ${timezoneText}`;
+    }
+
+    const toggleScheduleDay = (day: number) => {
+        const next = scheduleDays.includes(day)
+            ? scheduleDays.filter((item) => item !== day)
+            : [...scheduleDays, day];
+        setState({ ...state, schedule_days: normalizeScheduleDays(next) });
+    };
+
+    // 后端会拒的项在此先挡: 名称与地址非空, 路径以 / 开头, 定时窗口合法,
+    // 至少一份填了 Key 的凭据, 至少一个模型。
     const canSubmit = state.name.trim() !== ''
         && state.base_url.trim() !== ''
         && [
@@ -78,6 +135,7 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
             state.openai_image_variation_path,
         ]
             .every((path) => path === '' || path.startsWith('/'))
+        && scheduleError === null
         && state.keys.length > 0
         && state.keys.every((k) => k.key.trim() !== '')
         && state.models.length > 0;
@@ -85,6 +143,7 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
     const steps: { id: StepID; label: string }[] = [
         ...(channel ? [] : [{ id: 'preset' as StepID, label: t('stepPreset') }]),
         { id: 'connection', label: t('stepConnection') },
+        { id: 'schedule', label: t('stepSchedule') },
         { id: 'keys', label: t('stepKeys') },
         { id: 'grants', label: t('stepGrants') },
         { id: 'advanced', label: t('stepAdvanced') },
@@ -109,7 +168,10 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
         if (!canSubmit) return;
         const detail = toChannelDetail(state, channel?.id ?? 0);
         if (channel) {
-            updateChannel.mutate(detail, { onSuccess: () => setIsOpen(false) });
+            updateChannel.mutate(detail, {
+                onSuccess: () => setIsOpen(false),
+                onError: (error) => toast.error(error.message),
+            });
         } else {
             createChannel.mutate(detail, {
                 onSuccess: () => setIsOpen(false),
@@ -227,8 +289,108 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
                         </div>
                     )}
 
-                    {step === 'keys' && <FormKeys state={state} setState={setState} />}
-                    {step === 'grants' && <FormGrants state={state} setState={setState} />}
+                    {step === 'schedule' && (
+                        <div className="space-y-4 pt-2">
+                            <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-3 py-2.5">
+                                <div className="space-y-1">
+                                    <Label htmlFor={`${idPrefix}-schedule-enabled`} className="cursor-pointer">
+                                        {t('scheduleEnable')}
+                                    </Label>
+                                    <p className="text-xs leading-relaxed text-muted-foreground">
+                                        {t('scheduleEnableHint')}
+                                    </p>
+                                </div>
+                                <Switch
+                                    id={`${idPrefix}-schedule-enabled`}
+                                    checked={state.schedule_enabled}
+                                    onCheckedChange={(checked) => setState({ ...state, schedule_enabled: checked })}
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                {([
+                                    ['schedule_start', 'scheduleStart'],
+                                    ['schedule_end', 'scheduleEnd'],
+                                ] as const).map(([field, label]) => (
+                                    <div key={field} className="space-y-2">
+                                        <Label htmlFor={`${idPrefix}-${field}`}>{t(label)}</Label>
+                                        <Input
+                                            id={`${idPrefix}-${field}`}
+                                            type="time"
+                                            step={60}
+                                            value={state[field]}
+                                            onChange={(e) => setState({ ...state, [field]: e.target.value.slice(0, 5) })}
+                                            aria-invalid={state.schedule_enabled && parseScheduleClock(state[field]) === null}
+                                            className="rounded-xl dark:[color-scheme:dark]"
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label>{t('scheduleDays')}</Label>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {[0, 1, 2, 3, 4, 5, 6].map((day) => {
+                                        const selected = scheduleDays.includes(day);
+                                        return (
+                                            <button
+                                                key={day}
+                                                type="button"
+                                                aria-pressed={selected}
+                                                onClick={() => toggleScheduleDay(day)}
+                                                className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${selected
+                                                    ? 'border-primary bg-primary text-primary-foreground'
+                                                    : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}
+                                            >
+                                                {t(`day${day}`)}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <p className="text-xs text-muted-foreground">{t('scheduleDaysHint')}</p>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor={`${idPrefix}-schedule-timezone`}>{t('scheduleTimezone')}</Label>
+                                <Input
+                                    id={`${idPrefix}-schedule-timezone`}
+                                    list={`${idPrefix}-schedule-timezone-options`}
+                                    value={state.schedule_timezone}
+                                    onChange={(e) => setState({ ...state, schedule_timezone: e.target.value })}
+                                    placeholder={t('scheduleTimezonePlaceholder')}
+                                    aria-invalid={!isValidScheduleTimeZone(state.schedule_timezone)}
+                                    className="rounded-xl font-mono text-sm"
+                                />
+                                <datalist id={`${idPrefix}-schedule-timezone-options`}>
+                                    {COMMON_TIMEZONES.map((timezone) => (
+                                        <option key={timezone} value={timezone} />
+                                    ))}
+                                </datalist>
+                                <p className="text-xs text-muted-foreground">{t('scheduleTimezoneHint')}</p>
+                            </div>
+
+                            {scheduleError && (
+                                <p className="text-xs text-destructive">{scheduleError}</p>
+                            )}
+
+                            <div className="space-y-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+                                <div className="flex items-center gap-2 text-sm font-medium">
+                                    <Clock className="size-4 shrink-0 text-primary" />
+                                    <span className="min-w-0 break-words">{scheduleSummary}</span>
+                                </div>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    {t('scheduleSemantics')}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    {step === 'keys' && (
+                        <FormKeys state={state} setState={setState} channelId={channel?.id} />
+                    )}
+                    {step === 'grants' && (
+                        <FormGrants state={state} setState={setState} channelId={channel?.id} />
+                    )}
 
                     {step === 'advanced' && (
                         <div className="space-y-4 pt-2">
