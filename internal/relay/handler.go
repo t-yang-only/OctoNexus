@@ -82,7 +82,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		if parsed, parseErr := inbound.TransformRequest(c.Request.Context(), raw); parseErr == nil {
 			reasoningEffort = parsed.ReasoningEffort
 		}
-		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, string(raw.Body), c.GetInt("api_key_id"))
+		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, string(raw.Body), c.GetInt("api_key_id"), extractClientInfo(c))
 		ctx := request.requestCtx
 		// 当前轮次预占的凭据并发槽; 退出与 panic 时兜底归还, 正常路径在换目标或重试前显式归还。
 		var heldSlot *keyConcurrencySlot

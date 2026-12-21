@@ -15,8 +15,10 @@ import {
     DatabaseZap,
     DollarSign,
     Gauge,
+    Globe,
     Info,
     KeyRound,
+    Laptop,
     Loader2,
     MessageSquare,
     Percent,
@@ -834,6 +836,20 @@ function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingK
                         <span>{t('apiKey')}:</span>
                         <span className="font-medium text-card-foreground">{log.api_key_name || '-'}</span>
                     </span>
+                    {log.client_type ? (
+                        <span className="inline-flex items-center gap-1" title={log.user_agent || log.client_type}>
+                            <Laptop aria-hidden="true" className="size-3 shrink-0" />
+                            <span>{t('clientType')}:</span>
+                            <span className="font-medium text-card-foreground">{log.client_type}</span>
+                        </span>
+                    ) : null}
+                    {log.client_ip ? (
+                        <span className="inline-flex items-center gap-1" title={t('clientIp')}>
+                            <Globe aria-hidden="true" className="size-3 shrink-0" />
+                            <span>{t('clientIp')}:</span>
+                            <span className="font-mono font-medium tabular-nums text-card-foreground">{log.client_ip}</span>
+                        </span>
+                    ) : null}
                     <span className="inline-flex items-center gap-1" title={t('requestId')}>
                         <span>{t('requestId')}:</span>
                         <span className="font-medium tabular-nums text-card-foreground">#{log.request_id}</span>
@@ -1292,6 +1308,18 @@ function LogCardBody({ log, attempts, channelName, actualModel, brandColor, Icon
                                     </Badge>
                                 )}
                                 <span className="truncate text-muted-foreground" title={actualModel}>{actualModel}</span>
+                                {log.client_type ? (
+                                    <Badge variant="outline" className="hidden h-5 shrink-0 gap-1 border-border/70 bg-muted/40 px-1.5 text-[10px] font-medium text-muted-foreground sm:inline-flex" title={log.user_agent || log.client_type}>
+                                        <Laptop aria-hidden="true" className="size-2.5" />
+                                        <span className="max-w-28 truncate">{log.client_type}</span>
+                                    </Badge>
+                                ) : null}
+                                {log.client_ip ? (
+                                    <span className="hidden shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-muted-foreground/80 lg:inline-flex" title={t('clientIp')}>
+                                        <Globe aria-hidden="true" className="size-3 opacity-70" />
+                                        {log.client_ip}
+                                    </span>
+                                ) : null}
                             </span>
                         </div>
                         <StatusBadge status={log.status} />

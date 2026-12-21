@@ -276,10 +276,11 @@ interface LogSummaryPanelProps {
     range?: { start_at?: number; end_at?: number };
     collapsed?: boolean;
     onToggle?: () => void;
+    fullHeight?: boolean;
 }
 
 // LogSummaryPanel 渲染当前筛选条件下的调用数据汇总: 6 项指标卡, 按天趋势与渠道/模型排行。
-export function LogSummaryPanel({ summary, loading, range, collapsed = false, onToggle }: LogSummaryPanelProps) {
+export function LogSummaryPanel({ summary, loading, range, collapsed = false, onToggle, fullHeight = false }: LogSummaryPanelProps) {
     const t = useTranslations('log.summary');
 
     if (!summary) {
@@ -363,7 +364,7 @@ export function LogSummaryPanel({ summary, loading, range, collapsed = false, on
             </div>
 
             {!collapsed && (
-                <div className="max-h-[38vh] overflow-y-auto overscroll-contain border-t border-border/50 px-4 pt-3 pb-4">
+                <div className={cn('border-t border-border/50 px-4 pt-3 pb-4', !fullHeight && 'max-h-[38vh] overflow-y-auto overscroll-contain')}>
                     <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
                         {stats.map((stat) => (
                             <StatTile
@@ -391,8 +392,8 @@ export function LogSummaryPanel({ summary, loading, range, collapsed = false, on
                     )}
 
                     <div className="mt-3 grid grid-cols-1 gap-4 border-t border-border/60 pt-3 md:grid-cols-2">
-                        <BucketList title={t('byChannel')} buckets={summary.by_channel.slice(0, 5)} />
-                        <BucketList title={t('byModel')} buckets={summary.by_model.slice(0, 5)} />
+                        <BucketList title={t('byChannel')} buckets={summary.by_channel.slice(0, fullHeight ? 15 : 5)} />
+                        <BucketList title={t('byModel')} buckets={summary.by_model.slice(0, fullHeight ? 15 : 5)} />
                     </div>
                 </div>
             )}

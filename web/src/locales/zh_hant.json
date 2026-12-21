@@ -165,6 +165,122 @@
       "share": "佔比",
       "total": "合計",
       "noData": "—"
+    },
+    "tabs": {
+      "status": "渠道狀態",
+      "summary": "呼叫彙總",
+      "tokens": "Token 監控",
+      "clients": "IP 與用戶端"
+    },
+    "channelStatus": {
+      "title": "渠道狀態",
+      "subtitle": "依指定渠道與模型追蹤請求延遲、首字耗時、輸出速度、錯誤率及近 60 次狀態紀錄",
+      "modePinned": "已固定 {count} 項",
+      "modeAuto": "自動發現活躍項",
+      "period24h": "24小時",
+      "periodDays": "{days} 天",
+      "refresh": "重新整理狀態",
+      "autoRefreshOn": "自動重新整理: 30s",
+      "autoRefreshOff": "已暫停自動重新整理",
+      "manageTargets": "管理監控項",
+      "removeTarget": "移出監控",
+      "disabled": "已停用",
+      "latency": "對話延遲",
+      "ttft": "首字延遲",
+      "speed": "輸出速度",
+      "errorRate": "錯誤率",
+      "tokens": "詞元",
+      "tokensShort": "詞元",
+      "errorCounts": "異常 {failed}/{total}",
+      "availabilityLabel": "可用性 · {days}",
+      "callsCount": "{count} 次呼叫",
+      "recentRecords": "近 {count} 次紀錄",
+      "refreshIn": "{seconds}S 後重新整理",
+      "manualMode": "手動重新整理",
+      "loading": "正在載入渠道狀態資料...",
+      "error": "載入渠道狀態失敗",
+      "retry": "重試",
+      "emptyTitle": "暫無可展示的渠道模型狀態",
+      "emptyDesc": "點擊「管理監控項」指定需要持續追蹤的渠道與模型，或在產生請求後自動展示活躍項。",
+      "health": {
+        "operational": "正常",
+        "degraded": "波動",
+        "outage": "異常",
+        "nodata": "無紀錄"
+      },
+      "recordStatus": {
+        "success": "成功",
+        "failed": "失敗",
+        "canceled": "已取消"
+      },
+      "manage": {
+        "title": "管理渠道模型監控項",
+        "description": "指定要在渠道狀態面板展示的「渠道 + 上游模型」組合與自訂標籤；清空清單將恢復自動展示近期活躍項。",
+        "channel": "選擇渠道",
+        "model": "選擇或輸入上游模型",
+        "searchModelPlaceholder": "搜尋或輸入模型名...",
+        "labelPlaceholder": "備註標籤（選填，如：主力高速 / 有opus全模型）",
+        "add": "新增",
+        "duplicate": "該渠道與模型組合已在清單中",
+        "pinnedList": "已設定監控項（{count}）",
+        "clearAll": "清空全部",
+        "emptyHint": "尚未固定監控項；儲存空清單將自動發現最近活躍的渠道與模型。",
+        "cancel": "取消",
+        "save": "儲存設定",
+        "saved": "渠道狀態監控項已儲存",
+        "saveFailed": "儲存監控項失敗"
+      }
+    },
+    "logSummary": {
+      "title": "呼叫彙總",
+      "subtitle": "從日誌頁遷入的全域請求彙總、每日趨勢及依供應商/依模型排行",
+      "refresh": "重新整理"
+    },
+    "clients": {
+      "title": "呼叫 IP 與用戶端統計",
+      "subtitle": "自動識別呼叫來源 IP 與用戶端類型（Claude Code、Codex CLI、Cursor、SDK、cURL 等）並統計錯誤率與消耗",
+      "period24h": "24小時",
+      "periodDays": "{days} 天",
+      "refresh": "重新整理",
+      "loading": "正在載入 IP 與用戶端統計...",
+      "error": "載入用戶端統計失敗",
+      "retry": "重試",
+      "noData": "暫無資料",
+      "empty": "所選時間範圍內暫無呼叫紀錄",
+      "reqUnit": "次",
+      "kpi": {
+        "totalRequests": "總請求數",
+        "requestsSub": "成功 {success} · 異常 {failed}",
+        "uniqueIps": "獨立呼叫 IP",
+        "ipsSub": "共記錄 {rows} 個來源條目",
+        "clientTypes": "用戶端類型",
+        "topClient": "主力：{name}（{share}%）",
+        "errorRate": "整體錯誤率",
+        "latencyAndCost": "均耗時 {latency} · {cost}"
+      },
+      "types": {
+        "title": "用戶端類型分佈",
+        "count": "共 {count} 類用戶端",
+        "topModel": "常用模型"
+      },
+      "ips": {
+        "title": "呼叫 IP 明細",
+        "subtitle": "符合 {count} 個來源 IP（依請求次數倒序）",
+        "searchPlaceholder": "搜尋 IP、用戶端、模型或 Key...",
+        "noMatch": "沒有符合的呼叫 IP 紀錄"
+      },
+      "col": {
+        "ip": "呼叫 IP",
+        "clientType": "用戶端類型",
+        "topModel": "最常呼叫模型",
+        "requests": "請求數",
+        "errorRate": "錯誤率",
+        "avgLatency": "平均耗時",
+        "speed": "平均速度",
+        "tokens": "總詞元",
+        "cost": "費用",
+        "lastSeen": "最近活躍"
+      }
     }
   },
   "home": {
@@ -781,6 +897,8 @@
       "protocol": "協定",
       "clientProtocol": "用戶端協定",
       "targetProtocol": "上游協定",
+      "clientType": "用戶端",
+      "clientIp": "來源 IP",
       "requestId": "請求 ID",
       "round": "輪次",
       "startedAt": "開始時間",
@@ -818,7 +936,7 @@
       },
       "modelAll": "全部模型",
       "apiKeyAll": "全部 API 金鑰",
-      "keywordPlaceholder": "搜尋模型、供應商、API 金鑰、錯誤...",
+      "keywordPlaceholder": "搜尋模型、供應商、API 金鑰、IP、用戶端、錯誤...",
       "clearFilter": "清除搜尋",
       "refresh": "重新整理",
       "matched": "符合 {count} 筆日誌",

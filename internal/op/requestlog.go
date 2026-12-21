@@ -229,8 +229,8 @@ func requestLogQuery(ctx context.Context, filter model.LogQuery, withBody bool, 
 		like := "%" + escapeLike(keyword) + "%"
 		// 整体加括号, 否则与其他条件并列时 OR 会越过 AND 的边界。
 		conn = conn.Where(
-			"(model LIKE ? OR target_model LIKE ? OR channel_name LIKE ? OR target_channel_key LIKE ? OR api_key_name LIKE ? OR error LIKE ?)",
-			like, like, like, like, like, like,
+			"(model LIKE ? OR target_model LIKE ? OR channel_name LIKE ? OR target_channel_key LIKE ? OR api_key_name LIKE ? OR client_ip LIKE ? OR client_type LIKE ? OR error LIKE ?)",
+			like, like, like, like, like, like, like, like,
 		)
 	}
 	if !withBody {

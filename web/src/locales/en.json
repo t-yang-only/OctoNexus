@@ -165,6 +165,122 @@
       "share": "Share",
       "total": "Total",
       "noData": "—"
+    },
+    "tabs": {
+      "status": "Channel Status",
+      "summary": "Usage Summary",
+      "tokens": "Token Monitor",
+      "clients": "IP & Clients"
+    },
+    "channelStatus": {
+      "title": "Channel Status",
+      "subtitle": "Track latency, TTFT, output speed, error rate, and the last 60 requests for specific channel + model targets",
+      "modePinned": "{count} pinned",
+      "modeAuto": "Auto-discovered",
+      "period24h": "24h",
+      "periodDays": "{days}d",
+      "refresh": "Refresh status",
+      "autoRefreshOn": "Auto refresh: 30s",
+      "autoRefreshOff": "Auto refresh off",
+      "manageTargets": "Manage targets",
+      "removeTarget": "Remove from board",
+      "disabled": "Disabled",
+      "latency": "Chat Latency",
+      "ttft": "TTFT",
+      "speed": "Output Speed",
+      "errorRate": "Error Rate",
+      "tokens": "Tokens",
+      "tokensShort": "tok",
+      "errorCounts": "Err {failed}/{total}",
+      "availabilityLabel": "Availability · {days}",
+      "callsCount": "{count} calls",
+      "recentRecords": "Last {count} requests",
+      "refreshIn": "Refresh in {seconds}s",
+      "manualMode": "Manual refresh",
+      "loading": "Loading channel status...",
+      "error": "Failed to load channel status",
+      "retry": "Retry",
+      "emptyTitle": "No channel-model status yet",
+      "emptyDesc": "Click \"Manage targets\" to pin specific channel + model pairs, or send traffic to auto-discover active targets.",
+      "health": {
+        "operational": "Healthy",
+        "degraded": "Degraded",
+        "outage": "Outage",
+        "nodata": "No Data"
+      },
+      "recordStatus": {
+        "success": "Success",
+        "failed": "Failed",
+        "canceled": "Canceled"
+      },
+      "manage": {
+        "title": "Manage Channel-Model Targets",
+        "description": "Pin specific channel + upstream model pairs with optional tags. Clear all items to return to auto-discovery.",
+        "channel": "Channel",
+        "model": "Upstream model",
+        "searchModelPlaceholder": "Search or type model name...",
+        "labelPlaceholder": "Optional tag (e.g. Primary / Opus pool)",
+        "add": "Add",
+        "duplicate": "This channel & model pair is already pinned",
+        "pinnedList": "Pinned targets ({count})",
+        "clearAll": "Clear all",
+        "emptyHint": "No pinned targets. Saving an empty list will auto-discover active channel-model pairs.",
+        "cancel": "Cancel",
+        "save": "Save targets",
+        "saved": "Channel status targets saved",
+        "saveFailed": "Failed to save targets"
+      }
+    },
+    "logSummary": {
+      "title": "Usage Summary",
+      "subtitle": "Global request summary, daily trend, and channel/model leaderboards moved from Logs",
+      "refresh": "Refresh"
+    },
+    "clients": {
+      "title": "Caller IP & Client Analytics",
+      "subtitle": "Automatically classifies caller IPs and client types (Claude Code, Codex CLI, Cursor, SDKs, cURL, etc.)",
+      "period24h": "24h",
+      "periodDays": "{days}d",
+      "refresh": "Refresh",
+      "loading": "Loading IP & client analytics...",
+      "error": "Failed to load client analytics",
+      "retry": "Retry",
+      "noData": "No data",
+      "empty": "No requests recorded in this time window",
+      "reqUnit": "req",
+      "kpi": {
+        "totalRequests": "Total Requests",
+        "requestsSub": "{success} ok · {failed} err",
+        "uniqueIps": "Unique Caller IPs",
+        "ipsSub": "{rows} IP entries tracked",
+        "clientTypes": "Client Types",
+        "topClient": "Top: {name} ({share}%)",
+        "errorRate": "Overall Error Rate",
+        "latencyAndCost": "Avg {latency} · {cost}"
+      },
+      "types": {
+        "title": "Client Type Breakdown",
+        "count": "{count} client types",
+        "topModel": "Top model"
+      },
+      "ips": {
+        "title": "Caller IP Breakdown",
+        "subtitle": "{count} caller IPs (sorted by request count)",
+        "searchPlaceholder": "Search IP, client, model, or key...",
+        "noMatch": "No caller IPs match your search"
+      },
+      "col": {
+        "ip": "Client IP",
+        "clientType": "Client Type",
+        "topModel": "Top Model",
+        "requests": "Requests",
+        "errorRate": "Error Rate",
+        "avgLatency": "Avg Latency",
+        "speed": "Avg Speed",
+        "tokens": "Tokens",
+        "cost": "Cost",
+        "lastSeen": "Last Seen"
+      }
     }
   },
   "home": {
@@ -781,6 +897,8 @@
       "protocol": "Protocol",
       "clientProtocol": "Client protocol",
       "targetProtocol": "Target protocol",
+      "clientType": "Client",
+      "clientIp": "Client IP",
       "requestId": "Request ID",
       "round": "Round",
       "startedAt": "Started at",
@@ -818,7 +936,7 @@
       },
       "modelAll": "All models",
       "apiKeyAll": "All API keys",
-      "keywordPlaceholder": "Search model, channel, API key, error...",
+      "keywordPlaceholder": "Search model, channel, API key, IP, client, error...",
       "clearFilter": "Clear search",
       "refresh": "Refresh",
       "matched": "{count} matching logs",

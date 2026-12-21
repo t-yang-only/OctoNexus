@@ -6,7 +6,6 @@ import {
     logEntryFromLive,
     logEntryFromRecord,
     useLogSiteActionTargets,
-    useLogSummary,
     useLogs,
     useRequestLogs,
     type LogEntry,
@@ -17,7 +16,6 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { LogCard } from './Item';
 import { LogFilters } from './filters';
-import { LogSummaryPanel } from './summary';
 import { groupLogRows, logRowKey } from './stack';
 import {
     createDefaultLogFilter,
@@ -67,6 +65,8 @@ function matchesActiveFilters(entry: LogEntry, query: Omit<LogQuery, 'page' | 'p
             entry.target_channel_key,
             entry.key_name,
             entry.api_key_name,
+            entry.client_ip,
+            entry.client_type,
             entry.error,
         ].filter(Boolean).join(' ').toLowerCase();
         if (!haystack.includes(keyword)) return false;
@@ -74,12 +74,11 @@ function matchesActiveFilters(entry: LogEntry, query: Omit<LogQuery, 'page' | 'p
     return true;
 }
 
-// Log 展示实时进行中的请求、刚结束待落库的补位记录与分页持久化日志, 并提供筛选与汇总。
+// Log 展示实时进行中的请求、刚结束待落库的补位记录与分页持久化日志, 并提供筛选。
+// 调用汇总已迁至监控页展示, 使日志页专注高频请求检索与实时跟踪。
 export function Log() {
     const t = useTranslations('log');
     const [filter, setFilter] = useLogFilterState();
-    // 调用汇总默认折叠为单行指标条, 把主视口空间留给日志流; 点击即可展开每日趋势与渠道/模型排行。
-    const [summaryCollapsed, setSummaryCollapsed] = useState(true);
     const [manualRefreshing, setManualRefreshing] = useState(false);
     const { logs: liveStates, error: liveError, isLoading: liveLoading } = useLogs();
 
@@ -124,13 +123,6 @@ export function Log() {
     // 有进行中或补位记录时说明列表可能还没跟上, 用更短的轮询间隔继续对齐。
     const polling = liveLogs.length > 0 || settling.length > 0;
 
-    // 柱状图要补齐到今天, 需要一个"当前时间"; 每分钟刷新一次, 跨零点时时间轴自然延长。
-    const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
-    useEffect(() => {
-        const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 60_000);
-        return () => window.clearInterval(timer);
-    }, []);
-
     const {
         data: listData,
         isLoading: listLoading,
@@ -141,20 +133,13 @@ export function Log() {
         fetchNextPage,
         isFetchingNextPage,
     } = useRequestLogs(baseQuery, polling, PAGE_SIZE);
-    const {
-        data: summary,
-        isFetching: summaryFetching,
-        refetch: refetchSummary,
-    } = useLogSummary(baseQuery, polling);
 
     // refetch 可能随查询重建, 用 ref 持有以免补位衔接逻辑反复触发。
     const refetchListRef = useRef(refetchList);
-    const refetchSummaryRef = useRef(refetchSummary);
     const settleRetry = useRef<number | null>(null);
     useEffect(() => {
         refetchListRef.current = refetchList;
-        refetchSummaryRef.current = refetchSummary;
-    }, [refetchList, refetchSummary]);
+    }, [refetchList]);
     useEffect(() => () => {
         if (settleRetry.current !== null) window.clearTimeout(settleRetry.current);
     }, []);
@@ -194,7 +179,6 @@ export function Log() {
         if (justFinished) {
             const refresh = () => {
                 void refetchListRef.current();
-                void refetchSummaryRef.current();
             };
             refresh();
             if (settleRetry.current !== null) window.clearTimeout(settleRetry.current);
@@ -290,11 +274,11 @@ export function Log() {
     const handleFilterChange = (next: LogFilterState) => setFilter(next);
     const filtered = isLogFilterActive(filter);
 
-    // 刷新同时重取列表与汇总, 保持两处口径一致; 轮询刷新不驱动按钮转圈。
+    // 手动刷新日志列表; 轮询刷新不驱动按钮转圈。
     const handleRefresh = useCallback(async () => {
         setManualRefreshing(true);
         try {
-            await Promise.all([refetchListRef.current(), refetchSummaryRef.current()]);
+            await refetchListRef.current();
         } finally {
             setManualRefreshing(false);
         }
@@ -345,16 +329,6 @@ export function Log() {
                     onRefresh={() => void handleRefresh()}
                     refreshing={manualRefreshing}
                     total={total}
-                />
-            </div>
-
-            <div className="shrink-0">
-                <LogSummaryPanel
-                    summary={summary}
-                    loading={summaryFetching}
-                    range={{ start_at: baseQuery.start_at, end_at: baseQuery.end_at ?? nowSec }}
-                    collapsed={summaryCollapsed}
-                    onToggle={() => setSummaryCollapsed((value) => !value)}
                 />
             </div>
 

@@ -165,6 +165,122 @@
       "share": "占比",
       "total": "合计",
       "noData": "—"
+    },
+    "tabs": {
+      "status": "渠道状态",
+      "summary": "调用汇总",
+      "tokens": "Token 监控",
+      "clients": "IP 与客户端"
+    },
+    "channelStatus": {
+      "title": "渠道状态",
+      "subtitle": "按指定渠道与模型追踪请求延迟、首字耗时、输出速度、错误率及近 60 次状态记录",
+      "modePinned": "已固定 {count} 项",
+      "modeAuto": "自动发现活跃项",
+      "period24h": "24小时",
+      "periodDays": "{days} 天",
+      "refresh": "刷新状态",
+      "autoRefreshOn": "自动刷新: 30s",
+      "autoRefreshOff": "已暂停自动刷新",
+      "manageTargets": "管理监控项",
+      "removeTarget": "移出监控",
+      "disabled": "已停用",
+      "latency": "对话延迟",
+      "ttft": "首字延迟",
+      "speed": "输出速度",
+      "errorRate": "错误率",
+      "tokens": "词元",
+      "tokensShort": "词元",
+      "errorCounts": "异常 {failed}/{total}",
+      "availabilityLabel": "可用性 · {days}",
+      "callsCount": "{count} 次调用",
+      "recentRecords": "近 {count} 次记录",
+      "refreshIn": "{seconds}S 后刷新",
+      "manualMode": "手动刷新",
+      "loading": "正在加载渠道状态数据...",
+      "error": "加载渠道状态失败",
+      "retry": "重试",
+      "emptyTitle": "暂无可展示的渠道模型状态",
+      "emptyDesc": "点击「管理监控项」指定需要持续追踪的渠道与模型，或在产生请求后自动展示活跃项。",
+      "health": {
+        "operational": "正常",
+        "degraded": "波动",
+        "outage": "异常",
+        "nodata": "无记录"
+      },
+      "recordStatus": {
+        "success": "成功",
+        "failed": "失败",
+        "canceled": "已取消"
+      },
+      "manage": {
+        "title": "管理渠道模型监控项",
+        "description": "指定要在渠道状态面板展示的「渠道 + 上游模型」组合与自定义标签；清空列表将恢复自动展示近期活跃项。",
+        "channel": "选择渠道",
+        "model": "选择或输入上游模型",
+        "searchModelPlaceholder": "搜索或输入模型名...",
+        "labelPlaceholder": "备注标签（可选，如：主力高速 / 有opus全模型）",
+        "add": "添加",
+        "duplicate": "该渠道与模型组合已在列表中",
+        "pinnedList": "已配置监控项（{count}）",
+        "clearAll": "清空全部",
+        "emptyHint": "尚未固定监控项；保存空列表将自动发现最近活跃的渠道与模型。",
+        "cancel": "取消",
+        "save": "保存配置",
+        "saved": "渠道状态监控项已保存",
+        "saveFailed": "保存监控项失败"
+      }
+    },
+    "logSummary": {
+      "title": "调用汇总",
+      "subtitle": "从日志页迁入的全局请求汇总、每日趋势及按渠道/按模型排行",
+      "refresh": "刷新"
+    },
+    "clients": {
+      "title": "调用 IP 与客户端统计",
+      "subtitle": "自动识别调用来源 IP 与客户端类型（Claude Code、Codex CLI、Cursor、SDK、cURL 等）并统计错误率与消耗",
+      "period24h": "24小时",
+      "periodDays": "{days} 天",
+      "refresh": "刷新",
+      "loading": "正在加载 IP 与客户端统计...",
+      "error": "加载客户端统计失败",
+      "retry": "重试",
+      "noData": "暂无数据",
+      "empty": "所选时间范围内暂无调用记录",
+      "reqUnit": "次",
+      "kpi": {
+        "totalRequests": "总请求数",
+        "requestsSub": "成功 {success} · 异常 {failed}",
+        "uniqueIps": "独立调用 IP",
+        "ipsSub": "共记录 {rows} 个来源条目",
+        "clientTypes": "客户端类型",
+        "topClient": "主力：{name}（{share}%）",
+        "errorRate": "整体错误率",
+        "latencyAndCost": "均耗时 {latency} · {cost}"
+      },
+      "types": {
+        "title": "客户端类型分布",
+        "count": "共 {count} 类客户端",
+        "topModel": "常用模型"
+      },
+      "ips": {
+        "title": "调用 IP 明细",
+        "subtitle": "匹配 {count} 个来源 IP（按请求次数倒序）",
+        "searchPlaceholder": "搜索 IP、客户端、模型或 Key...",
+        "noMatch": "没有匹配的调用 IP 记录"
+      },
+      "col": {
+        "ip": "调用 IP",
+        "clientType": "客户端类型",
+        "topModel": "最常调用模型",
+        "requests": "请求数",
+        "errorRate": "错误率",
+        "avgLatency": "平均耗时",
+        "speed": "平均速度",
+        "tokens": "总词元",
+        "cost": "费用",
+        "lastSeen": "最近活跃"
+      }
     }
   },
   "home": {
@@ -781,6 +897,8 @@
       "protocol": "协议",
       "clientProtocol": "客户端协议",
       "targetProtocol": "上游协议",
+      "clientType": "客户端",
+      "clientIp": "来源 IP",
       "requestId": "请求 ID",
       "round": "轮次",
       "startedAt": "开始时间",
@@ -818,7 +936,7 @@
       },
       "modelAll": "全部模型",
       "apiKeyAll": "全部 API 密钥",
-      "keywordPlaceholder": "搜索模型、渠道、API 密钥、错误...",
+      "keywordPlaceholder": "搜索模型、渠道、API 密钥、IP、客户端、错误...",
       "clearFilter": "清空搜索",
       "refresh": "刷新",
       "matched": "匹配 {count} 条日志",

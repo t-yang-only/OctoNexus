@@ -50,6 +50,9 @@ type RequestLog struct {
 	TargetChannelKey        string    `json:"target_channel_key" gorm:"size:512"`                              // 渠道名称与凭据名称的展示串, 以 " · " 分隔。
 	TargetModel             string    `json:"target_model" gorm:"size:255;index:idx_request_log_target_model"` // 最终请求上游的模型名称。
 	TargetProtocol          uint8     `json:"target_protocol"`                                                 // 最终一轮上游协议位。
+	ClientIP                string    `json:"client_ip" gorm:"size:64;index:idx_request_log_client_ip"`        // 发起请求的客户端 IP。
+	ClientType              string    `json:"client_type" gorm:"size:64;index:idx_request_log_client_type"`    // 识别出的客户端类型(如 Claude Code, Codex CLI, Cursor, cURL 等)。
+	UserAgent               string    `json:"user_agent" gorm:"size:512"`                                      // 客户端原始 User-Agent(截断保存)。
 	Cleared                 bool      `json:"-" gorm:"not null;default:false"`                                 // 是否已被清空历史: 列表隐藏, 统计仍计入。
 	Error                   string    `json:"error" gorm:"type:text"`                                          // 终态错误原因, 成功时为空。
 	RequestBody             TextBody  `json:"-"`                                                               // 客户端原始请求体, 只在详情接口返回。

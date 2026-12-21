@@ -40,6 +40,9 @@ type RequestState struct {
 	Protocol              model.Protocol `json:"protocol"`                          // 客户端请求使用的协议, 由入站格式定出, 单个协议位而非掩码组合。
 	GroupID               int            `json:"group_id"`                          // 承载本请求的分组 ID, 供界面按主键直接定位分组而不必按名称回查。
 	APIKeyName            string         `json:"api_key_name"`                      // 发起请求时的 API Key 名称。
+	ClientIP              string         `json:"client_ip,omitempty"`               // 发起请求的客户端 IP。
+	ClientType            string         `json:"client_type,omitempty"`             // 归类后的客户端类型。
+	UserAgent             string         `json:"user_agent,omitempty"`              // 客户端原始 User-Agent。
 	Usage                 llm.Usage      `json:"usage"`                             // 请求结束时写入的展示用量。
 	Cost                  float64        `json:"cost"`                              // 请求结束时写入的累计费用。
 	OutputChars           int            `json:"output_chars"`                      // 流式过程中按事件数量估算并实时累计的输出字符数, 仅用于界面展示, 不参与结算。
@@ -84,12 +87,16 @@ var (
 )
 
 // newRequestState 分配请求 ID 并登记初始运行状态; 返回的记录是本请求后续全部状态写入的入口。
-func newRequestState(ctx context.Context, modelName, reasoningEffort string, groupID int, protocol model.Protocol, body string, apiKeyID int) *RequestState {
+func newRequestState(ctx context.Context, modelName, reasoningEffort string, groupID int, protocol model.Protocol, body string, apiKeyID int, clientInfos ...ClientInfo) *RequestState {
 	requestCtx, requestCancel := context.WithCancel(ctx)
 	mu.Lock()
 	defer mu.Unlock()
 
 	effort := normalizeReasoningEffort(reasoningEffort)
+	var clientInfo ClientInfo
+	if len(clientInfos) > 0 {
+		clientInfo = clientInfos[0]
+	}
 	request := &RequestState{
 		ID:                    idSeq.Add(1),
 		Status:                StatusRunning,
@@ -99,6 +106,9 @@ func newRequestState(ctx context.Context, modelName, reasoningEffort string, gro
 		ReasoningEffort:       effort,
 		Protocol:              protocol,
 		GroupID:               groupID,
+		ClientIP:              clientInfo.IP,
+		ClientType:            clientInfo.ClientType,
+		UserAgent:             clientInfo.UserAgent,
 		requestBody:           body,
 		apiKeyID:              apiKeyID,
 		requestCtx:            requestCtx,
@@ -431,6 +441,9 @@ func (r *RequestState) toRequestLog() *model.RequestLog {
 		TargetChannelKey:        r.TargetChannelKey,
 		TargetModel:             r.TargetModel,
 		TargetProtocol:          uint8(r.TargetProtocol),
+		ClientIP:                r.ClientIP,
+		ClientType:              r.ClientType,
+		UserAgent:               r.UserAgent,
 		Error:                   r.Error,
 		RequestBody:             model.TextBody(r.requestBody),
 		ResponseBody:            model.TextBody(r.responseBody),

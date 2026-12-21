@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/server/middleware"
 	"github.com/bestruirui/octopus/internal/server/resp"
@@ -30,6 +31,18 @@ func init() {
 		AddRoute(
 			router.NewRoute("/tokens", http.MethodGet).
 				Handle(getMonitorTokens),
+		).
+		AddRoute(
+			router.NewRoute("/channel-status", http.MethodGet).
+				Handle(getMonitorChannelStatus),
+		).
+		AddRoute(
+			router.NewRoute("/channel-status/targets", http.MethodPut).
+				Handle(putMonitorChannelStatusTargets),
+		).
+		AddRoute(
+			router.NewRoute("/clients", http.MethodGet).
+				Handle(getMonitorClients),
 		)
 }
 
@@ -450,4 +463,71 @@ func buildMonitorTokenResponse(ctx context.Context, query monitorTokenQuery) (mo
 		Series:    series,
 		Days:      days,
 	}, nil
+}
+
+func parseMonitorWindowDays(raw string, defaultDays int, maxDays int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return defaultDays, nil
+	}
+	days, err := strconv.Atoi(trimmed)
+	if err != nil || days < 1 || days > maxDays {
+		return 0, fmt.Errorf("invalid days %q: must be an integer between 1 and %d", trimmed, maxDays)
+	}
+	return days, nil
+}
+
+func getMonitorChannelStatus(c *gin.Context) {
+	days, err := parseMonitorWindowDays(c.Query("days"), 7, 90)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	limit := 60
+	if rawLimit := strings.TrimSpace(c.Query("limit")); rawLimit != "" {
+		parsed, parseErr := strconv.Atoi(rawLimit)
+		if parseErr != nil || parsed < 1 || parsed > 120 {
+			resp.Error(c, http.StatusBadRequest, fmt.Sprintf("invalid limit %q: must be between 1 and 120", rawLimit))
+			return
+		}
+		limit = parsed
+	}
+	result, err := op.RequestLogChannelModelStatus(c.Request.Context(), days, limit)
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, result)
+}
+
+type putMonitorChannelStatusTargetsReq struct {
+	Targets []model.ChannelStatusTarget `json:"targets"`
+}
+
+func putMonitorChannelStatusTargets(c *gin.Context) {
+	var body putMonitorChannelStatusTargetsReq
+	if err := c.ShouldBindJSON(&body); err != nil {
+		resp.Error(c, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+	saved, err := op.MonitorChannelStatusTargetsSave(c.Request.Context(), body.Targets)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, gin.H{"targets": saved})
+}
+
+func getMonitorClients(c *gin.Context) {
+	days, err := parseMonitorWindowDays(c.Query("days"), 7, 90)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	result, err := op.RequestLogClientAnalytics(c.Request.Context(), days)
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, result)
 }

@@ -155,7 +155,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 
 		// 图片正文可达数百 MB, 请求状态只登记体积占位符, 不留全文, 也绝不对二进制正文做 JSON 解析。
 		requestBodyLog := fmt.Sprintf("<image request body omitted: %d bytes>", clientReq.size)
-		request := newRequestState(c.Request.Context(), clientReq.groupName, "", group.ID, model.ProtocolOpenAIImage, requestBodyLog, c.GetInt("api_key_id"))
+		request := newRequestState(c.Request.Context(), clientReq.groupName, "", group.ID, model.ProtocolOpenAIImage, requestBodyLog, c.GetInt("api_key_id"), extractClientInfo(c))
 		ctx := request.requestCtx
 		// 当前轮次预占的凭据并发槽; 退出与 panic 时兜底归还, 图片响应复制完成或重试前显式归还。
 		var heldSlot *keyConcurrencySlot

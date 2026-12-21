@@ -47,6 +47,9 @@ export interface RelayLogOverview {
     channel_id?: number;
     channel_name?: string;
     key_name?: string;
+    client_ip?: string;
+    client_type?: string;
+    user_agent?: string;
     sending: boolean;
     error?: string;
     // received_at 是前端收到该快照的本地时间(毫秒), 供实时耗时展示使用。
@@ -83,6 +86,9 @@ export interface RequestLogRecord {
     target_channel_key: string;
     target_model: string;
     target_protocol: number;
+    client_ip?: string;
+    client_type?: string;
+    user_agent?: string;
     error: string;
 }
 
@@ -129,6 +135,9 @@ export interface LogEntry {
     target_channel_key: string;
     target_model: string;
     target_protocol: number;
+    client_ip: string;
+    client_type: string;
+    user_agent: string;
     sending: boolean;
     error: string;
     received_at?: number;
@@ -294,6 +303,9 @@ export function logEntryFromRecord(record: RequestLogRecord): LogEntry {
         target_channel_key: record.target_channel_key ?? '',
         target_model: record.target_model ?? '',
         target_protocol: Number(record.target_protocol) || 0,
+        client_ip: record.client_ip ?? '',
+        client_type: record.client_type ?? '',
+        user_agent: record.user_agent ?? '',
         sending: false,
         error: record.error ?? '',
     };
@@ -330,6 +342,9 @@ export function logEntryFromLive(state: RelayLogOverview): LogEntry {
         target_channel_key: state.target_channel_key ?? '',
         target_model: state.target_model ?? '',
         target_protocol: Number(state.target_protocol) || 0,
+        client_ip: state.client_ip ?? '',
+        client_type: state.client_type ?? '',
+        user_agent: state.user_agent ?? '',
         sending: !!state.sending,
         error: state.error ?? '',
         received_at: state.received_at,
