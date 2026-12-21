@@ -47,6 +47,7 @@
     "group": "Group",
     "model": "Price",
     "log": "Log",
+    "proxy": "Proxy",
     "docs": "Docs",
     "setting": "Setting"
   },
@@ -1760,7 +1761,7 @@
       "searchPlaceholder": "Search node name, region, protocol, exit IP...",
       "groupsHeading": "Auto Failover Groups (urltest)",
       "nodesHeading": "Subscription Nodes",
-      "noNodesHint": "No Clash subscription nodes yet. Add a subscription in Settings → Proxy Pool first.",
+      "noNodesHint": "No Clash subscription nodes yet. Add a subscription in the Proxy page first.",
       "noMatch": "No matching nodes or groups",
       "fallbackLabel": "Missing Node Fallback",
       "fallback": {

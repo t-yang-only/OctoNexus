@@ -47,6 +47,7 @@
     "group": "分组",
     "model": "价格",
     "log": "日志",
+    "proxy": "代理节点",
     "docs": "接入文档",
     "setting": "设置"
   },
@@ -1760,7 +1761,7 @@
       "searchPlaceholder": "搜索节点名、地区、协议、出口 IP...",
       "groupsHeading": "自动容灾组 (urltest)",
       "nodesHeading": "独立订阅节点",
-      "noNodesHint": "尚未导入 Clash 订阅节点，请先在「设置 → 代理节点池」中添加订阅。",
+      "noNodesHint": "尚未导入 Clash 订阅节点，请先在左侧「代理节点」页面中添加订阅。",
       "noMatch": "没有匹配的节点或容灾组",
       "fallbackLabel": "节点失效降级策略",
       "fallback": {

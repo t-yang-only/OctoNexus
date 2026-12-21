@@ -9,6 +9,7 @@ export const pageImports = {
     group: () => import('@/components/modules/group'),
     model: () => import('@/components/modules/model'),
     log: () => import('@/components/modules/log'),
+    proxy: () => import('@/components/modules/proxy'),
     docs: () => import('@/components/modules/docs'),
     setting: () => import('@/components/modules/setting'),
 };

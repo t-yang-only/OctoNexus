@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { LucideIcon } from 'lucide-react';
-import { Home, Radio, Sparkles, FolderTree, Settings, Logs, ChartLine, BookOpen, Activity } from 'lucide-react';
+import { Home, Radio, Sparkles, FolderTree, Settings, Logs, ChartLine, BookOpen, Activity, Globe } from 'lucide-react';
 
 // Page 表示应用支持的固定页面集合。
-export type Page = 'home' | 'status' | 'monitor' | 'channel' | 'group' | 'model' | 'log' | 'docs' | 'setting';
+export type Page = 'home' | 'status' | 'monitor' | 'channel' | 'group' | 'model' | 'log' | 'proxy' | 'docs' | 'setting';
 
 // NavItem 描述导航按钮使用的页面标识、文案和图标。
 type NavItem = { id: Page; label: string; icon: LucideIcon };
@@ -18,6 +18,7 @@ export const NAV_ITEMS: NavItem[] = [
     { id: 'group', label: 'Group', icon: FolderTree },
     { id: 'model', label: 'Model', icon: Sparkles },
     { id: 'log', label: 'Log', icon: Logs },
+    { id: 'proxy', label: 'Proxy', icon: Globe },
     { id: 'docs', label: 'Docs', icon: BookOpen },
     { id: 'setting', label: 'Setting', icon: Settings },
 ];

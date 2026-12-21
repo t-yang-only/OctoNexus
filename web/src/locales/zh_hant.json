@@ -47,6 +47,7 @@
     "group": "分組",
     "model": "價格",
     "log": "日誌",
+    "proxy": "代理節點",
     "docs": "接入文件",
     "setting": "設定"
   },
@@ -1760,7 +1761,7 @@
       "searchPlaceholder": "搜尋節點名、地區、協定、出口 IP...",
       "groupsHeading": "自動容災組 (urltest)",
       "nodesHeading": "獨立訂閱節點",
-      "noNodesHint": "尚未匯入 Clash 訂閱節點，請先在「設定 → 代理節點池」中新增訂閱。",
+      "noNodesHint": "尚未匯入 Clash 訂閱節點，請先在左側「代理節點」頁面中新增訂閱。",
       "noMatch": "沒有符合的節點或容災組",
       "fallbackLabel": "節點失效降級策略",
       "fallback": {
