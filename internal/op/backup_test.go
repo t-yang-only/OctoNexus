@@ -116,6 +116,7 @@ func seedBackupRoundtripFixture(t *testing.T) {
 
 	channelModel := model.ChannelModel{
 		ID: 30, ChannelID: 10, Name: "gpt-5.4",
+		MaxContextTokens: 128000, MaxOutputTokens: 8192, Capabilities: []string{"vision", "tools"},
 		StatsMetrics: model.StatsMetrics{InputToken: 55, OutputToken: 66, RequestFailed: 1},
 	}
 	mustCreateBackupRow(t, &channelModel)
@@ -457,6 +458,17 @@ func TestDBExportImportV6Roundtrip(t *testing.T) {
 		t.Fatalf("grant protocols = %d", grant.Protocols)
 	}
 
+	var channelModel model.ChannelModel
+	if err := conn.First(&channelModel, 30).Error; err != nil {
+		t.Fatalf("load channel model failed: %v", err)
+	}
+	if channelModel.Name != "gpt-5.4" || channelModel.MaxContextTokens != 128000 ||
+		channelModel.MaxOutputTokens != 8192 || len(channelModel.Capabilities) != 2 ||
+		channelModel.Capabilities[0] != "vision" || channelModel.Capabilities[1] != "tools" ||
+		channelModel.InputToken != 55 || channelModel.RequestFailed != 1 {
+		t.Fatalf("channel model roundtrip mismatch: %+v", channelModel)
+	}
+
 	var group model.Group
 	if err := conn.First(&group, 50).Error; err != nil {
 		t.Fatalf("load group failed: %v", err)
@@ -714,6 +726,14 @@ func TestDBImportV5CompatibilityAndUnsupportedVersion(t *testing.T) {
 	var llm model.LLMInfo
 	if err := conn.First(&llm, "name = ?", "gpt-4o-mini").Error; err != nil {
 		t.Fatalf("load v5 llm info failed: %v", err)
+	}
+	var v5ChannelModel model.ChannelModel
+	if err := conn.First(&v5ChannelModel, 1).Error; err != nil {
+		t.Fatalf("load v5 channel model failed: %v", err)
+	}
+	if v5ChannelModel.Name != "gpt-4o-mini" || v5ChannelModel.MaxContextTokens != 0 ||
+		v5ChannelModel.MaxOutputTokens != 0 || len(v5ChannelModel.Capabilities) != 0 {
+		t.Fatalf("v5 channel model metadata should default to zero: %+v", v5ChannelModel)
 	}
 	if llm.Input != 0.15 || llm.Output != 0.6 || llm.CacheRead != 0.075 || llm.CacheWrite != 0.1 {
 		t.Fatalf("v5 llm prices mismatch: %+v", llm)

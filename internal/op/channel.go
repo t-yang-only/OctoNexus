@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
@@ -26,6 +27,11 @@ var (
 const definedProtocols = model.ProtocolOpenAIChatCompletion | model.ProtocolOpenAIResponse |
 	model.ProtocolAnthropicMessage | model.ProtocolOpenAIImage
 
+const (
+	maxModelCapabilities     = 32 // 单个模型允许声明的能力标记数量上限。
+	maxModelCapabilityLength = 64 // 单个能力标记允许的最大字符数。
+)
+
 // ChannelDetailGet 返回指定渠道的完整配置, 供编辑表单读取。
 func ChannelDetailGet(id int) (model.ChannelDetail, error) {
 	channel, ok := channelCache.Get(id)
@@ -41,9 +47,12 @@ func ChannelStatsList() []model.ChannelStats {
 	modelsByChannel := make(map[int][]model.ChannelModelStats, channelCache.Len())
 	for _, channelModel := range channelModelCache.GetAll() {
 		modelsByChannel[channelModel.ChannelID] = append(modelsByChannel[channelModel.ChannelID], model.ChannelModelStats{
-			ModelID:      channelModel.ID,
-			ModelName:    channelModel.Name,
-			StatsMetrics: channelModel.StatsMetrics,
+			ModelID:          channelModel.ID,
+			ModelName:        channelModel.Name,
+			MaxContextTokens: channelModel.MaxContextTokens,
+			MaxOutputTokens:  channelModel.MaxOutputTokens,
+			Capabilities:     slices.Clone(channelModel.Capabilities),
+			StatsMetrics:     channelModel.StatsMetrics,
 		})
 	}
 	now := time.Now()
@@ -230,11 +239,87 @@ func normalizeChannelDetail(detail *model.ChannelDetail) error {
 			return fmt.Errorf("channel model name is required")
 		}
 	}
+	if detail.ModelMeta != nil {
+		detail.ModelMeta, err = normalizeChannelModelMeta(detail.Models, detail.ModelMeta)
+		if err != nil {
+			return err
+		}
+	}
 	for i := range detail.Grants {
 		detail.Grants[i].ModelName = strings.TrimSpace(detail.Grants[i].ModelName)
 		detail.Grants[i].KeyName = strings.TrimSpace(detail.Grants[i].KeyName)
 	}
 	return nil
+}
+
+// normalizeChannelModelMeta 校验并规范化提交的模型元数据。
+// 键必须是本次提交的模型名称之一, 不认识的键直接拒绝, 免得元数据挂在永远不会落库的模型上;
+// 提交表非空时返回新表, 即使一个条目也没有也保留非 nil 以与"省略元数据"区分。
+func normalizeChannelModelMeta(models []string, meta map[string]model.ChannelModelMeta) (map[string]model.ChannelModelMeta, error) {
+	modelNames := make(map[string]struct{}, len(models))
+	for _, modelName := range models {
+		modelNames[modelName] = struct{}{}
+	}
+	keys := make([]string, 0, len(meta))
+	for key := range meta {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	normalized := make(map[string]model.ChannelModelMeta, len(meta))
+	for _, key := range keys {
+		name := strings.TrimSpace(key)
+		if name == "" {
+			return nil, fmt.Errorf("channel model meta key is required")
+		}
+		if _, ok := modelNames[name]; !ok {
+			return nil, fmt.Errorf("channel model meta key %q does not belong to channel models", key)
+		}
+		if _, duplicate := normalized[name]; duplicate {
+			return nil, fmt.Errorf("duplicate channel model meta key %q", name)
+		}
+		entry := meta[key]
+		if entry.MaxContextTokens < 0 {
+			return nil, fmt.Errorf("channel model %q max_context_tokens must be non-negative", name)
+		}
+		if entry.MaxOutputTokens < 0 {
+			return nil, fmt.Errorf("channel model %q max_output_tokens must be non-negative", name)
+		}
+		capabilities, err := normalizeModelCapabilities(entry.Capabilities)
+		if err != nil {
+			return nil, fmt.Errorf("channel model %q: %w", name, err)
+		}
+		normalized[name] = model.ChannelModelMeta{
+			MaxContextTokens: entry.MaxContextTokens,
+			MaxOutputTokens:  entry.MaxOutputTokens,
+			Capabilities:     capabilities,
+		}
+	}
+	return normalized, nil
+}
+
+// normalizeModelCapabilities 规范化能力标记: 去两端空白, 转小写, 丢弃空项并保序去重, 同时限制数量与长度。
+func normalizeModelCapabilities(capabilities []string) ([]string, error) {
+	normalized := make([]string, 0, len(capabilities))
+	seen := make(map[string]struct{}, len(capabilities))
+	for _, capability := range capabilities {
+		capability = strings.ToLower(strings.TrimSpace(capability))
+		if capability == "" {
+			continue
+		}
+		if utf8.RuneCountInString(capability) > maxModelCapabilityLength {
+			return nil, fmt.Errorf("capability %q exceeds %d characters", capability, maxModelCapabilityLength)
+		}
+		if _, ok := seen[capability]; ok {
+			continue
+		}
+		seen[capability] = struct{}{}
+		normalized = append(normalized, capability)
+	}
+	if len(normalized) > maxModelCapabilities {
+		return nil, fmt.Errorf("too many capabilities: %d exceeds %d", len(normalized), maxModelCapabilities)
+	}
+	return normalized, nil
 }
 
 // syncChannelChildren 按提交的完整配置整体替换渠道下的凭据, 模型与授权。
@@ -243,7 +328,7 @@ func syncChannelChildren(tx *gorm.DB, channelID int, detail *model.ChannelDetail
 	if err := syncChannelKeys(tx, channelID, detail.Keys); err != nil {
 		return err
 	}
-	if err := syncChannelModels(tx, channelID, detail.Models); err != nil {
+	if err := syncChannelModels(tx, channelID, detail.Models, detail.ModelMeta); err != nil {
 		return err
 	}
 	return syncChannelGrants(tx, channelID, detail.Grants)
@@ -364,13 +449,16 @@ func ChannelGrantCandidates() []model.ChannelGrantCandidate {
 			continue
 		}
 		candidates = append(candidates, model.ChannelGrantCandidate{
-			ID:          grant.ID,
-			ChannelID:   channel.ID,
-			ChannelName: channel.Name,
-			ModelName:   channelModel.Name,
-			KeyName:     channelKey.Name,
-			Protocols:   grant.Protocols,
-			Available:   channel.IsAvailableAt(now) && channelKey.Enabled,
+			ID:               grant.ID,
+			ChannelID:        channel.ID,
+			ChannelName:      channel.Name,
+			ModelName:        channelModel.Name,
+			KeyName:          channelKey.Name,
+			Protocols:        grant.Protocols,
+			MaxContextTokens: channelModel.MaxContextTokens,
+			MaxOutputTokens:  channelModel.MaxOutputTokens,
+			Capabilities:     slices.Clone(channelModel.Capabilities),
+			Available:        channel.IsAvailableAt(now) && channelKey.Enabled,
 		})
 	}
 	// 按渠道, 模型, 凭据三级定序: 分组页按这三级组织候选且不提供排序开关, 顺序须由此处定稿。
@@ -516,6 +604,22 @@ func channelDetail(channel model.Channel) model.ChannelDetail {
 		if channelModel.ChannelID == channel.ID {
 			detail.Models = append(detail.Models, channelModel.Name)
 			modelNameByID[channelModel.ID] = channelModel.Name
+			// 读取侧只给出确实带元数据的模型, 全部未配置时整个字段省略, 保持旧响应形状不变。
+			if channelModel.MaxContextTokens == 0 && channelModel.MaxOutputTokens == 0 && len(channelModel.Capabilities) == 0 {
+				continue
+			}
+			capabilities := slices.Clone(channelModel.Capabilities)
+			if capabilities == nil {
+				capabilities = []string{}
+			}
+			if detail.ModelMeta == nil {
+				detail.ModelMeta = make(map[string]model.ChannelModelMeta)
+			}
+			detail.ModelMeta[channelModel.Name] = model.ChannelModelMeta{
+				MaxContextTokens: channelModel.MaxContextTokens,
+				MaxOutputTokens:  channelModel.MaxOutputTokens,
+				Capabilities:     capabilities,
+			}
 		}
 	}
 	sort.Strings(detail.Models)
@@ -597,9 +701,11 @@ func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyCon
 	return nil
 }
 
-// syncChannelModels 按提交的模型名称集合新增与删除渠道模型。
-// 模型在渠道内按名称唯一, 除名称外无可更新字段, 故提交侧直接给名称; 删除模型会级联删除其渠道授权。
-func syncChannelModels(tx *gorm.DB, channelID int, requested []string) error {
+// syncChannelModels 按提交的模型名称集合新增, 更新与删除渠道模型。
+// 模型在渠道内按名称唯一, 名称作为匹配依据, 已有行保留主键与统计; 删除模型会级联删除其渠道授权。
+// meta 为 nil 表示提交方未携带元数据(旧客户端), 已有模型的元数据原样保留;
+// meta 非 nil 时以提交表为准, 零值条目或未列出的模型都会清空该模型的元数据。
+func syncChannelModels(tx *gorm.DB, channelID int, requested []string, meta map[string]model.ChannelModelMeta) error {
 	var existing []model.ChannelModel
 	if err := tx.Where("channel_id = ?", channelID).Find(&existing).Error; err != nil {
 		return fmt.Errorf("failed to load channel models: %w", err)
@@ -609,11 +715,34 @@ func syncChannelModels(tx *gorm.DB, channelID int, requested []string) error {
 		existingByName[channelModel.Name] = channelModel
 	}
 	for _, requestedModel := range requested {
-		if _, ok := existingByName[requestedModel]; ok {
+		if current, ok := existingByName[requestedModel]; ok {
+			if meta != nil {
+				desired := meta[requestedModel]
+				if current.MaxContextTokens != desired.MaxContextTokens ||
+					current.MaxOutputTokens != desired.MaxOutputTokens ||
+					!slices.Equal(current.Capabilities, desired.Capabilities) {
+					if err := tx.Model(&model.ChannelModel{}).Where("id = ?", current.ID).
+						Select("max_context_tokens", "max_output_tokens", "capabilities").
+						Updates(model.ChannelModel{
+							MaxContextTokens: desired.MaxContextTokens,
+							MaxOutputTokens:  desired.MaxOutputTokens,
+							Capabilities:     desired.Capabilities,
+						}).Error; err != nil {
+						return fmt.Errorf("failed to update channel model: %w", err)
+					}
+				}
+			}
 			delete(existingByName, requestedModel)
 			continue
 		}
-		if err := tx.Create(&model.ChannelModel{ChannelID: channelID, Name: requestedModel}).Error; err != nil {
+		newModel := model.ChannelModel{ChannelID: channelID, Name: requestedModel}
+		if meta != nil {
+			desired := meta[requestedModel]
+			newModel.MaxContextTokens = desired.MaxContextTokens
+			newModel.MaxOutputTokens = desired.MaxOutputTokens
+			newModel.Capabilities = desired.Capabilities
+		}
+		if err := tx.Create(&newModel).Error; err != nil {
 			return fmt.Errorf("failed to create channel model: %w", err)
 		}
 	}

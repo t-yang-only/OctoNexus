@@ -4,21 +4,27 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
 )
 
-var (
-	testDBOnce sync.Once
-	testDBErr  error
-)
-
 func ensureChannelTestDB(t *testing.T) {
 	t.Helper()
-	testDBOnce.Do(func() {
+	// 同包其他测试会换库或关闭全局数据库, 因此每次先探测当前连接是否可用;
+	// 不可用时重新建一份临时库, 而不是依赖一次性的 sync.Once。
+	if conn := db.GetDB(); conn != nil {
+		if sqlDB, err := conn.DB(); err == nil && sqlDB.Ping() == nil {
+			if err := InitCache(); err != nil {
+				t.Fatalf("init cache for op test db: %v", err)
+			}
+			return
+		}
+		_ = db.Close()
+	}
+	var testDBErr error
+	func() {
 		dir, err := os.MkdirTemp("", "octopus-op-test-*")
 		if err != nil {
 			testDBErr = err
@@ -29,7 +35,7 @@ func ensureChannelTestDB(t *testing.T) {
 			return
 		}
 		testDBErr = InitCache()
-	})
+	}()
 	if testDBErr != nil {
 		t.Fatalf("init op test db: %v", testDBErr)
 	}

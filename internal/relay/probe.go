@@ -1,0 +1,274 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/op"
+	"github.com/looplj/axonhub/llm"
+	"github.com/looplj/axonhub/llm/httpclient"
+)
+
+const (
+	probeTimeout          = 30 * time.Second // 单次模型探测的 upstream 请求超时。
+	probeMaxMessageLength = 512              // 探测结果中失败原因的最大字符数, 避免把整页上游错误正文带给界面。
+)
+
+// ProbeError 表示探测在发出上游请求前即可判定的校验或配置错误。
+// StatusCode 供处理器映射 HTTP 状态码: 渠道/模型/凭据不存在为 404, 参数或配置不合法为 400。
+type ProbeError struct {
+	StatusCode int    // 建议的 HTTP 状态码。
+	Message    string // 面向调用方的错误信息。
+}
+
+func (e *ProbeError) Error() string { return e.Message }
+
+func newProbeError(statusCode int, format string, args ...any) error {
+	return &ProbeError{StatusCode: statusCode, Message: fmt.Sprintf(format, args...)}
+}
+
+// ProbeChannelModel 使用渠道已保存的配置, 凭据与授权向真实上游发起一次最小模型探测。
+// protocol 为 0 时按 Chat -> Responses -> Anthropic -> Image 的优先级从授权协议位中自动选择;
+// 图片协议暂不探测, 无论显式指定还是自动选中都会返回明确的不支持错误。
+// 上游返回 2xx 视为成功; 非 2xx, 传输失败与超时以 OK=false 的结果返回且 error 为 nil, 供界面展示结论。
+// 探测只读缓存, 不写请求日志也不累加任何统计。
+func ProbeChannelModel(ctx context.Context, channelID int, modelName, keyName string, protocol model.Protocol) (model.ChannelProbeResult, error) {
+	result := model.ChannelProbeResult{
+		ChannelID: channelID,
+		Model:     strings.TrimSpace(modelName),
+		KeyName:   strings.TrimSpace(keyName),
+		CheckedAt: time.Now().UTC(),
+	}
+	if channelID <= 0 {
+		return result, newProbeError(http.StatusBadRequest, "channel id is required")
+	}
+	if result.Model == "" {
+		return result, newProbeError(http.StatusBadRequest, "model is required")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	channel, err := op.ChannelGet(channelID)
+	if err != nil {
+		return result, newProbeError(http.StatusNotFound, "channel not found")
+	}
+	detail, err := op.ChannelDetailGet(channelID)
+	if err != nil {
+		return result, newProbeError(http.StatusNotFound, "channel not found")
+	}
+	if !containsString(detail.Models, result.Model) {
+		return result, newProbeError(http.StatusNotFound, "channel model %q not found", result.Model)
+	}
+
+	keysByName := make(map[string]model.ChannelKeyConfig, len(detail.Keys))
+	for _, key := range detail.Keys {
+		keysByName[key.Name] = key
+	}
+	if result.KeyName != "" {
+		key, ok := keysByName[result.KeyName]
+		if !ok {
+			return result, newProbeError(http.StatusNotFound, "channel key %q not found", result.KeyName)
+		}
+		if !key.Enabled {
+			return result, newProbeError(http.StatusBadRequest, "channel key %q is disabled", result.KeyName)
+		}
+	}
+
+	// 授权按渠道内模型与凭据组合唯一, 读取侧已按模型, 凭据名称定序, 首个匹配的启用凭据即自动选择结果。
+	var selectedGrant model.ChannelGrantConfig
+	var selectedKey model.ChannelKeyConfig
+	foundGrant := false
+	modelHasGrant := false
+	for _, grant := range detail.Grants {
+		if grant.ModelName != result.Model {
+			continue
+		}
+		modelHasGrant = true
+		if result.KeyName != "" && grant.KeyName != result.KeyName {
+			continue
+		}
+		key, ok := keysByName[grant.KeyName]
+		if !ok || !key.Enabled {
+			continue
+		}
+		selectedGrant = grant
+		selectedKey = key
+		foundGrant = true
+		break
+	}
+	if !foundGrant {
+		switch {
+		case !modelHasGrant:
+			return result, newProbeError(http.StatusBadRequest, "channel model %q has no grant", result.Model)
+		case result.KeyName != "":
+			return result, newProbeError(http.StatusBadRequest, "channel model %q has no grant for key %q", result.Model, result.KeyName)
+		default:
+			return result, newProbeError(http.StatusBadRequest, "channel model %q has no enabled grant", result.Model)
+		}
+	}
+	result.KeyName = selectedKey.Name
+
+	selectedProtocol := protocol
+	if selectedProtocol != 0 {
+		if selectedProtocol&(selectedProtocol-1) != 0 || !isProbeProtocol(selectedProtocol) {
+			return result, newProbeError(http.StatusBadRequest, "invalid protocol %d", selectedProtocol)
+		}
+		if selectedGrant.Protocols&selectedProtocol == 0 {
+			return result, newProbeError(http.StatusBadRequest, "channel grant does not support protocol %d", selectedProtocol)
+		}
+	} else {
+		selectedProtocol = selectProbeProtocol(selectedGrant.Protocols)
+		if selectedProtocol == 0 {
+			return result, newProbeError(http.StatusBadRequest, "channel grant supports no protocol")
+		}
+	}
+	result.Protocol = selectedProtocol
+	if selectedProtocol == model.ProtocolOpenAIImage {
+		return result, newProbeError(http.StatusBadRequest, "image protocol probe is not supported")
+	}
+
+	grant := model.ChannelGrant{Protocols: selectedGrant.Protocols}
+	channelKey := model.ChannelKey{ChannelID: channelID, ChannelKeyConfig: selectedKey}
+	outbound, _, _, err := buildOutbound(channel, grant, channelKey, selectedProtocol)
+	if err != nil {
+		return result, newProbeError(http.StatusBadRequest, "failed to build probe transformer: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
+	}
+	request, err := outbound.TransformRequest(ctx, newProbeLLMRequest(result.Model, selectedProtocol))
+	if err != nil {
+		return result, newProbeError(http.StatusBadRequest, "failed to build probe request: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
+	}
+	// 先写入认证头再应用渠道配置: 自定义 Header 不能覆盖认证等敏感头, 与转发链路保持一致。
+	request, err = httpclient.FinalizeAuthHeaders(request)
+	if err != nil {
+		return result, newProbeError(http.StatusBadRequest, "failed to apply probe authentication: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
+	}
+	if request.Headers == nil {
+		request.Headers = make(http.Header)
+	}
+	if err := applyChannelConfig(channel, request); err != nil {
+		return result, newProbeError(http.StatusBadRequest, "failed to apply channel config: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
+	}
+
+	httpClient, closeIdle, err := resolveUpstreamClient(channel)
+	if err != nil {
+		return result, newProbeError(http.StatusBadRequest, "failed to resolve upstream client: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
+	}
+	if closeIdle != nil {
+		defer closeIdle()
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	startedAt := time.Now()
+	response, err := httpclient.NewHttpClientWithClient(httpClient).Do(probeCtx, request)
+	result.LatencyMS = time.Since(startedAt).Milliseconds()
+	result.CheckedAt = time.Now().UTC()
+	if err != nil {
+		var failure *httpclient.Error
+		if errors.As(err, &failure) {
+			result.StatusCode = failure.StatusCode
+			message := fmt.Sprintf("upstream responded %s", failure.Status)
+			if snippet := sanitizeProbeMessage(string(failure.Body), selectedKey.Key); snippet != "" {
+				message += ": " + snippet
+			}
+			result.Message = sanitizeProbeMessage(message, selectedKey.Key)
+			return result, nil
+		}
+		switch {
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(probeCtx.Err(), context.DeadlineExceeded):
+			result.Message = "probe request timed out"
+		case errors.Is(err, context.Canceled) || errors.Is(probeCtx.Err(), context.Canceled):
+			result.Message = "probe request canceled"
+		default:
+			result.Message = sanitizeProbeMessage("probe request failed: "+err.Error(), selectedKey.Key)
+		}
+		return result, nil
+	}
+	result.StatusCode = response.StatusCode
+	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
+		result.OK = true
+		result.Message = ""
+		return result, nil
+	}
+	status := fmt.Sprintf("%d", response.StatusCode)
+	if text := http.StatusText(response.StatusCode); text != "" {
+		status += " " + text
+	}
+	message := "upstream responded " + status
+	if snippet := sanitizeProbeMessage(string(response.Body), selectedKey.Key); snippet != "" {
+		message += ": " + snippet
+	}
+	result.Message = sanitizeProbeMessage(message, selectedKey.Key)
+	return result, nil
+}
+
+// isProbeProtocol 判断协议参数是否为单个受支持的协议位。
+func isProbeProtocol(protocol model.Protocol) bool {
+	switch protocol {
+	case model.ProtocolOpenAIChatCompletion,
+		model.ProtocolOpenAIResponse,
+		model.ProtocolAnthropicMessage,
+		model.ProtocolOpenAIImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// selectProbeProtocol 按 Chat -> Responses -> Anthropic -> Image 的优先级选择自动探测协议。
+func selectProbeProtocol(protocols model.Protocol) model.Protocol {
+	switch {
+	case protocols&model.ProtocolOpenAIChatCompletion != 0:
+		return model.ProtocolOpenAIChatCompletion
+	case protocols&model.ProtocolOpenAIResponse != 0:
+		return model.ProtocolOpenAIResponse
+	case protocols&model.ProtocolAnthropicMessage != 0:
+		return model.ProtocolAnthropicMessage
+	case protocols&model.ProtocolOpenAIImage != 0:
+		return model.ProtocolOpenAIImage
+	default:
+		return 0
+	}
+}
+
+// newProbeLLMRequest 构造最小探测请求: 用户消息 "ping", 最大输出 1 token。
+// Responses 出站转换器把 MaxCompletionTokens 映射为 max_output_tokens, 其余协议使用 max_tokens。
+func newProbeLLMRequest(modelName string, protocol model.Protocol) *llm.Request {
+	prompt := "ping"
+	maxTokens := int64(1)
+	request := &llm.Request{
+		Model: modelName,
+		Messages: []llm.Message{{
+			Role:    "user",
+			Content: llm.MessageContent{Content: &prompt},
+		}},
+	}
+	if protocol == model.ProtocolOpenAIResponse {
+		request.MaxCompletionTokens = &maxTokens
+	} else {
+		request.MaxTokens = &maxTokens
+	}
+	return request
+}
+
+// sanitizeProbeMessage 把错误信息压成单行并截断, 同时抹掉可能被上游回显的凭据明文。
+func sanitizeProbeMessage(message string, secrets ...string) string {
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		message = strings.ReplaceAll(message, secret, "[redacted]")
+	}
+	message = strings.Join(strings.Fields(message), " ")
+	runes := []rune(message)
+	if len(runes) > probeMaxMessageLength {
+		message = string(runes[:probeMaxMessageLength]) + "..."
+	}
+	return message
+}

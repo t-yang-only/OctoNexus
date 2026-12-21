@@ -19,6 +19,7 @@ func TestSiteAndAutoGroupRoutesRegistered(t *testing.T) {
 	}
 	expected := []string{
 		"GET /api/v1/channel/balance",
+		"POST /api/v1/channel/test",
 		"GET /api/v1/site/list",
 		"GET /api/v1/site/archived",
 		"GET /api/v1/site/last-sync-time",

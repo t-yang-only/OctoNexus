@@ -79,10 +79,20 @@ type ChannelKey struct {
 
 // 渠道提供的单个上游模型。
 type ChannelModel struct {
-	ID           int    `json:"id" gorm:"primaryKey"`                                      // 渠道模型主键。
-	ChannelID    int    `json:"channel_id" gorm:"not null;index:idx_channel_model,unique"` // 所属渠道 ID。
-	Name         string `json:"name" gorm:"not null;index:idx_channel_model,unique"`       // 上游模型名称。
-	StatsMetrics        // 该模型自身的累计统计。
+	ID               int      `json:"id" gorm:"primaryKey"`                                      // 渠道模型主键。
+	ChannelID        int      `json:"channel_id" gorm:"not null;index:idx_channel_model,unique"` // 所属渠道 ID。
+	Name             string   `json:"name" gorm:"not null;index:idx_channel_model,unique"`       // 上游模型名称。
+	MaxContextTokens int      `json:"max_context_tokens" gorm:"default:0"`                       // 最大上下文窗口 token 数; 0 表示未配置。
+	MaxOutputTokens  int      `json:"max_output_tokens" gorm:"default:0"`                        // 最大输出 token 数; 0 表示未配置。
+	Capabilities     []string `json:"capabilities" gorm:"serializer:json"`                       // 能力标记集合, 落库为 JSON 数组。
+	StatsMetrics              // 该模型自身的累计统计。
+}
+
+// 渠道模型的上下文窗口, 输出上限与能力标记; 零值表示未配置。
+type ChannelModelMeta struct {
+	MaxContextTokens int      `json:"max_context_tokens"` // 最大上下文窗口 token 数; 0 表示未配置。
+	MaxOutputTokens  int      `json:"max_output_tokens"`  // 最大输出 token 数; 0 表示未配置。
+	Capabilities     []string `json:"capabilities"`       // 能力标记, 写入时去空白并转小写去重。
 }
 
 // 渠道内的一条上游授权: 指定模型使用指定凭据时支持的协议集合, 也是转发的最小单位。
@@ -106,6 +116,10 @@ type ChannelDetail struct {
 	Keys          []ChannelKeyConfig   `json:"keys"`   // 渠道下的上游凭据。
 	Models        []string             `json:"models"` // 渠道提供的上游模型名称。
 	Grants        []ChannelGrantConfig `json:"grants"` // 渠道下的授权。
+	// 按模型名称索引的元数据: 读取时仅返回确实配置了元数据的模型, 全部为空时省略该字段。
+	// 提交时省略或为 null 表示保留已有元数据(兼容旧客户端); 提交对象(含空对象)则以提交为准,
+	// 未列出的模型与零值条目都会清空该模型的元数据。
+	ModelMeta map[string]ChannelModelMeta `json:"model_meta,omitempty"`
 }
 
 // 渠道授权的可编辑形状, 两侧按名称引用。
@@ -139,22 +153,28 @@ type ChannelStats struct {
 
 // 单个渠道模型的累计统计。
 type ChannelModelStats struct {
-	ModelID      int    `json:"model_id"`   // 渠道模型主键。
-	ModelName    string `json:"model_name"` // 上游模型名称。
-	StatsMetrics        // 该模型自身的累计统计。
+	ModelID          int      `json:"model_id"`                     // 渠道模型主键。
+	ModelName        string   `json:"model_name"`                   // 上游模型名称。
+	MaxContextTokens int      `json:"max_context_tokens,omitempty"` // 最大上下文窗口 token 数; 0 表示未配置。
+	MaxOutputTokens  int      `json:"max_output_tokens,omitempty"`  // 最大输出 token 数; 0 表示未配置。
+	Capabilities     []string `json:"capabilities,omitempty"`       // 能力标记集合; 未配置时省略。
+	StatsMetrics              // 该模型自身的累计统计。
 }
 
 // 供分组页选取的一条候选授权, 字段与分组成员的展示字段一一对应。
 // 分组页只需按渠道分组列出可选授权并判断可用性, 由此无需再拉整份渠道列表:
 // 那里带着统计, 路径, 代理与凭据明文, 与选取成员无关。
 type ChannelGrantCandidate struct {
-	ID          int      `json:"id"`           // 授权主键, 分组成员按它引用。
-	ChannelID   int      `json:"channel_id"`   // 授权所属渠道 ID。
-	ChannelName string   `json:"channel_name"` // 授权所属渠道名称。
-	ModelName   string   `json:"model_name"`   // 授权引用的上游模型名称。
-	KeyName     string   `json:"key_name"`     // 授权引用的凭据名称。
-	Protocols   Protocol `json:"protocols"`    // 授权支持的协议位掩码。
-	Available   bool     `json:"available"`    // 渠道与凭据均启用且模型, 凭据均存在时为真。
+	ID               int      `json:"id"`                           // 授权主键, 分组成员按它引用。
+	ChannelID        int      `json:"channel_id"`                   // 授权所属渠道 ID。
+	ChannelName      string   `json:"channel_name"`                 // 授权所属渠道名称。
+	ModelName        string   `json:"model_name"`                   // 授权引用的上游模型名称。
+	KeyName          string   `json:"key_name"`                     // 授权引用的凭据名称。
+	Protocols        Protocol `json:"protocols"`                    // 授权支持的协议位掩码。
+	MaxContextTokens int      `json:"max_context_tokens,omitempty"` // 授权引用模型的最大上下文窗口 token 数; 0 表示未配置。
+	MaxOutputTokens  int      `json:"max_output_tokens,omitempty"`  // 授权引用模型的最大输出 token 数; 0 表示未配置。
+	Capabilities     []string `json:"capabilities,omitempty"`       // 授权引用模型的能力标记集合; 未配置时省略。
+	Available        bool     `json:"available"`                    // 渠道与凭据均启用且模型, 凭据均存在时为真。
 }
 
 // 追加到上游请求的单个 Header。

@@ -412,7 +412,7 @@ func TestImportDBHandlerMultipartAndJSON(t *testing.T) {
 	}
 
 	// 不支持的版本返回 400。
-	badVersion := []byte(`{"version":4,"channels":[{"id":3,"name":"bad-version","dialect":"generic","enabled":true,"base_url":"https://bad.example.com"}]}`)
+	badVersion := []byte(`{"version":99,"channels":[{"id":3,"name":"bad-version","dialect":"generic","enabled":true,"base_url":"https://bad.example.com"}]}`)
 	c, rec = newSettingTestContext(http.MethodPost, "/api/v1/setting/import", bytes.NewBuffer(badVersion), "application/json")
 	importDB(c)
 	if rec.Code != http.StatusBadRequest {
