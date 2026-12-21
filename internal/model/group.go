@@ -68,15 +68,16 @@ type Group struct {
 	Items        []GroupItem      `json:"items" gorm:"foreignKey:GroupID;constraint:OnDelete:CASCADE"`                   // 该分组可手动选择或故障转移的分组项; 读取时恒为数组, 空集合也给出以免各消费方各自兜底。
 }
 
-// 分组内一个可选择的渠道授权分组项。
+// 分组内一个可选择的成员: 直接引用渠道授权, 或引用另一个分组作为子分组。
 // 读取时补齐授权两侧的名称, 所属渠道与可用性: 界面只需展示与排序, 由此无需再按主键回查渠道, 模型与凭据。
-// 补齐的字段不含上游凭据本身, 转发所需的完整授权由 Relay 另行按主键取。
+// 子分组引用补齐子分组名称与递归可用性; 补齐的字段不含上游凭据本身, 转发所需的完整授权由 Relay 另行按主键取。
 type GroupItem struct {
-	ID             int           `json:"id" gorm:"primaryKey"`                                                         // 分组项主键。
-	GroupID        int           `json:"group_id" gorm:"not null;index:idx_group_grant,unique"`                        // 所属分组 ID。
-	ChannelGrantID int           `json:"channel_grant_id" gorm:"not null;index:idx_group_grant,unique"`                // 引用的渠道授权 ID。
-	ChannelGrant   *ChannelGrant `json:"-" gorm:"foreignKey:ChannelGrantID;references:ID;constraint:OnDelete:CASCADE"` // 仅用于声明级联外键, 授权被删除时成员随之删除; 读取时不填充, 展示所需字段见下方。
-	Priority       int           `json:"priority" gorm:"not null"`                                                     // Priority 决定界面展示和故障转移模式下的成员切换顺序。
+	ID             int           `json:"id" gorm:"primaryKey"`                                   // 分组项主键。
+	GroupID        int           `json:"group_id" gorm:"not null;index:idx_group_grant"`         // 所属分组 ID。
+	ChannelGrantID int           `json:"channel_grant_id" gorm:"not null;index:idx_group_grant"` // 引用的渠道授权 ID; 子分组引用固定为 0。
+	ChildGroupID   *int          `json:"child_group_id,omitempty" gorm:"index"`                  // 引用的子分组 ID; 直接引用渠道授权时为空。
+	ChannelGrant   *ChannelGrant `json:"-" gorm:"-"`                                             // 仅保留关联字段名; 子分组引用需要渠道授权 ID 为 0, 故不声明数据库外键, 授权删除时的成员清理由 op 负责。
+	Priority       int           `json:"priority" gorm:"not null"`                               // Priority 决定界面展示和故障转移模式下的成员切换顺序。
 
 	ChannelID        int      `json:"channel_id" gorm:"-"`                   // 授权所属渠道 ID。
 	ChannelName      string   `json:"channel_name" gorm:"-"`                 // 授权所属渠道名称。
@@ -87,6 +88,7 @@ type GroupItem struct {
 	MaxOutputTokens  int      `json:"max_output_tokens,omitempty" gorm:"-"`  // 授权引用模型的最大输出 token 数; 0 表示未配置。
 	Capabilities     []string `json:"capabilities,omitempty" gorm:"-"`       // 授权引用模型的能力标记集合; 未配置时省略。
 	Available        bool     `json:"available" gorm:"-"`                    // 渠道与凭据均启用且模型, 凭据均存在时为真; 为假表示该成员当前无法转发, 但仍需列出以便移除。
+	ChildGroupName   string   `json:"child_group_name,omitempty" gorm:"-"`   // 引用的子分组名称; 仅子分组引用时补齐。
 }
 
 // 创建分组请求; 成员顺序即优先级顺序。
@@ -110,9 +112,10 @@ type GroupUpdateRequest struct {
 	ActiveItemID *int              `json:"active_item_id,omitempty"`                                 // 手动模式指定的当前成员, 0 表示取消选择; 用指针以便与"未提交该字段"区分。
 }
 
-// 提交分组成员时按渠道授权主键引用。
-// 授权在提交前已由渠道页面创建, 主键必然存在, 故成员无需按名称引用;
-// 成员自身的主键不参与提交: 整体替换按授权主键匹配, 已有成员的主键与统计由后端保留。
+// 提交分组成员时按渠道授权主键或子分组主键引用, 二者必须且只能给出一个。
+// 授权与子分组在提交前已存在, 故成员无需按名称引用;
+// 成员自身的主键不参与提交: 整体替换按被引用主键匹配, 已有成员的主键与统计由后端保留。
 type GroupItemInput struct {
-	ChannelGrantID int `json:"channel_grant_id" binding:"required"` // 待引用的渠道授权 ID。
+	ChannelGrantID int `json:"channel_grant_id"`         // 待引用的渠道授权 ID; 与 ChildGroupID 二选一。
+	ChildGroupID   int `json:"child_group_id,omitempty"` // 待引用的子分组 ID; 与 ChannelGrantID 二选一。
 }

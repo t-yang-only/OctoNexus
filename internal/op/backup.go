@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -226,11 +227,11 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 			}
 		}
 
-		if n, err := createDoNothing(tx, dump.Groups); err != nil {
-			return fmt.Errorf("import groups: %w", err)
-		} else {
-			res.RowsAffected["groups"] = n
+		groupIDMap, matchedExistingGroups, groupCount, err := importGroups(tx, dump.Groups)
+		if err != nil {
+			return err
 		}
+		res.RowsAffected["groups"] = groupCount
 		if n, err := importChannelKeys(tx, dump.ChannelKeys); err != nil {
 			return fmt.Errorf("import channel_keys: %w", err)
 		} else {
@@ -246,7 +247,7 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		} else {
 			res.RowsAffected["channel_grants"] = n
 		}
-		if n, err := createDoNothing(tx, dump.GroupItems); err != nil {
+		if n, err := importGroupItems(tx, dump.GroupItems, groupIDMap, matchedExistingGroups, dump.Groups); err != nil {
 			return fmt.Errorf("import group_items: %w", err)
 		} else {
 			res.RowsAffected["group_items"] = n
@@ -431,6 +432,158 @@ func importChannels(tx *gorm.DB, rows []model.Channel) (map[int]int, int64, erro
 	// RowsAffected 在部分 SQLite 版本上对混合冲突的多行 INSERT 会返回偏大的值,
 	// 这里使用按唯一约束预判出的实际插入行数, 保证跨方言一致。
 	return channelIDMap, inserted, nil
+}
+
+// importGroups 导入分组并返回导出主键到目标主键的映射, 以及按名称命中已有分组、未重复插入的旧主键集合。
+// 分组以名称为自然键: 目标库已有同名分组时跳过导入并映射到已有主键;
+// 导出主键已被其他分组占用时由数据库重新分配主键, 使分组成员与子分组引用能按映射一并改写。
+func importGroups(tx *gorm.DB, rows []model.Group) (map[int]int, map[int]bool, int64, error) {
+	groupIDMap := make(map[int]int, len(rows))
+	matchedExisting := make(map[int]bool, len(rows))
+	if len(rows) == 0 {
+		return groupIDMap, matchedExisting, 0, nil
+	}
+
+	var existing []model.Group
+	if err := tx.Select("id", "name").Find(&existing).Error; err != nil {
+		return nil, nil, 0, fmt.Errorf("import groups: %w", err)
+	}
+	nameToID := make(map[string]int, len(existing)+len(rows))
+	occupiedIDs := make(map[int]struct{}, len(existing)+len(rows))
+	for _, group := range existing {
+		nameToID[group.Name] = group.ID
+		occupiedIDs[group.ID] = struct{}{}
+	}
+
+	// 按旧主键升序处理, 多行同时冲突时映射与主键分配保持确定。
+	sorted := append([]model.Group(nil), rows...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	var inserted int64
+	for i := range sorted {
+		group := sorted[i]
+		oldID := group.ID
+		if targetID, ok := nameToID[group.Name]; ok {
+			groupIDMap[oldID] = targetID
+			matchedExisting[oldID] = true
+			continue
+		}
+		group.Items = nil
+		if group.ID != 0 {
+			if _, conflict := occupiedIDs[group.ID]; conflict {
+				group.ID = 0
+			}
+		}
+		if err := tx.Omit(clause.Associations).Create(&group).Error; err != nil {
+			return nil, nil, 0, fmt.Errorf("import group %d: %w", oldID, err)
+		}
+		occupiedIDs[group.ID] = struct{}{}
+		nameToID[group.Name] = group.ID
+		groupIDMap[oldID] = group.ID
+		inserted++
+	}
+	return groupIDMap, matchedExisting, inserted, nil
+}
+
+// importGroupItems 按分组主键映射改写分组成员的所属分组与子分组引用后导入。
+// 名称命中的已有分组保留原成员, 导出中属于它的成员跳过;
+// 引用其他分组的子分组项按分组映射改写, 找不到目标分组或悬空子分组引用的成员跳过以免留下坏引用。
+// 成员主键被占用时重新分配, 并同步改写所属分组 ActiveItemID 对旧成员主键的引用。
+func importGroupItems(tx *gorm.DB, rows []model.GroupItem, groupIDMap map[int]int, matchedExisting map[int]bool, groups []model.Group) (int64, error) {
+	if len(rows) == 0 {
+		return 0, nil
+	}
+
+	var existingItemIDs []int
+	if err := tx.Model(&model.GroupItem{}).Pluck("id", &existingItemIDs).Error; err != nil {
+		return 0, fmt.Errorf("import group_items: %w", err)
+	}
+	occupiedItemIDs := make(map[int]struct{}, len(existingItemIDs))
+	for _, id := range existingItemIDs {
+		occupiedItemIDs[id] = struct{}{}
+	}
+	oldActiveByNewGroup := make(map[int]int, len(groups))
+	for _, group := range groups {
+		if matchedExisting[group.ID] {
+			continue
+		}
+		newID, ok := groupIDMap[group.ID]
+		if !ok {
+			continue
+		}
+		oldActiveByNewGroup[newID] = group.ActiveItemID
+	}
+
+	sortedRows := append([]model.GroupItem(nil), rows...)
+	sort.Slice(sortedRows, func(i, j int) bool { return sortedRows[i].ID < sortedRows[j].ID })
+	itemIDMap := make(map[int]int, len(rows))
+	var inserted int64
+	for _, row := range sortedRows {
+		if matchedExisting[row.GroupID] {
+			continue
+		}
+		item := row
+		newGroupID, ok := groupIDMap[item.GroupID]
+		if !ok {
+			// 导出中缺失所属分组时, 仅当目标库已存在同主键分组才保留该成员。
+			var count int64
+			if err := tx.Model(&model.Group{}).Where("id = ?", item.GroupID).Count(&count).Error; err != nil {
+				return 0, fmt.Errorf("import group_items: %w", err)
+			}
+			if count == 0 {
+				continue
+			}
+			newGroupID = item.GroupID
+		}
+		item.GroupID = newGroupID
+		if item.ChildGroupID != nil && *item.ChildGroupID > 0 {
+			oldChildID := *item.ChildGroupID
+			if mapped, ok := groupIDMap[oldChildID]; ok {
+				mappedChild := mapped
+				item.ChildGroupID = &mappedChild
+			} else {
+				var count int64
+				if err := tx.Model(&model.Group{}).Where("id = ?", oldChildID).Count(&count).Error; err != nil {
+					return 0, fmt.Errorf("import group_items: %w", err)
+				}
+				if count == 0 {
+					continue
+				}
+			}
+		} else {
+			item.ChildGroupID = nil
+		}
+		oldItemID := item.ID
+		if item.ID != 0 {
+			if _, conflict := occupiedItemIDs[item.ID]; conflict {
+				item.ID = 0
+			}
+		}
+		if err := tx.Omit(clause.Associations).Create(&item).Error; err != nil {
+			return 0, fmt.Errorf("import group_items: %w", err)
+		}
+		occupiedItemIDs[item.ID] = struct{}{}
+		if oldItemID != 0 {
+			itemIDMap[oldItemID] = item.ID
+		}
+		inserted++
+	}
+	for newGroupID, oldActiveID := range oldActiveByNewGroup {
+		if oldActiveID == 0 {
+			continue
+		}
+		newActiveID := oldActiveID
+		if mapped, ok := itemIDMap[oldActiveID]; ok {
+			newActiveID = mapped
+		}
+		if newActiveID == oldActiveID {
+			continue
+		}
+		if err := tx.Model(&model.Group{}).Where("id = ?", newGroupID).
+			Update("active_item_id", newActiveID).Error; err != nil {
+			return 0, fmt.Errorf("import group_items: %w", err)
+		}
+	}
+	return inserted, nil
 }
 
 // importChannelKeys 按主键 upsert 渠道凭据; Enabled 带 default:true, 导入后补写禁用状态。
