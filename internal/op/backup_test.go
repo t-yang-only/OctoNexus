@@ -85,6 +85,11 @@ func seedBackupRoundtripFixture(t *testing.T) {
 			ParamOverride:             `{"temperature":0.5}`,
 			MatchRegex:                `^gpt-`,
 			AutoGroup:                 model.AutoGroupTypeExact,
+			ScheduleEnabled:           true,
+			ScheduleStart:             "09:00",
+			ScheduleEnd:               "17:00",
+			ScheduleDays:              []int{1, 5},
+			ScheduleTimezone:          "Asia/Shanghai",
 		},
 		StatsMetrics: model.StatsMetrics{
 			InputToken: 111, OutputToken: 222, InputCost: 1.25, OutputCost: 2.5,
@@ -420,7 +425,10 @@ func TestDBExportImportV6Roundtrip(t *testing.T) {
 		channel.MatchRegex != `^gpt-` || channel.OpenAIImageGenerationPath != "/custom/images/generations" ||
 		channel.OpenAIImageEditPath != "/custom/images/edits" || channel.OpenAIImageVariationPath != "/custom/images/variations" ||
 		channel.ParamOverride != `{"temperature":0.5}` || channel.ChannelProxy != "socks5h://proxy.example.com:1080" ||
-		len(channel.CustomHeader) != 1 || channel.CustomHeader[0].HeaderKey != "X-Test" {
+		len(channel.CustomHeader) != 1 || channel.CustomHeader[0].HeaderKey != "X-Test" ||
+		!channel.ScheduleEnabled || channel.ScheduleStart != "09:00" || channel.ScheduleEnd != "17:00" ||
+		channel.ScheduleTimezone != "Asia/Shanghai" || len(channel.ScheduleDays) != 2 ||
+		channel.ScheduleDays[0] != 1 || channel.ScheduleDays[1] != 5 {
 		t.Fatalf("channel roundtrip mismatch: %+v", channel)
 	}
 	if channel.InputToken != 111 || channel.OutputToken != 222 || channel.RequestFailed != 5 {

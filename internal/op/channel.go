@@ -3,8 +3,10 @@ package op
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
@@ -44,18 +46,36 @@ func ChannelStatsList() []model.ChannelStats {
 			StatsMetrics: channelModel.StatsMetrics,
 		})
 	}
+	now := time.Now()
 	stats := make([]model.ChannelStats, 0, channelCache.Len())
 	for _, channel := range channelCache.GetAll() {
 		models := modelsByChannel[channel.ID]
 		if models == nil {
 			models = []model.ChannelModelStats{}
 		}
+		scheduleDays := slices.Clone(channel.ScheduleDays)
+		if scheduleDays == nil {
+			scheduleDays = []int{}
+		}
+		var nextScheduleChangeAt *int64
+		if next := channel.NextScheduleChangeAt(now); next != nil {
+			ms := next.UnixMilli()
+			nextScheduleChangeAt = &ms
+		}
 		stats = append(stats, model.ChannelStats{
-			ChannelID:    channel.ID,
-			ChannelName:  channel.Name,
-			Enabled:      channel.Enabled,
-			Models:       models,
-			StatsMetrics: channel.StatsMetrics,
+			ChannelID:            channel.ID,
+			ChannelName:          channel.Name,
+			Enabled:              channel.Enabled,
+			ScheduleEnabled:      channel.ScheduleEnabled,
+			ScheduleStart:        channel.ScheduleStart,
+			ScheduleEnd:          channel.ScheduleEnd,
+			ScheduleDays:         scheduleDays,
+			ScheduleTimezone:     channel.ScheduleTimezone,
+			InSchedule:           channel.IsInScheduleAt(now),
+			EffectiveEnabled:     channel.IsAvailableAt(now),
+			NextScheduleChangeAt: nextScheduleChangeAt,
+			Models:               models,
+			StatsMetrics:         channel.StatsMetrics,
 		})
 	}
 	return stats
@@ -106,7 +126,8 @@ func ChannelUpdate(detail *model.ChannelDetail, ctx context.Context) (*model.Cha
 			Select("name", "dialect", "enabled", "base_url",
 				"openai_chat_completion_path", "openai_response_path", "anthropic_message_path",
 				"openai_image_generation_path", "openai_image_edit_path", "openai_image_variation_path",
-				"proxy", "channel_proxy", "custom_header", "param_override", "match_regex", "auto_group").
+				"proxy", "channel_proxy", "custom_header", "param_override", "match_regex", "auto_group",
+				"schedule_enabled", "schedule_start", "schedule_end", "schedule_days", "schedule_timezone").
 			Updates(&model.Channel{ChannelConfig: detail.ChannelConfig}).Error; err != nil {
 			return fmt.Errorf("failed to update channel: %w", err)
 		}
@@ -178,6 +199,9 @@ func normalizeChannelConfig(config model.ChannelConfig) (model.ChannelConfig, er
 	config.MatchRegex = strings.TrimSpace(config.MatchRegex)
 	if !config.AutoGroup.Valid() {
 		return config, fmt.Errorf("invalid auto group type")
+	}
+	if config, err = config.NormalizeSchedule(); err != nil {
+		return config, err
 	}
 	return config, nil
 }
@@ -324,9 +348,10 @@ func ChannelGrantGet(id int) (model.ChannelGrant, error) {
 }
 
 // ChannelGrantCandidates 返回全部渠道授权及其展示字段, 供分组页选取成员。
-// 可用性与 GroupList 补齐成员时同一口径: 渠道与凭据均启用即可用, 由此候选与已选成员不会各判一套。
-// 两侧任一缺失的授权直接跳过: 它无法转发, 也无从展示名称。
+// 可用性与 GroupList 补齐成员时同一口径: 渠道与凭据均启用且渠道当前处于定时可用窗口内即可用,
+// 由此候选与已选成员不会各判一套。两侧任一缺失的授权直接跳过: 它无法转发, 也无从展示名称。
 func ChannelGrantCandidates() []model.ChannelGrantCandidate {
+	now := time.Now()
 	candidates := make([]model.ChannelGrantCandidate, 0, channelGrantCache.Len())
 	for _, grant := range channelGrantCache.GetAll() {
 		channelModel, modelOK := channelModelCache.Get(grant.ChannelModelID)
@@ -345,7 +370,7 @@ func ChannelGrantCandidates() []model.ChannelGrantCandidate {
 			ModelName:   channelModel.Name,
 			KeyName:     channelKey.Name,
 			Protocols:   grant.Protocols,
-			Available:   channel.Enabled && channelKey.Enabled,
+			Available:   channel.IsAvailableAt(now) && channelKey.Enabled,
 		})
 	}
 	// 按渠道, 模型, 凭据三级定序: 分组页按这三级组织候选且不提供排序开关, 顺序须由此处定稿。
