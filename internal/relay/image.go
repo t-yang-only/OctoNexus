@@ -208,6 +208,15 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				continue
 			}
 
+			// 渠道在选路间隙可能刚进入定时关闭窗口或总开关被关闭: 按配置事实直接让位给下一成员,
+			// 不消耗重试间隔, 避免对着当前不可用的渠道发起上游请求。
+			if !channel.IsAvailableAt(time.Now()) {
+				releaseRouteProbe(group, item.ID)
+				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				lastErr = fmt.Errorf("channel %q is not available at this time", channel.Name)
+				continue
+			}
+
 			// 只有登记了图片协议位的授权才参与选路: 未登记的成员按配置事实处理, 直接冷却让位给下一成员,
 			// 不消耗重试间隔, 避免对着同一不可用配置反复等待。
 			if grant.Protocols&model.ProtocolOpenAIImage == 0 {

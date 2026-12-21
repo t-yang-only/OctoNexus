@@ -8,8 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bestruirui/octopus/internal/model"
-	"github.com/bestruirui/octopus/internal/op"
 	"golang.org/x/net/proxy"
 )
 
@@ -18,7 +16,15 @@ var (
 	proxyClient    *http.Client // proxyClient 按应用设置代理地址构建的共享客户端。
 	proxyClientURL string       // proxyClientURL proxyClient 当前所用的代理地址, 设置变更时据此重建。
 	clientLock     sync.RWMutex
+	proxyURLGetter func() (string, error) // proxyURLGetter 由上层包注入, 读取设置表中的代理地址; 用于避免 rhttp 反向依赖 op 形成导入环。
 )
+
+// SetProxyURLGetter 注入应用代理地址的读取入口; 必须由持有设置缓存的上层包在初始化时调用一次。
+func SetProxyURLGetter(getter func() (string, error)) {
+	clientLock.Lock()
+	defer clientLock.Unlock()
+	proxyURLGetter = getter
+}
 
 // New 返回按指定代理地址新建的客户端, 不缓存连接池。
 // 调用方用完必须 CloseIdleConnections: 否则本次请求留下的空闲连接会随被丢弃的 Transport 残留到 IdleConnTimeout 到期。
@@ -33,7 +39,13 @@ func New(proxyURL string) (*http.Client, error) {
 // Proxy 返回按应用设置(setting key: proxy_url)代理地址构建的共享客户端。
 // 设置未填代理地址时报错而不静默直连: 调用方要的就是走代理, 直连需求由 Direct 表达。
 func Proxy() (*http.Client, error) {
-	currentProxyURL, err := op.SettingGetString(model.SettingKeyProxyURL)
+	clientLock.RLock()
+	getter := proxyURLGetter
+	clientLock.RUnlock()
+	if getter == nil {
+		return nil, fmt.Errorf("proxy url getter is not configured")
+	}
+	currentProxyURL, err := getter()
 	if err != nil {
 		return nil, err
 	}

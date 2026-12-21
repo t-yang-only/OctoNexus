@@ -44,7 +44,12 @@ type ChannelConfig struct {
 	CustomHeader              []CustomHeader `json:"custom_header" gorm:"serializer:json"`                                                                   // 追加到上游请求的 Header。
 	ParamOverride             string         `json:"param_override"`                                                                                         // 请求参数覆盖配置; 留空表示不覆盖。
 	MatchRegex                string         `json:"match_regex"`                                                                                            // 拉取模型列表时的过滤表达式; 留空表示不过滤。
-	AutoGroup                AutoGroupType  `json:"auto_group" gorm:"default:0"`                                                                        // 自动分组模式; 0 表示不自动分组。
+	AutoGroup                 AutoGroupType  `json:"auto_group" gorm:"default:0"`                                                                            // 自动分组模式; 0 表示不自动分组。
+	ScheduleEnabled           bool           `json:"schedule_enabled" gorm:"default:false"`                                                                  // 是否启用定时可用窗口; 关闭时仅由 Enabled 决定可用性。
+	ScheduleStart             string         `json:"schedule_start"`                                                                                         // 定时窗口开始时间, HH:MM。
+	ScheduleEnd               string         `json:"schedule_end"`                                                                                           // 定时窗口结束时间, HH:MM; 与开始相同表示全天。
+	ScheduleDays              []int          `json:"schedule_days" gorm:"serializer:json"`                                                                   // 生效星期, 0 为周日, 6 为周六; 空数组表示每天。
+	ScheduleTimezone          string         `json:"schedule_timezone"`                                                                                      // 定时窗口时区, IANA 名称; 留空表示进程本地时区。
 }
 
 // 单个上游渠道的共享配置; 路径按协议分别配置, 凭据由 ChannelKey 提供。
@@ -117,11 +122,19 @@ type ChannelGrantConfig struct {
 // 故不再另给渠道概览接口 —— 列表页与首页榜单共用这一条响应, 整份配置在点开编辑时由 /channel/detail 单独取。
 // 名称与渠道配置重复给出是有意的: 消费方由此无需再按主键回查渠道。
 type ChannelStats struct {
-	ChannelID    int                 `json:"channel_id"`   // 渠道主键。
-	ChannelName  string              `json:"channel_name"` // 渠道名称。
-	Enabled      bool                `json:"enabled"`      // 渠道是否可用, 供列表页的开关与过滤使用。
-	Models       []ChannelModelStats `json:"models"`       // 该渠道各模型的独立统计, 恒为数组; 长度即渠道的模型个数。
-	StatsMetrics                     // 渠道自身的累计统计。
+	ChannelID            int                 `json:"channel_id"`              // 渠道主键。
+	ChannelName          string              `json:"channel_name"`            // 渠道名称。
+	Enabled              bool                `json:"enabled"`                 // 渠道总开关, 人工启停的唯一入口。
+	ScheduleEnabled      bool                `json:"schedule_enabled"`        // 是否启用定时可用窗口。
+	ScheduleStart        string              `json:"schedule_start"`          // 定时窗口开始时间, HH:MM。
+	ScheduleEnd          string              `json:"schedule_end"`            // 定时窗口结束时间, HH:MM。
+	ScheduleDays         []int               `json:"schedule_days"`           // 生效星期, 0 为周日; 恒为数组, 空数组表示每天。
+	ScheduleTimezone     string              `json:"schedule_timezone"`       // 定时窗口时区, 空表示进程本地时区。
+	InSchedule           bool                `json:"in_schedule"`             // 当前时刻是否处于定时窗口内, 不考虑总开关。
+	EffectiveEnabled     bool                `json:"effective_enabled"`       // 当前时刻实际是否可用: 总开关启用且处于定时窗口内。
+	NextScheduleChangeAt *int64              `json:"next_schedule_change_at"` // 下一次定时窗口开闭切换时间, Unix 毫秒; 未启用或配置非法时为 null。
+	Models               []ChannelModelStats `json:"models"`                  // 该渠道各模型的独立统计, 恒为数组; 长度即渠道的模型个数。
+	StatsMetrics                             // 渠道自身的累计统计。
 }
 
 // 单个渠道模型的累计统计。

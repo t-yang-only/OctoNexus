@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
@@ -272,10 +273,11 @@ func sortGroupItems(items []model.GroupItem) {
 }
 
 // groupSnapshot 为成员补齐授权两侧的名称, 所属渠道与可用性。
-// 可用性在此一次定稿: 渠道与凭据均启用且模型, 凭据均存在时可转发, 否则仍列出该成员但标记不可用,
-// 由此界面无需再按渠道列表回查, 也不会出现前后端各判一套的分歧。
+// 可用性在此一次定稿: 渠道与凭据均启用, 渠道当前处于定时可用窗口内且模型, 凭据均存在时可转发,
+// 否则仍列出该成员但标记不可用, 由此界面无需再按渠道列表回查, 也不会出现前后端各判一套的分歧。
 func groupSnapshot(group model.Group) model.Group {
 	// 成员恒为数组: 读取侧承诺该字段不为 null, 空分组也要给出空数组。
+	now := time.Now()
 	group.Items = append(make([]model.GroupItem, 0, len(group.Items)), group.Items...)
 	for i := range group.Items {
 		grant, ok := channelGrantCache.Get(group.Items[i].ChannelGrantID)
@@ -296,7 +298,7 @@ func groupSnapshot(group model.Group) model.Group {
 			continue
 		}
 		group.Items[i].ChannelName = channel.Name
-		group.Items[i].Available = channel.Enabled && channelKey.Enabled
+		group.Items[i].Available = channel.IsAvailableAt(now) && channelKey.Enabled
 	}
 	return group
 }

@@ -136,6 +136,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				continue
 			}
 
+			// 渠道在选路间隙进入定时关闭窗口时立即让位给下一成员, 不对不可用渠道发起上游请求。
+			if !channel.IsAvailableAt(time.Now()) {
+				releaseRouteProbe(group, item.ID)
+				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				continue
+			}
+
 			// 将分组成员配置的真实模型写入本轮上游请求。
 			raw.Body, err = sjson.SetBytes(raw.Body, "model", channelModel.Name)
 			if err != nil {
