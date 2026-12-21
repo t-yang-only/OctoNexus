@@ -157,6 +157,11 @@ func ForwardImage(kind string) gin.HandlerFunc {
 		requestBodyLog := fmt.Sprintf("<image request body omitted: %d bytes>", clientReq.size)
 		request := newRequestState(c.Request.Context(), clientReq.groupName, "", group.ID, model.ProtocolOpenAIImage, requestBodyLog, c.GetInt("api_key_id"))
 		ctx := request.requestCtx
+		// 当前轮次预占的凭据并发槽; 退出与 panic 时兜底归还, 图片响应复制完成或重试前显式归还。
+		var heldSlot *keyConcurrencySlot
+		defer func() {
+			heldSlot.Release()
+		}()
 		failuresByItem := make(map[int]int) // 各成员在本请求内的失败次数。
 		totalAttempts := 0                  // 本请求已消耗的上游尝试与失败轮次总数。
 		upstreamAttempts := 0
@@ -178,8 +183,21 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			}
 			loopPolicy := op.ResolveRoutePolicy(&group, nil)
 
-			item := pickGroupItem(group)
+			// 先解析成员凭据并发配置并取得唤醒通道快照, 选中失败后等待它避免丢失唤醒。
+			capacityTargets := resolveKeyCapacityTargets(group.Items)
+			notify := keyConcurrency.NotifyChan()
+			var item model.GroupItem
+			var capacityBlocked bool
+			item, heldSlot, capacityBlocked = pickGroupItemWithCapacity(group, capacityTargets, nil)
 			if item.ID == 0 {
+				// 凭据并发全满时等待任意槽释放后重新选路, 不消耗总尝试次数也不冷却成员。
+				if capacityBlocked {
+					if err := keyConcurrency.WaitChan(ctx, notify); err != nil {
+						request.markCanceled(ctx.Err(), "", nil)
+						return
+					}
+					continue
+				}
 				break
 			}
 
@@ -188,6 +206,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				releaseRouteProbe(group, item.ID)
 				totalAttempts++
 				recordRouteFailure(group, item.ID, loopPolicy.MemberMaxAttempts, loopPolicy)
+				heldSlot.Release()
+				heldSlot = nil
 				lastErr = fmt.Errorf("member of group %q is not usable: %w", group.Name, err)
 				if totalAttempts >= loopPolicy.MaxTotalAttempts {
 					break
@@ -200,6 +220,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				releaseRouteProbe(group, item.ID)
 				totalAttempts++
 				recordRouteFailure(group, item.ID, loopPolicy.MemberMaxAttempts, loopPolicy)
+				heldSlot.Release()
+				heldSlot = nil
 				lastErr = fmt.Errorf("member of group %q is missing its model or key", group.Name)
 				if totalAttempts >= loopPolicy.MaxTotalAttempts {
 					break
@@ -212,6 +234,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				releaseRouteProbe(group, item.ID)
 				totalAttempts++
 				recordRouteFailure(group, item.ID, loopPolicy.MemberMaxAttempts, loopPolicy)
+				heldSlot.Release()
+				heldSlot = nil
 				lastErr = fmt.Errorf("channel of a member in group %q is unavailable: %w", group.Name, err)
 				if totalAttempts >= loopPolicy.MaxTotalAttempts {
 					break
@@ -226,6 +250,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			if !channel.IsAvailableAt(time.Now()) {
 				releaseRouteProbe(group, item.ID)
 				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
+				heldSlot.Release()
+				heldSlot = nil
 				lastErr = fmt.Errorf("channel %q is not available at this time", channel.Name)
 				continue
 			}
@@ -235,6 +261,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			if grant.Protocols&model.ProtocolOpenAIImage == 0 {
 				totalAttempts++
 				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
+				heldSlot.Release()
+				heldSlot = nil
 				lastErr = fmt.Errorf("channel %q model %q does not support image requests", channel.Name, channelModel.Name)
 				if totalAttempts >= policy.MaxTotalAttempts {
 					break
@@ -251,6 +279,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				releaseRouteProbe(group, item.ID)
 				totalAttempts++
 				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
+				heldSlot.Release()
+				heldSlot = nil
 				lastErr = buildErr
 				if totalAttempts >= policy.MaxTotalAttempts {
 					break
@@ -271,6 +301,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				failuresByItem[item.ID]++
 				lastErr = clientErr
 				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				heldSlot.Release()
+				heldSlot = nil
 				if totalAttempts >= policy.MaxTotalAttempts {
 					break
 				}
@@ -290,12 +322,16 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				if ctx.Err() != nil {
 					cancelRound()
 					releaseRouteProbe(group, item.ID)
+					heldSlot.Release()
+					heldSlot = nil
 					request.markCanceled(ctx.Err(), "", nil)
 					return
 				}
 				if context.Cause(roundCtx) == context.Canceled {
 					cancelRound()
 					releaseRouteProbe(group, item.ID)
+					heldSlot.Release()
+					heldSlot = nil
 					continue
 				}
 				cancelRound()
@@ -307,6 +343,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				failuresByItem[item.ID]++
 				lastErr = doErr
 				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				heldSlot.Release()
+				heldSlot = nil
 				if totalAttempts >= policy.MaxTotalAttempts {
 					break
 				}
@@ -336,6 +374,9 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				if closeIdle != nil {
 					closeIdle()
 				}
+				// 上游响应正文复制完成后再归还凭据并发槽。
+				heldSlot.Release()
+				heldSlot = nil
 				if streaming {
 					request.finishStream()
 				}
@@ -371,12 +412,16 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				if ctx.Err() != nil {
 					cancelRound()
 					releaseRouteProbe(group, item.ID)
+					heldSlot.Release()
+					heldSlot = nil
 					request.markCanceled(ctx.Err(), "", nil)
 					return
 				}
 				if context.Cause(roundCtx) == context.Canceled {
 					cancelRound()
 					releaseRouteProbe(group, item.ID)
+					heldSlot.Release()
+					heldSlot = nil
 					continue
 				}
 				cancelRound()
@@ -387,6 +432,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				failuresByItem[item.ID]++
 				lastErr = upstreamErr
 				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				heldSlot.Release()
+				heldSlot = nil
 				if totalAttempts >= policy.MaxTotalAttempts {
 					break
 				}
@@ -407,6 +454,8 @@ func ForwardImage(kind string) gin.HandlerFunc {
 					closeIdle()
 				}
 				releaseRouteProbe(group, item.ID)
+				heldSlot.Release()
+				heldSlot = nil
 				request.markCanceled(ctx.Err(), "", nil)
 				return
 			}
@@ -427,6 +476,9 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			if closeIdle != nil {
 				closeIdle()
 			}
+			// 图片响应复制完成(含流式分块写出)后归还凭据并发槽。
+			heldSlot.Release()
+			heldSlot = nil
 			if streaming {
 				request.finishStream()
 			}

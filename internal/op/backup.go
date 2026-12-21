@@ -185,6 +185,12 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		}
 		dump.Channels[i].ChannelConfig = config
 	}
+	// 凭据并发上限与接口提交同一口径: 负数视为非法, 旧备份缺省字段为零值表示不限制。
+	for i := range dump.ChannelKeys {
+		if dump.ChannelKeys[i].MaxConcurrency < 0 {
+			return nil, fmt.Errorf("import channel key %d: max_concurrency must be non-negative", dump.ChannelKeys[i].ID)
+		}
+	}
 
 	// 分组与接口提交保持一致: 补齐 Relay 默认配置并校验模式, MatchRegex 去掉两端空白。
 	for i := range dump.Groups {

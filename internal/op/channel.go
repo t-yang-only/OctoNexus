@@ -236,6 +236,9 @@ func normalizeChannelDetail(detail *model.ChannelDetail) error {
 		}
 		// 凭据两端的空白会被原样拼进认证 Header, 一并去掉。
 		detail.Keys[i].Key = strings.TrimSpace(detail.Keys[i].Key)
+		if detail.Keys[i].MaxConcurrency < 0 {
+			return fmt.Errorf("channel key %q max_concurrency must be non-negative", detail.Keys[i].Name)
+		}
 	}
 	for i := range detail.Models {
 		detail.Models[i] = strings.TrimSpace(detail.Models[i])
@@ -675,9 +678,14 @@ func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyCon
 	}
 	for _, requestedKey := range requested {
 		if current, ok := existingByName[requestedKey.Name]; ok {
-			if current.Key != requestedKey.Key || current.Enabled != requestedKey.Enabled {
+			if current.Key != requestedKey.Key || current.Enabled != requestedKey.Enabled ||
+				current.MaxConcurrency != requestedKey.MaxConcurrency {
 				if err := tx.Model(&model.ChannelKey{}).Where("id = ?", current.ID).
-					Updates(map[string]any{"key": requestedKey.Key, "enabled": requestedKey.Enabled}).Error; err != nil {
+					Updates(map[string]any{
+						"key":             requestedKey.Key,
+						"enabled":         requestedKey.Enabled,
+						"max_concurrency": requestedKey.MaxConcurrency,
+					}).Error; err != nil {
 					return fmt.Errorf("failed to update channel key: %w", err)
 				}
 			}
