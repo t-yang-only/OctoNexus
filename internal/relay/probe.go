@@ -34,6 +34,7 @@ func newProbeError(statusCode int, format string, args ...any) error {
 
 // ProbeChannelModel 使用渠道已保存的配置, 凭据与授权向真实上游发起一次最小模型探测。
 // protocol 为 0 时按 Chat -> Responses -> Anthropic -> Image 的优先级从授权协议位中自动选择;
+// 首个候选协议因端点/协议/格式不兼容失败时, 自动尝试其余两种主流协议并返回首个成功者及其协议;
 // 图片协议暂不探测, 无论显式指定还是自动选中都会返回明确的不支持错误。
 // 上游返回 2xx 视为成功; 非 2xx, 传输失败与超时以 OK=false 的结果返回且 error 为 nil, 供界面展示结论。
 // 探测只读缓存, 不写请求日志也不累加任何统计。
@@ -114,47 +115,31 @@ func ProbeChannelModel(ctx context.Context, channelID int, modelName, keyName st
 	}
 	result.KeyName = selectedKey.Name
 
-	selectedProtocol := protocol
-	if selectedProtocol != 0 {
-		if selectedProtocol&(selectedProtocol-1) != 0 || !isProbeProtocol(selectedProtocol) {
-			return result, newProbeError(http.StatusBadRequest, "invalid protocol %d", selectedProtocol)
+	var firstProtocol model.Protocol
+	if protocol != 0 {
+		if protocol&(protocol-1) != 0 || !isProbeProtocol(protocol) {
+			return result, newProbeError(http.StatusBadRequest, "invalid protocol %d", protocol)
 		}
-		if selectedGrant.Protocols&selectedProtocol == 0 {
-			return result, newProbeError(http.StatusBadRequest, "channel grant does not support protocol %d", selectedProtocol)
+		if selectedGrant.Protocols&protocol == 0 {
+			return result, newProbeError(http.StatusBadRequest, "channel grant does not support protocol %d", protocol)
 		}
+		if protocol == model.ProtocolOpenAIImage {
+			return result, newProbeError(http.StatusBadRequest, "image protocol probe is not supported")
+		}
+		firstProtocol = protocol
 	} else {
-		selectedProtocol = selectProbeProtocol(selectedGrant.Protocols)
-		if selectedProtocol == 0 {
+		firstProtocol = selectProbeProtocol(selectedGrant.Protocols)
+		if firstProtocol == 0 {
 			return result, newProbeError(http.StatusBadRequest, "channel grant supports no protocol")
 		}
+		if firstProtocol == model.ProtocolOpenAIImage {
+			result.Protocol = firstProtocol
+			return result, newProbeError(http.StatusBadRequest, "image protocol probe is not supported")
+		}
 	}
-	result.Protocol = selectedProtocol
-	if selectedProtocol == model.ProtocolOpenAIImage {
-		return result, newProbeError(http.StatusBadRequest, "image protocol probe is not supported")
-	}
+	result.Protocol = firstProtocol
 
-	grant := model.ChannelGrant{Protocols: selectedGrant.Protocols}
 	channelKey := model.ChannelKey{ChannelID: channelID, ChannelKeyConfig: selectedKey}
-	outbound, _, _, err := buildOutbound(channel, grant, channelKey, selectedProtocol)
-	if err != nil {
-		return result, newProbeError(http.StatusBadRequest, "failed to build probe transformer: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
-	}
-	request, err := outbound.TransformRequest(ctx, newProbeLLMRequest(result.Model, selectedProtocol))
-	if err != nil {
-		return result, newProbeError(http.StatusBadRequest, "failed to build probe request: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
-	}
-	// 先写入认证头再应用渠道配置: 自定义 Header 不能覆盖认证等敏感头, 与转发链路保持一致。
-	request, err = httpclient.FinalizeAuthHeaders(request)
-	if err != nil {
-		return result, newProbeError(http.StatusBadRequest, "failed to apply probe authentication: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
-	}
-	if request.Headers == nil {
-		request.Headers = make(http.Header)
-	}
-	if err := applyChannelConfig(channel, request); err != nil {
-		return result, newProbeError(http.StatusBadRequest, "failed to apply channel config: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
-	}
-
 	httpClient, closeIdle, err := resolveUpstreamClient(channel)
 	if err != nil {
 		return result, newProbeError(http.StatusBadRequest, "failed to resolve upstream client: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
@@ -165,47 +150,118 @@ func ProbeChannelModel(ctx context.Context, channelID int, modelName, keyName st
 
 	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
+	// 首个协议或显式配置协议失败于协议/端点不兼容时, 自动尝试其余三种主流协议, 返回首个成功项及其协议。
+	protocolCandidates := buildProbeProtocolCandidates(firstProtocol, selectedGrant.Protocols)
+	lastResult := result
+	for _, candidateProtocol := range protocolCandidates {
+		attempt, incompatible, attemptErr := runProbeAttempt(probeCtx, channel, channelKey, candidateProtocol, result, httpClient)
+		if attemptErr != nil {
+			return result, attemptErr
+		}
+		lastResult = attempt
+		if attempt.OK || !incompatible {
+			return attempt, nil
+		}
+	}
+	return lastResult, nil
+}
+
+// buildProbeProtocolCandidates 构造探测协议顺序:
+// 首选协议优先, 其后是授权声明的其余主流协议, 最后补齐未声明的其余主流协议。
+func buildProbeProtocolCandidates(first model.Protocol, declared model.Protocol) []model.Protocol {
+	if first == 0 {
+		return nil
+	}
+	protocols := []model.Protocol{first}
+	seen := map[model.Protocol]bool{first: true}
+	add := func(protocol model.Protocol) {
+		if protocol == 0 || seen[protocol] {
+			return
+		}
+		seen[protocol] = true
+		protocols = append(protocols, protocol)
+	}
+	for _, protocol := range mainstreamChatProtocols {
+		if declared&protocol != 0 {
+			add(protocol)
+		}
+	}
+	for _, protocol := range mainstreamChatProtocols {
+		add(protocol)
+	}
+	return protocols
+}
+
+// runProbeAttempt 按指定协议构造最小探测请求并请求上游, 同时返回失败是否属于协议/端点不兼容。
+func runProbeAttempt(ctx context.Context, channel model.Channel, channelKey model.ChannelKey, protocol model.Protocol, base model.ChannelProbeResult, httpClient *http.Client) (model.ChannelProbeResult, bool, error) {
+	attempt := base
+	attempt.Protocol = protocol
+	attempt.StatusCode = 0
+	attempt.OK = false
+	attempt.Message = ""
+	attempt.LatencyMS = 0
+
+	outbound, err := buildOutboundTransformer(channel, channelKey, protocol)
+	if err != nil {
+		return attempt, false, newProbeError(http.StatusBadRequest, "failed to build probe transformer: %s", sanitizeProbeMessage(err.Error(), channelKey.Key))
+	}
+	request, err := outbound.TransformRequest(ctx, newProbeLLMRequest(base.Model, protocol))
+	if err != nil {
+		return attempt, false, newProbeError(http.StatusBadRequest, "failed to build probe request: %s", sanitizeProbeMessage(err.Error(), channelKey.Key))
+	}
+	// 先写入认证头再应用渠道配置: 自定义 Header 不能覆盖认证等敏感头, 与转发链路保持一致。
+	request, err = httpclient.FinalizeAuthHeaders(request)
+	if err != nil {
+		return attempt, false, newProbeError(http.StatusBadRequest, "failed to apply probe authentication: %s", sanitizeProbeMessage(err.Error(), channelKey.Key))
+	}
+	if request.Headers == nil {
+		request.Headers = make(http.Header)
+	}
+	if err := applyChannelConfig(channel, request); err != nil {
+		return attempt, false, newProbeError(http.StatusBadRequest, "failed to apply channel config: %s", sanitizeProbeMessage(err.Error(), channelKey.Key))
+	}
+
 	startedAt := time.Now()
-	response, err := httpclient.NewHttpClientWithClient(httpClient).Do(probeCtx, request)
-	result.LatencyMS = time.Since(startedAt).Milliseconds()
-	result.CheckedAt = time.Now().UTC()
+	response, err := httpclient.NewHttpClientWithClient(httpClient).Do(ctx, request)
+	attempt.LatencyMS = time.Since(startedAt).Milliseconds()
+	attempt.CheckedAt = time.Now().UTC()
 	if err != nil {
 		var failure *httpclient.Error
 		if errors.As(err, &failure) {
-			result.StatusCode = failure.StatusCode
+			attempt.StatusCode = failure.StatusCode
 			message := fmt.Sprintf("upstream responded %s", failure.Status)
-			if snippet := sanitizeProbeMessage(string(failure.Body), selectedKey.Key); snippet != "" {
+			if snippet := sanitizeProbeMessage(string(failure.Body), channelKey.Key); snippet != "" {
 				message += ": " + snippet
 			}
-			result.Message = sanitizeProbeMessage(message, selectedKey.Key)
-			return result, nil
+			attempt.Message = sanitizeProbeMessage(message, channelKey.Key)
+			return attempt, isProtocolIncompatibilityError(err), nil
 		}
 		switch {
-		case errors.Is(err, context.DeadlineExceeded) || errors.Is(probeCtx.Err(), context.DeadlineExceeded):
-			result.Message = "probe request timed out"
-		case errors.Is(err, context.Canceled) || errors.Is(probeCtx.Err(), context.Canceled):
-			result.Message = "probe request canceled"
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+			attempt.Message = "probe request timed out"
+		case errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled):
+			attempt.Message = "probe request canceled"
 		default:
-			result.Message = sanitizeProbeMessage("probe request failed: "+err.Error(), selectedKey.Key)
+			attempt.Message = sanitizeProbeMessage("probe request failed: "+err.Error(), channelKey.Key)
 		}
-		return result, nil
+		return attempt, isProtocolIncompatibilityError(err), nil
 	}
-	result.StatusCode = response.StatusCode
+	attempt.StatusCode = response.StatusCode
 	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
-		result.OK = true
-		result.Message = ""
-		return result, nil
+		attempt.OK = true
+		attempt.Message = ""
+		return attempt, false, nil
 	}
 	status := fmt.Sprintf("%d", response.StatusCode)
 	if text := http.StatusText(response.StatusCode); text != "" {
 		status += " " + text
 	}
 	message := "upstream responded " + status
-	if snippet := sanitizeProbeMessage(string(response.Body), selectedKey.Key); snippet != "" {
+	if snippet := sanitizeProbeMessage(string(response.Body), channelKey.Key); snippet != "" {
 		message += ": " + snippet
 	}
-	result.Message = sanitizeProbeMessage(message, selectedKey.Key)
-	return result, nil
+	attempt.Message = sanitizeProbeMessage(message, channelKey.Key)
+	return attempt, isProtocolIncompatibilityStatus(response.StatusCode, string(response.Body)), nil
 }
 
 // isProbeProtocol 判断协议参数是否为单个受支持的协议位。

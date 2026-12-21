@@ -6,7 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"strings"
+	"syscall"
 
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/looplj/axonhub/llm"
@@ -16,6 +20,228 @@ import (
 	"github.com/looplj/axonhub/llm/transformer/openai"
 	"github.com/looplj/axonhub/llm/transformer/openai/responses"
 )
+
+// upstreamStatusError 保留流式透传路径的上游错误状态码与正文, 使自动协议回退能按状态判断端点不兼容。
+type upstreamStatusError struct {
+	StatusCode int
+	Status     string
+	Body       []byte
+}
+
+func (e *upstreamStatusError) Error() string {
+	if e == nil {
+		return "upstream request failed"
+	}
+	status := e.Status
+	if status == "" {
+		status = fmt.Sprintf("%d", e.StatusCode)
+	}
+	if len(e.Body) > 0 {
+		return fmt.Sprintf("upstream responded %s: %s", status, e.Body)
+	}
+	return "upstream responded " + status
+}
+
+// upstreamErrorStatus 从错误链中取出上游 HTTP 状态码与用于判定的文本。
+func upstreamErrorStatus(err error) (int, string) {
+	if err == nil {
+		return 0, ""
+	}
+	var httpErr *httpclient.Error
+	if errors.As(err, &httpErr) && httpErr != nil {
+		text := string(httpErr.Body)
+		if httpErr.Status != "" {
+			text = httpErr.Status + " " + text
+		}
+		return httpErr.StatusCode, text
+	}
+	var statusErr *upstreamStatusError
+	if errors.As(err, &statusErr) && statusErr != nil {
+		text := string(statusErr.Body)
+		if statusErr.Status != "" {
+			text = statusErr.Status + " " + text
+		}
+		return statusErr.StatusCode, text
+	}
+	var responseErr *llm.ResponseError
+	if errors.As(err, &responseErr) && responseErr != nil {
+		text := strings.Join([]string{
+			responseErr.Detail.Message,
+			responseErr.Detail.Code,
+			responseErr.Detail.Type,
+		}, " ")
+		return responseErr.StatusCode, text
+	}
+	return 0, ""
+}
+
+// isProtocolIncompatibilityStatus 判断 HTTP 状态是否表示协议/端点不兼容。
+// 404/405/415 明确指向端点或媒体类型不匹配; 400/422 需结合错误正文中的端点/路径/协议/格式线索判定。
+func isProtocolIncompatibilityStatus(status int, body string) bool {
+	switch status {
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnsupportedMediaType:
+		return true
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return messageIndicatesProtocolIncompatibility(body)
+	default:
+		return false
+	}
+}
+
+// messageIndicatesProtocolIncompatibility 判断错误文本是否明确描述端点/路径/协议/格式/内容类型不兼容。
+func messageIndicatesProtocolIncompatibility(text string) bool {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	if lower == "" {
+		return false
+	}
+	strongClues := []string{
+		"unsupported endpoint", "unknown endpoint", "invalid endpoint", "endpoint not found",
+		"no such endpoint", "endpoint not supported", "endpoint does not support",
+		"unexpected endpoint", "wrong endpoint", "endpoint mismatch",
+		"unsupported path", "unknown path", "invalid path", "path not found", "no such path",
+		"unexpected path", "wrong path",
+		"unsupported route", "unknown route", "invalid route", "no route",
+		"unsupported protocol", "protocol not supported", "invalid protocol", "unknown protocol",
+		"wrong protocol", "protocol mismatch",
+		"unsupported api", "unknown api", "invalid api format", "unsupported api format",
+		"unsupported format", "invalid format", "format not supported",
+		"unsupported content type", "invalid content type", "content-type", "content type",
+		"unsupported media type", "invalid media type",
+		"unrecognized request url", "invalid url", "unknown url",
+		"api format",
+		"only supported at", "only supported on", "not available at this endpoint",
+		"cannot post", "method not allowed",
+	}
+	for _, clue := range strongClues {
+		if strings.Contains(lower, clue) {
+			return true
+		}
+	}
+	subjects := []string{"endpoint", "path", "route", "protocol", "format", "content-type", "content type", "media type"}
+	cues := []string{"unsupported", "not supported", "does not support", "unknown", "invalid", "unrecognized", "not found", "not available", "only available", "mismatch", "wrong", "expected", "only supports", "only accepts"}
+	hasSubject := false
+	for _, subject := range subjects {
+		if strings.Contains(lower, subject) {
+			hasSubject = true
+			break
+		}
+	}
+	if !hasSubject {
+		return false
+	}
+	for _, cue := range cues {
+		if strings.Contains(lower, cue) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTimeoutOrCanceledError 判断错误是否由超时或取消引起; 这类错误不触发协议候选回退。
+func isTimeoutOrCanceledError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded") || strings.Contains(lower, "timed out")
+}
+
+// isConnectionLevelFailure 判断是否为非超时的连接级失败 (EOF/连接重置/拒绝等)。
+func isConnectionLevelFailure(err error) bool {
+	if err == nil || isTimeoutOrCanceledError(err) {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return !netErr.Timeout()
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"connection refused", "connection reset", "broken pipe", "unexpected eof",
+		"server closed", "connection closed", "connection lost",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return strings.HasSuffix(lower, " eof") || strings.HasSuffix(lower, ": eof") || strings.TrimSpace(lower) == "eof"
+}
+
+// isStreamProtocolFailure 判断流式转换在首个可提交事件前失败是否更像协议/格式不匹配。
+func isStreamProtocolFailure(err error) bool {
+	if errors.Is(err, llm.ErrStreamIncomplete) || errors.Is(err, llm.ErrEmptyResponse) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"upstream stream ended before first event",
+		"decode responses stream event",
+		"decode anthropic stream event",
+		"decode openai stream event",
+		"failed to unmarshal chat completion response",
+		"failed to unmarshal responses api response",
+		"failed to unmarshal anthropic response",
+		"failed to transform response",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// isProtocolIncompatibilityError 判断一次提交前失败是否明确由协议/端点不兼容导致, 可尝试下一个协议候选。
+// 401/403/429/5xx 与超时等非协议失败返回 false, 交由原有成员故障转移与冷却逻辑处理。
+func isProtocolIncompatibilityError(err error) bool {
+	if err == nil || isTimeoutOrCanceledError(err) {
+		return false
+	}
+	var inputVideoErr *videoInputError
+	if errors.As(err, &inputVideoErr) {
+		return false
+	}
+	var restoreVideoErr *videoRestoreError
+	if errors.As(err, &restoreVideoErr) {
+		return false
+	}
+	if errors.Is(err, transformer.ErrUnsupportedConversion) {
+		return true
+	}
+
+	status, text := upstreamErrorStatus(err)
+	if status != 0 {
+		// 转换后的上游错误正文可能只保留在包装文本里, 合并后一并判断 400/422 的协议线索。
+		if errText := err.Error(); !strings.Contains(text, errText) {
+			text += " " + errText
+		}
+		return isProtocolIncompatibilityStatus(status, text)
+	}
+	var responseErr *llm.ResponseError
+	if errors.As(err, &responseErr) && responseErr != nil &&
+		messageIndicatesProtocolIncompatibility(responseErr.Detail.Message) {
+		return true
+	}
+	if isConnectionLevelFailure(err) || isStreamProtocolFailure(err) {
+		return true
+	}
+	// 客户端入站校验失败不是协议候选问题; 其余转换层明确的不兼容文本可触发候选回退。
+	if !errors.Is(err, transformer.ErrInvalidRequest) && !errors.Is(err, transformer.ErrInvalidModel) &&
+		messageIndicatesProtocolIncompatibility(err.Error()) {
+		return true
+	}
+	return false
+}
 
 // buildPassthroughRequest 构造同协议透传的上游请求: 目标地址, 认证和请求体由渠道决定, 客户端的其余请求头和查询参数
 // 经 MergeInboundRequest 透传给上游, 其中认证类, 库自管类和逐跳类请求头会被丢弃以免覆盖渠道凭据。
