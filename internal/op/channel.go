@@ -83,6 +83,7 @@ func ChannelStatsList() []model.ChannelStats {
 			InSchedule:           channel.IsInScheduleAt(now),
 			EffectiveEnabled:     channel.IsAvailableAt(now),
 			NextScheduleChangeAt: nextScheduleChangeAt,
+			ProxyMissing:         IsChannelOrKeyProxyMissing(&channel),
 			Models:               models,
 			StatsMetrics:         channel.StatsMetrics,
 		})
@@ -135,7 +136,8 @@ func ChannelUpdate(detail *model.ChannelDetail, ctx context.Context) (*model.Cha
 			Select("name", "dialect", "enabled", "base_url",
 				"openai_chat_completion_path", "openai_response_path", "anthropic_message_path",
 				"openai_image_generation_path", "openai_image_edit_path", "openai_image_variation_path",
-				"proxy", "channel_proxy", "custom_header", "param_override", "match_regex", "auto_group",
+				"proxy", "channel_proxy", "proxy_mode", "proxy_target", "proxy_fallback",
+				"custom_header", "param_override", "match_regex", "auto_group",
 				"ws_mode",
 				"schedule_enabled", "schedule_start", "schedule_end", "schedule_days", "schedule_timezone",
 				"route_policy").
@@ -206,6 +208,25 @@ func normalizeChannelConfig(config model.ChannelConfig) (model.ChannelConfig, er
 	}
 
 	config.ChannelProxy = strings.TrimSpace(config.ChannelProxy)
+	if config.ProxyMode, err = model.NormalizeChannelProxyMode(config.ProxyMode); err != nil {
+		return config, err
+	}
+	config.ProxyTarget = strings.TrimSpace(config.ProxyTarget)
+	if config.ProxyMode == model.ProxyModeNode {
+		if _, _, err := model.ParseProxyTarget(config.ProxyTarget); err != nil {
+			return config, fmt.Errorf("invalid channel proxy_target: %w", err)
+		}
+	}
+	if config.ProxyFallback, err = model.NormalizeProxyFallback(config.ProxyFallback, false); err != nil {
+		return config, err
+	}
+	// 当显式使用新版 proxy_mode 时同步维护旧 proxy 布尔字段，保持展示与旧逻辑语义一致。
+	switch config.ProxyMode {
+	case model.ProxyModeDirect:
+		config.Proxy = false
+	case model.ProxyModeSystem, model.ProxyModeManual, model.ProxyModeNode:
+		config.Proxy = true
+	}
 	config.ParamOverride = strings.TrimSpace(config.ParamOverride)
 	config.MatchRegex = strings.TrimSpace(config.MatchRegex)
 	if config.WSMode, err = model.NormalizeChannelWSMode(config.WSMode); err != nil {
@@ -242,6 +263,19 @@ func normalizeChannelDetail(detail *model.ChannelDetail) error {
 		detail.Keys[i].Key = strings.TrimSpace(detail.Keys[i].Key)
 		if detail.Keys[i].MaxConcurrency < 0 {
 			return fmt.Errorf("channel key %q max_concurrency must be non-negative", detail.Keys[i].Name)
+		}
+		if detail.Keys[i].ProxyMode, err = model.NormalizeKeyProxyMode(detail.Keys[i].ProxyMode); err != nil {
+			return fmt.Errorf("channel key %q: %w", detail.Keys[i].Name, err)
+		}
+		detail.Keys[i].ProxyURL = strings.TrimSpace(detail.Keys[i].ProxyURL)
+		detail.Keys[i].ProxyTarget = strings.TrimSpace(detail.Keys[i].ProxyTarget)
+		if detail.Keys[i].ProxyMode == model.ProxyModeNode {
+			if _, _, err := model.ParseProxyTarget(detail.Keys[i].ProxyTarget); err != nil {
+				return fmt.Errorf("channel key %q invalid proxy_target: %w", detail.Keys[i].Name, err)
+			}
+		}
+		if detail.Keys[i].ProxyFallback, err = model.NormalizeProxyFallback(detail.Keys[i].ProxyFallback, true); err != nil {
+			return fmt.Errorf("channel key %q: %w", detail.Keys[i].Name, err)
 		}
 	}
 	for i := range detail.Models {
@@ -683,12 +717,20 @@ func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyCon
 	for _, requestedKey := range requested {
 		if current, ok := existingByName[requestedKey.Name]; ok {
 			if current.Key != requestedKey.Key || current.Enabled != requestedKey.Enabled ||
-				current.MaxConcurrency != requestedKey.MaxConcurrency {
+				current.MaxConcurrency != requestedKey.MaxConcurrency ||
+				current.ProxyMode != requestedKey.ProxyMode ||
+				current.ProxyURL != requestedKey.ProxyURL ||
+				current.ProxyTarget != requestedKey.ProxyTarget ||
+				current.ProxyFallback != requestedKey.ProxyFallback {
 				if err := tx.Model(&model.ChannelKey{}).Where("id = ?", current.ID).
 					Updates(map[string]any{
 						"key":             requestedKey.Key,
 						"enabled":         requestedKey.Enabled,
 						"max_concurrency": requestedKey.MaxConcurrency,
+						"proxy_mode":      requestedKey.ProxyMode,
+						"proxy_url":       requestedKey.ProxyURL,
+						"proxy_target":    requestedKey.ProxyTarget,
+						"proxy_fallback":  requestedKey.ProxyFallback,
 					}).Error; err != nil {
 					return fmt.Errorf("failed to update channel key: %w", err)
 				}

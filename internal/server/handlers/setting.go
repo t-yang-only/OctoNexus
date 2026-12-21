@@ -46,6 +46,12 @@ func getSettingList(c *gin.Context) {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// singbox_auth_password 与 jwt_secret 属于内部机密，列表接口脱敏不回显明文。
+	for i := range settings {
+		if settings[i].Key == model.SettingKeySingboxAuthPassword {
+			settings[i].Value = ""
+		}
+	}
 	resp.Success(c, settings)
 }
 
@@ -53,6 +59,10 @@ func setSetting(c *gin.Context) {
 	var setting model.Setting
 	if err := c.ShouldBindJSON(&setting); err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if setting.Key == model.SettingKeySingboxAuthPassword {
+		resp.Error(c, http.StatusBadRequest, "singbox_auth_password is managed automatically")
 		return
 	}
 	if err := setting.Validate(); err != nil {
@@ -208,6 +218,10 @@ func importDB(c *gin.Context) {
 	if err := op.InitCache(); err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// 导入备份后重新同步代理订阅缓存与 sing-box 引擎（若备份中的二进制路径失效会自动回退探测）。
+	if err := op.ProxyPoolInit(c.Request.Context()); err != nil {
+		log.Warnf("proxy pool resync after db import failed: %v", err)
 	}
 
 	resp.Success(c, result)

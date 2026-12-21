@@ -293,7 +293,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			totalAttempts++
 			upstreamAttempts++
 
-			httpClient, closeIdle, clientErr := resolveUpstreamClient(channel)
+			httpClient, closeIdle, clientErr := resolveUpstreamClient(channel, channelKey)
 			if clientErr != nil {
 				cancelRound()
 				releaseRouteProbe(group, item.ID)

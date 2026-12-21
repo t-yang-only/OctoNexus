@@ -280,23 +280,10 @@ func FetchProviderBalance(ctx context.Context, provider, baseURL, key string, cl
 	return balance, used, total, currency, nil
 }
 
-// resolveBalanceHTTPClient 按渠道代理配置取得余额查询使用的客户端, 与转发链路保持同一套直连/应用代理/渠道专用代理口径。
-// 第二个返回值非 nil 时为渠道专用代理新建的独占客户端, 用完须调用以归还空闲连接。
-func resolveBalanceHTTPClient(channel model.Channel) (*http.Client, func(), error) {
-	switch {
-	case !channel.Proxy:
-		client, err := rhttp.Direct()
-		return client, nil, err
-	case channel.ChannelProxy == "":
-		client, err := rhttp.Proxy()
-		return client, nil, err
-	default:
-		client, err := rhttp.New(channel.ChannelProxy)
-		if err != nil {
-			return nil, nil, err
-		}
-		return client, client.CloseIdleConnections, nil
-	}
+// resolveBalanceHTTPClient 按「Key 级 > 渠道级 > 全局系统代理 > 直连」解析余额查询客户端，
+// 同渠道不同 Key 各自走独立出口，绝不按 channel.ID 共享。
+func resolveBalanceHTTPClient(channel model.Channel, key *model.ChannelKey) (*http.Client, func(), error) {
+	return ResolveChannelHTTPClient(channel, key)
 }
 
 // ChannelBalances 查询指定渠道下全部凭据的余额, 按凭据名称定序返回。
@@ -339,16 +326,19 @@ func ChannelBalances(ctx context.Context, channelID int) ([]model.ChannelBalance
 	}
 
 	hasEnabledKey := false
+	hasKeyProxyOverride := false
 	for _, channelKey := range keys {
 		if channelKey.Enabled {
 			hasEnabledKey = true
-			break
+			if channelKey.ProxyMode != "" && channelKey.ProxyMode != model.ProxyModeInherit {
+				hasKeyProxyOverride = true
+			}
 		}
 	}
-	var client *http.Client
-	if hasEnabledKey {
+	var sharedClient *http.Client
+	if hasEnabledKey && !hasKeyProxyOverride {
 		var closeIdle func()
-		client, closeIdle, err = resolveBalanceHTTPClient(channel)
+		sharedClient, closeIdle, err = resolveBalanceHTTPClient(channel, nil)
 		if err != nil {
 			// 代理配置错误可能带出代理地址中的凭据, 不透传底层错误文本。
 			return nil, fmt.Errorf("failed to resolve channel proxy client")
@@ -376,10 +366,25 @@ func ChannelBalances(ctx context.Context, channelID int) ([]model.ChannelBalance
 		wg.Add(1)
 		go func(index int, key model.ChannelKey, item model.ChannelBalance) {
 			defer wg.Done()
-			balance, used, total, currency, fetchErr := FetchProviderBalance(ctx, provider, channel.BaseURL, key.Key, client)
+			keyClient := sharedClient
+			if keyClient == nil {
+				var closeIdle func()
+				var clientErr error
+				keyClient, closeIdle, clientErr = resolveBalanceHTTPClient(channel, &key)
+				if clientErr != nil {
+					item.CheckedAt = time.Now().Unix()
+					item.Message = SanitizeProxyText(clientErr.Error(), key.Key)
+					results[index] = item
+					return
+				}
+				if closeIdle != nil {
+					defer closeIdle()
+				}
+			}
+			balance, used, total, currency, fetchErr := FetchProviderBalance(ctx, provider, channel.BaseURL, key.Key, keyClient)
 			item.CheckedAt = time.Now().Unix()
 			if fetchErr != nil {
-				item.Message = sanitizeBalanceMessage(fetchErr.Error(), key.Key)
+				item.Message = sanitizeBalanceMessage(SanitizeProxyText(fetchErr.Error()), key.Key)
 				results[index] = item
 				return
 			}

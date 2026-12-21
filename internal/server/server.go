@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/conf"
 	_ "github.com/bestruirui/octopus/internal/server/handlers"
@@ -49,6 +51,9 @@ func Start() error {
 	return nil
 }
 
+// Close 优雅排空在途 HTTP/SSE 请求（最多等待 25 秒，小于 systemd TimeoutStopSec=45），随后再交由上层停止 sing-box。
 func Close() error {
-	return httpSrv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return httpSrv.Shutdown(ctx)
 }

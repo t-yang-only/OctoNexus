@@ -65,6 +65,9 @@ type ChannelConfig struct {
 	OpenAIImageVariationPath  string         `json:"openai_image_variation_path" gorm:"column:openai_image_variation_path;default:/v1/images/variations"`    // OpenAI 图片变体请求路径; 留空由后端填默认路径。
 	Proxy                     bool           `json:"proxy" gorm:"default:false"`                                                                             // 是否使用代理。
 	ChannelProxy              string         `json:"channel_proxy"`                                                                                          // 渠道专用代理地址; 留空表示不用渠道专用代理。
+	ProxyMode                 string         `json:"proxy_mode,omitempty" gorm:"type:varchar(16);not null;default:''"`                                       // 代理模式: 空(兼容旧字段) / direct / system / manual / node。
+	ProxyTarget               string         `json:"proxy_target,omitempty" gorm:"type:varchar(64);not null;default:''"`                                     // 当 proxy_mode=node 时绑定的节点或容灾组(node:<key> / group:<key>)。
+	ProxyFallback             string         `json:"proxy_fallback,omitempty" gorm:"type:varchar(16);not null;default:'fail'"`                               // 节点失效降级策略: fail(默认) / group / direct。
 	CustomHeader              []CustomHeader `json:"custom_header" gorm:"serializer:json"`                                                                   // 追加到上游请求的 Header。
 	ParamOverride             string         `json:"param_override"`                                                                                         // 请求参数覆盖配置; 留空表示不覆盖。
 	WSMode                    string         `json:"ws_mode" gorm:"type:varchar(16);not null;default:'auto'"`                                                // 上游 Responses WebSocket 传输模式; auto 优先 WS 失败回退 HTTP, off 仅 HTTP。
@@ -94,6 +97,10 @@ type ChannelKeyConfig struct {
 	Key            string `json:"key" gorm:"not null"`                                        // 上游访问凭据。
 	Enabled        bool   `json:"enabled" gorm:"default:true"`                                // 是否可用, 禁用后不参与选路但保留统计。
 	MaxConcurrency int    `json:"max_concurrency" gorm:"default:0" binding:"omitempty,min=0"` // 单凭据最大在途并发数; 0 表示不限制, 达到上限后请求按分组顺位溢出。
+	ProxyMode      string `json:"proxy_mode,omitempty" gorm:"type:varchar(16);not null;default:'inherit'"`      // Key 级代理模式: inherit(继承渠道) / direct / system / manual / node。
+	ProxyURL       string `json:"proxy_url,omitempty" gorm:"type:varchar(512);not null;default:''"`             // Key 级手动代理地址(仅 proxy_mode=manual 时生效)。
+	ProxyTarget    string `json:"proxy_target,omitempty" gorm:"type:varchar(64);not null;default:''"`           // Key 级绑定的订阅节点或容灾组(仅 proxy_mode=node 时生效)。
+	ProxyFallback  string `json:"proxy_fallback,omitempty" gorm:"type:varchar(16);not null;default:'inherit'"`  // Key 级降级策略: inherit / fail / group / direct。
 }
 
 // 渠道下的一份上游凭据; 不同凭据通常对应不同的额度与计费。
@@ -174,6 +181,7 @@ type ChannelStats struct {
 	InSchedule           bool                `json:"in_schedule"`             // 当前时刻是否处于定时窗口内, 不考虑总开关。
 	EffectiveEnabled     bool                `json:"effective_enabled"`       // 当前时刻实际是否可用: 总开关启用且处于定时窗口内。
 	NextScheduleChangeAt *int64              `json:"next_schedule_change_at"` // 下一次定时窗口开闭切换时间, Unix 毫秒; 未启用或配置非法时为 null。
+	ProxyMissing         bool                `json:"proxy_missing,omitempty"` // 渠道或其启用凭据绑定的订阅节点/容灾组已失效时为真。
 	Models               []ChannelModelStats `json:"models"`                  // 该渠道各模型的独立统计, 恒为数组; 长度即渠道的模型个数。
 	StatsMetrics                             // 渠道自身的累计统计。
 }

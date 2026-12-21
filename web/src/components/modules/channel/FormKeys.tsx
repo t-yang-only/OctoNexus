@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertCircle,
+    AlertTriangle,
     Check,
     ChevronDown,
     Gauge,
+    Globe,
     Loader2,
     Pencil,
     Plus,
@@ -20,6 +22,8 @@ import {
     probeChannelKeyConcurrency,
     type ChannelConcurrencyProbeResult,
 } from '@/api/channel';
+import { useProxyNodes } from '@/api/proxy';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -27,6 +31,7 @@ import { Switch } from '@/components/ui/switch';
 import { IconButton } from '@/components/common/IconButton';
 import { cn } from '@/lib/utils';
 import { ChannelBalancePanel } from './ChannelBalancePanel';
+import { ProxySelector, resolveProxyTargetSummary } from './ProxySelector';
 import { useModelProbe } from './probe';
 import { grantKey, toChannelConfig, type ChannelFormState } from './state';
 
@@ -115,9 +120,19 @@ export function FormKeys({ state, setState, channelId }: {
     channelId?: number; // 仅编辑已保存渠道时传入，新建态不查询余额。
 }) {
     const t = useTranslations('channel.form');
+    const tProxy = useTranslations('proxy.selector');
+    const { data: proxyPool } = useProxyNodes(true);
     const { probe, pendingKey } = useModelProbe();
     const [editing, setEditing] = useState<number | null>(null);
-    const [draft, setDraft] = useState({ name: '', key: '', max_concurrency: '0' });
+    const [draft, setDraft] = useState({
+        name: '',
+        key: '',
+        max_concurrency: '0',
+        proxy_mode: 'inherit',
+        proxy_url: '',
+        proxy_target: '',
+        proxy_fallback: 'inherit',
+    });
     const [maxProbe, setMaxProbe] = useState<number>(10);
     const [selectedModel, setSelectedModel] = useState<string>(''); // 空串表示自动优先选便宜对话模型。
     const [modelPickerOpen, setModelPickerOpen] = useState(false);
@@ -168,7 +183,16 @@ export function FormKeys({ state, setState, channelId }: {
         setState({
             ...state,
             keys: state.keys.map((k, i) => (i === index
-                ? { ...k, name, key: draft.key.trim(), max_concurrency: Math.max(0, Math.trunc(Number(draft.max_concurrency) || 0)) }
+                ? {
+                    ...k,
+                    name,
+                    key: draft.key.trim(),
+                    max_concurrency: Math.max(0, Math.trunc(Number(draft.max_concurrency) || 0)),
+                    proxy_mode: draft.proxy_mode || 'inherit',
+                    proxy_url: draft.proxy_url.trim(),
+                    proxy_target: draft.proxy_target.trim(),
+                    proxy_fallback: draft.proxy_fallback || 'inherit',
+                }
                 : k)),
             grants: name === previous ? state.grants : renameGrants(previous, name),
         });
@@ -203,8 +227,31 @@ export function FormKeys({ state, setState, channelId }: {
         // 名称在渠道内唯一, 递增取一个未占用的默认名。
         let n = state.keys.length + 1;
         while (state.keys.some((k) => k.name === `key-${n}`)) n += 1;
-        setState({ ...state, keys: [...state.keys, { name: `key-${n}`, key: '', enabled: true, max_concurrency: 0 }] });
-        setDraft({ name: `key-${n}`, key: '', max_concurrency: '0' });
+        setState({
+            ...state,
+            keys: [
+                ...state.keys,
+                {
+                    name: `key-${n}`,
+                    key: '',
+                    enabled: true,
+                    max_concurrency: 0,
+                    proxy_mode: 'inherit',
+                    proxy_url: '',
+                    proxy_target: '',
+                    proxy_fallback: 'inherit',
+                },
+            ],
+        });
+        setDraft({
+            name: `key-${n}`,
+            key: '',
+            max_concurrency: '0',
+            proxy_mode: 'inherit',
+            proxy_url: '',
+            proxy_target: '',
+            proxy_fallback: 'inherit',
+        });
         setEditing(state.keys.length);
     };
 
@@ -444,39 +491,61 @@ export function FormKeys({ state, setState, channelId }: {
 
                     if (editing === index) {
                         return (
-                            <div key={index} className="flex items-center gap-2 rounded-xl border border-border p-2">
-                                <Input
-                                    value={draft.name}
-                                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                                    placeholder={t('keyName')}
-                                    className="h-9 w-32 rounded-lg"
+                            <div key={index} className="space-y-2 rounded-2xl border border-primary/35 bg-muted/20 p-2.5">
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        value={draft.name}
+                                        onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                                        placeholder={t('keyName')}
+                                        className="h-9 w-32 rounded-lg"
+                                    />
+                                    <Input
+                                        value={draft.key}
+                                        onChange={(e) => setDraft({ ...draft, key: e.target.value })}
+                                        placeholder={t('apiKey')}
+                                        className="h-9 min-w-28 flex-1 rounded-lg"
+                                    />
+                                    <Input
+                                        type="number"
+                                        min={0}
+                                        value={draft.max_concurrency}
+                                        onChange={(e) => setDraft({ ...draft, max_concurrency: e.target.value })}
+                                        placeholder={t('keyMaxConcurrencyPlaceholder')}
+                                        title={t('keyMaxConcurrency')}
+                                        className="h-9 w-24 rounded-lg"
+                                    />
+                                    <IconButton
+                                        onClick={() => commit(index)}
+                                        disabled={!draft.name.trim()}
+                                        className="size-9"
+                                        tip={t('save')}
+                                    >
+                                        <Check className="size-4" />
+                                    </IconButton>
+                                </div>
+                                <ProxySelector
+                                    level="key"
+                                    compact
+                                    mode={draft.proxy_mode}
+                                    manualUrl={draft.proxy_url}
+                                    target={draft.proxy_target}
+                                    fallback={draft.proxy_fallback}
+                                    onChange={(patch) => setDraft((prev) => ({
+                                        ...prev,
+                                        proxy_mode: patch.proxy_mode ?? prev.proxy_mode,
+                                        proxy_url: patch.proxy_url ?? prev.proxy_url,
+                                        proxy_target: patch.proxy_target ?? prev.proxy_target,
+                                        proxy_fallback: patch.proxy_fallback ?? prev.proxy_fallback,
+                                    }))}
                                 />
-                                <Input
-                                    value={draft.key}
-                                    onChange={(e) => setDraft({ ...draft, key: e.target.value })}
-                                    placeholder={t('apiKey')}
-                                    className="h-9 min-w-28 flex-1 rounded-lg"
-                                />
-                                <Input
-                                    type="number"
-                                    min={0}
-                                    value={draft.max_concurrency}
-                                    onChange={(e) => setDraft({ ...draft, max_concurrency: e.target.value })}
-                                    placeholder={t('keyMaxConcurrencyPlaceholder')}
-                                    title={t('keyMaxConcurrency')}
-                                    className="h-9 w-24 rounded-lg"
-                                />
-                                <IconButton
-                                    onClick={() => commit(index)}
-                                    disabled={!draft.name.trim()}
-                                    className="size-9"
-                                    tip={t('save')}
-                                >
-                                    <Check className="size-4" />
-                                </IconButton>
                             </div>
                         );
                     }
+
+                    const keyProxyMode = channelKey.proxy_mode || 'inherit';
+                    const keyProxySummary = keyProxyMode === 'node'
+                        ? resolveProxyTargetSummary(channelKey.proxy_target, proxyPool?.nodes ?? [], proxyPool?.groups ?? [])
+                        : null;
 
                     return (
                         <div key={index} className="space-y-1.5 rounded-2xl border border-border/80 bg-background/35 px-3 py-2 dark:bg-white/[0.02]">
@@ -543,6 +612,10 @@ export function FormKeys({ state, setState, channelId }: {
                                             name: channelKey.name,
                                             key: channelKey.key,
                                             max_concurrency: String(channelKey.max_concurrency ?? 0),
+                                            proxy_mode: channelKey.proxy_mode || 'inherit',
+                                            proxy_url: channelKey.proxy_url || '',
+                                            proxy_target: channelKey.proxy_target || '',
+                                            proxy_fallback: channelKey.proxy_fallback || 'inherit',
                                         });
                                         setEditing(index);
                                     }}
@@ -559,6 +632,32 @@ export function FormKeys({ state, setState, channelId }: {
                                     <Trash2 className="size-4" />
                                 </IconButton>
                             </div>
+
+                            {keyProxyMode !== 'inherit' && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                    {keyProxySummary?.missing ? (
+                                        <Badge
+                                            variant="outline"
+                                            className="h-5 gap-1 border-amber-500/40 bg-amber-500/15 px-1.5 text-[10px] text-amber-600 dark:text-amber-300"
+                                        >
+                                            <AlertTriangle className="size-3" />
+                                            {tProxy('missingBadge')}: {keyProxySummary.label}
+                                        </Badge>
+                                    ) : (
+                                        <Badge
+                                            variant="outline"
+                                            className="h-5 gap-1 border-border/70 bg-muted/40 px-1.5 text-[10px] text-muted-foreground"
+                                        >
+                                            <Globe className="size-3 text-primary" />
+                                            {keyProxyMode === 'node'
+                                                ? (keyProxySummary?.label || channelKey.proxy_target || tProxy('mode.node'))
+                                                : keyProxyMode === 'manual'
+                                                    ? (channelKey.proxy_url || tProxy('mode.manual'))
+                                                    : tProxy(`mode.${keyProxyMode}`)}
+                                        </Badge>
+                                    )}
+                                </div>
+                            )}
 
                             {isProbingThis && (
                                 <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-xs">

@@ -27,6 +27,10 @@ export type ChannelKey = {
     key: string;
     enabled: boolean;
     max_concurrency?: number; // 单 Key 并发上限；0 表示不限。
+    proxy_mode?: string;      // inherit | direct | system | manual | node
+    proxy_url?: string;       // Key 级手动代理地址
+    proxy_target?: string;    // node:<key> | group:<key>
+    proxy_fallback?: string;  // inherit | fail | group | direct
 };
 
 // ChannelGrant 是渠道内的一条上游授权：指定模型使用指定凭据时支持的协议集合，也是转发的最小单位。
@@ -99,6 +103,9 @@ export type ChannelDetail = {
     custom_header: CustomHeader[];
     param_override: string;
     channel_proxy: string;
+    proxy_mode?: string;      // '' | direct | system | manual | node
+    proxy_target?: string;    // node:<key> | group:<key>
+    proxy_fallback?: string;  // fail | group | direct
     match_regex: string;
     auto_group?: number;
     // 定时可用窗口：总开关 enabled 仍是主开关，窗口只在其打开时进一步限制可用性。
@@ -138,6 +145,7 @@ export type ChannelStats = StatsMetrics & {
     in_schedule: boolean; // 当前时刻是否处于定时窗口内，不考虑总开关。
     effective_enabled: boolean; // 当前时刻实际是否可用：总开关启用且处于定时窗口内。
     next_schedule_change_at: number | null; // 下一次定时窗口开闭切换时间，Unix 毫秒；未启用或配置非法时为 null。
+    proxy_missing?: boolean; // 渠道或启用凭据绑定的订阅节点/容灾组已失效。
     models: ChannelModelStats[];
 };
 
@@ -166,6 +174,7 @@ export type ChannelStatsFormatted = {
     in_schedule: boolean;
     effective_enabled: boolean;
     next_schedule_change_at: number | null;
+    proxy_missing: boolean;
     models: ChannelModelStatsFormatted[];
     formatted: StatsMetricsFormatted;
 };
@@ -290,6 +299,7 @@ const channelStatsFormattedQueryOptions = queryOptions({
         in_schedule: item.in_schedule ?? true,
         effective_enabled: item.effective_enabled ?? item.enabled,
         next_schedule_change_at: item.next_schedule_change_at ?? null,
+        proxy_missing: item.proxy_missing ?? false,
         models: item.models.map((channelModel) => ({
             model_id: channelModel.model_id,
             model_name: channelModel.model_name,

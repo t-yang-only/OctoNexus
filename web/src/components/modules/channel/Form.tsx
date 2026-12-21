@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { FormGrants } from './FormGrants';
 import { FormKeys } from './FormKeys';
+import { ProxySelector } from './ProxySelector';
 import { IconButton } from '@/components/common/IconButton';
 import { useSettingStore } from '@/stores/setting';
 import {
@@ -282,15 +283,29 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
                                 </div>
                             ))}
                             <div className="flex flex-wrap items-center gap-6">
-                                {([['enabled', t('enabled')], ['proxy', t('proxy')]] as const).map(([field, label]) => (
-                                    <label key={field} className="flex items-center gap-2 cursor-pointer">
-                                        <Switch
-                                            checked={state[field]}
-                                            onCheckedChange={(checked) => setState({ ...state, [field]: checked })}
-                                        />
-                                        <span className="text-sm">{label}</span>
-                                    </label>
-                                ))}
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <Switch
+                                        checked={state.enabled}
+                                        onCheckedChange={(checked) => setState({ ...state, enabled: checked })}
+                                    />
+                                    <span className="text-sm">{t('enabled')}</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <Switch
+                                        checked={state.proxy_mode !== 'direct'}
+                                        onCheckedChange={(checked) => {
+                                            const nextMode = checked
+                                                ? (state.proxy_target.trim()
+                                                    ? 'node'
+                                                    : state.channel_proxy.trim()
+                                                        ? 'manual'
+                                                        : 'system')
+                                                : 'direct';
+                                            setState({ ...state, proxy: checked, proxy_mode: nextMode });
+                                        }}
+                                    />
+                                    <span className="text-sm">{t('proxy')}</span>
+                                </label>
                             </div>
                         </div>
                     )}
@@ -400,20 +415,33 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
 
                     {step === 'advanced' && (
                         <div className="space-y-4 pt-2">
-                            {([
-                                ['channel_proxy', t('channelProxy')],
-                                ['match_regex', t('matchRegex')],
-                            ] as const).map(([field, label]) => (
-                                <div key={field} className="space-y-2">
-                                    <Label htmlFor={`${idPrefix}-${field}`}>{label}</Label>
-                                    <Input
-                                        id={`${idPrefix}-${field}`}
-                                        value={state[field]}
-                                        onChange={(e) => setState({ ...state, [field]: e.target.value })}
-                                        className="rounded-xl"
-                                    />
-                                </div>
-                            ))}
+                            <ProxySelector
+                                level="channel"
+                                mode={state.proxy_mode}
+                                manualUrl={state.channel_proxy}
+                                target={state.proxy_target}
+                                fallback={state.proxy_fallback}
+                                onChange={(patch) => {
+                                    const nextMode = patch.proxy_mode ?? state.proxy_mode;
+                                    setState({
+                                        ...state,
+                                        proxy: nextMode !== 'direct',
+                                        proxy_mode: nextMode,
+                                        channel_proxy: patch.proxy_url ?? state.channel_proxy,
+                                        proxy_target: patch.proxy_target ?? state.proxy_target,
+                                        proxy_fallback: patch.proxy_fallback ?? state.proxy_fallback,
+                                    });
+                                }}
+                            />
+                            <div className="space-y-2">
+                                <Label htmlFor={`${idPrefix}-match_regex`}>{t('matchRegex')}</Label>
+                                <Input
+                                    id={`${idPrefix}-match_regex`}
+                                    value={state.match_regex}
+                                    onChange={(e) => setState({ ...state, match_regex: e.target.value })}
+                                    className="rounded-xl"
+                                />
+                            </div>
                             <div className="space-y-2">
                                 <Label htmlFor={`${idPrefix}-param-override`}>{t('paramOverride')}</Label>
                                 <textarea

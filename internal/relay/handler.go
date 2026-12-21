@@ -311,9 +311,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					var attemptErr error
 					// 客户端与渠道协议一致时直接透传, 其余组合通过 pipeline 转换并保留视频内容。
 					if candidate.passthrough {
-						attemptResult, attemptErr = sendPassthrough(roundCtx, format, raw, channel, candidate.outbound, metadata.Streaming, channelModel.Name, onOutboundRequest, capture)
+						attemptResult, attemptErr = sendPassthrough(roundCtx, format, raw, channel, channelKey, candidate.outbound, metadata.Streaming, channelModel.Name, onOutboundRequest, capture)
 					} else {
-						attemptResult, attemptErr = sendConverted(roundCtx, format, raw, channel, candidate.outbound, metadata.Streaming, onOutboundRequest, capture)
+						attemptResult, attemptErr = sendConverted(roundCtx, format, raw, channel, channelKey, candidate.outbound, metadata.Streaming, onOutboundRequest, capture)
 					}
 					// 上游调用返回即结束首响应等待; Stop 失败说明已到期, 主动取消可避免等待异步回调完成。
 					if !timeoutTimer.Stop() {

@@ -26,11 +26,23 @@ export type ChannelFormState = {
     openai_image_edit_path: string;
     openai_image_variation_path: string;
     auto_group: number;
-    keys: { name: string; key: string; enabled: boolean; max_concurrency: number }[];
+    keys: {
+        name: string;
+        key: string;
+        enabled: boolean;
+        max_concurrency: number;
+        proxy_mode: string;
+        proxy_url: string;
+        proxy_target: string;
+        proxy_fallback: string;
+    }[];
     models: string[];
     grants: Map<string, number>; // 键为 grantKey(模型名, 凭据名), 值为 Protocol 位掩码。
     custom_header: ChannelDetail['custom_header'];
     channel_proxy: string;
+    proxy_mode: string;
+    proxy_target: string;
+    proxy_fallback: string;
     param_override: string;
     match_regex: string;
     schedule_enabled: boolean;
@@ -67,6 +79,9 @@ export const emptyFormState: ChannelFormState = {
     grants: new Map(),
     custom_header: [],
     channel_proxy: '',
+    proxy_mode: 'direct',
+    proxy_target: '',
+    proxy_fallback: 'fail',
     param_override: '',
     match_regex: '',
     schedule_enabled: false,
@@ -87,6 +102,17 @@ function toClockInput(value: string | undefined): string {
 }
 
 export function fromChannel(channel: ChannelDetail): ChannelFormState {
+    // 兼容历史旧渠道：proxy_mode 为空时按旧 proxy / channel_proxy 字段回显，绝不丢原值。
+    let resolvedProxyMode = (channel.proxy_mode ?? '').trim();
+    if (!resolvedProxyMode) {
+        if (!channel.proxy) {
+            resolvedProxyMode = 'direct';
+        } else if ((channel.channel_proxy ?? '').trim()) {
+            resolvedProxyMode = 'manual';
+        } else {
+            resolvedProxyMode = 'system';
+        }
+    }
     return {
         name: channel.name,
         dialect: channel.dialect,
@@ -100,16 +126,23 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         openai_image_edit_path: channel.openai_image_edit_path || '/v1/images/edits',
         openai_image_variation_path: channel.openai_image_variation_path || '/v1/images/variations',
         auto_group: channel.auto_group ?? 0,
-        keys: channel.keys.map(({ name, key, enabled, max_concurrency }) => ({
+        keys: channel.keys.map(({ name, key, enabled, max_concurrency, proxy_mode, proxy_url, proxy_target, proxy_fallback }) => ({
             name,
             key,
             enabled,
             max_concurrency: max_concurrency ?? 0,
+            proxy_mode: (proxy_mode ?? '').trim() || 'inherit',
+            proxy_url: proxy_url ?? '',
+            proxy_target: proxy_target ?? '',
+            proxy_fallback: (proxy_fallback ?? '').trim() || 'inherit',
         })),
         models: [...channel.models],
         grants: new Map(channel.grants.map((g) => [grantKey(g.model_name, g.key_name), g.protocols])),
         custom_header: channel.custom_header,
         channel_proxy: channel.channel_proxy,
+        proxy_mode: resolvedProxyMode,
+        proxy_target: channel.proxy_target ?? '',
+        proxy_fallback: (channel.proxy_fallback ?? '').trim() || 'fail',
         param_override: channel.param_override,
         match_regex: channel.match_regex,
         schedule_enabled: channel.schedule_enabled ?? false,
@@ -163,9 +196,12 @@ export function toChannelConfig(state: ChannelFormState) {
         openai_image_edit_path: state.openai_image_edit_path.trim(),
         openai_image_variation_path: state.openai_image_variation_path.trim(),
         auto_group: state.auto_group,
-        proxy: state.proxy,
+        proxy: state.proxy_mode !== 'direct',
         custom_header: state.custom_header.filter((h) => h.header_key.trim() && h.header_value !== ''),
         channel_proxy: state.channel_proxy.trim(),
+        proxy_mode: state.proxy_mode || 'direct',
+        proxy_target: state.proxy_target.trim(),
+        proxy_fallback: state.proxy_fallback || 'fail',
         param_override: state.param_override.trim(),
         match_regex: state.match_regex.trim(),
         schedule_enabled: state.schedule_enabled,
@@ -184,11 +220,15 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
     const detail: ChannelDetail = {
         ...toChannelConfig(state),
         id,
-        keys: state.keys.map(({ name, key, enabled, max_concurrency }) => ({
+        keys: state.keys.map(({ name, key, enabled, max_concurrency, proxy_mode, proxy_url, proxy_target, proxy_fallback }) => ({
             name: name.trim(),
             key: key.trim(),
             enabled,
             max_concurrency: Math.max(0, Math.trunc(Number(max_concurrency) || 0)),
+            proxy_mode: proxy_mode || 'inherit',
+            proxy_url: proxy_url.trim(),
+            proxy_target: proxy_target.trim(),
+            proxy_fallback: proxy_fallback || 'inherit',
         })),
         models: [...state.models],
         grants: [...state.grants]

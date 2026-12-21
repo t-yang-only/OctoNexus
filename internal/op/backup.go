@@ -106,6 +106,12 @@ func DBExportAllWithOptions(ctx context.Context, opts DBExportOptions) (*model.D
 	if err := conn.Find(&d.SiteChannelBindings).Error; err != nil {
 		return nil, fmt.Errorf("export site_channel_bindings: %w", err)
 	}
+	if err := conn.Find(&d.ProxySubscriptions).Error; err != nil {
+		return nil, fmt.Errorf("export proxy_subscriptions: %w", err)
+	}
+	if err := conn.Find(&d.ProxyNodes).Error; err != nil {
+		return nil, fmt.Errorf("export proxy_nodes: %w", err)
+	}
 
 	if opts.IncludeStats {
 		if err := conn.Find(&d.StatsTotal).Error; err != nil {
@@ -320,6 +326,17 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 			return fmt.Errorf("import site_channel_bindings: %w", err)
 		} else {
 			res.RowsAffected["site_channel_bindings"] = n
+		}
+
+		subIDMap, subCount, err := importProxySubscriptions(tx, dump.ProxySubscriptions)
+		if err != nil {
+			return err
+		}
+		res.RowsAffected["proxy_subscriptions"] = subCount
+		if n, err := importProxyNodes(tx, dump.ProxyNodes, subIDMap); err != nil {
+			return err
+		} else {
+			res.RowsAffected["proxy_nodes"] = n
 		}
 
 		if n, err := createUpsertAll(tx, dump.StatsTotal, []clause.Column{{Name: "id"}}); err != nil {

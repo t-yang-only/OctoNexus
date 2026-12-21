@@ -28,6 +28,9 @@ type DBDump struct {
 	SiteModels          []SiteModel          `json:"site_models,omitempty"`           // 站点模型及路由数据。
 	SiteChannelBindings []SiteChannelBinding `json:"site_channel_bindings,omitempty"` // 站点投影渠道绑定数据。
 
+	ProxySubscriptions []ProxySubscription `json:"proxy_subscriptions,omitempty"` // Clash 订阅源配置。
+	ProxyNodes         []ProxyNode         `json:"proxy_nodes,omitempty"`         // 订阅解析节点缓存。
+
 	StatsTotal           []StatsTotal           `json:"stats_total,omitempty"`             // 总计统计。
 	StatsDaily           []StatsDaily           `json:"stats_daily,omitempty"`             // 按天统计。
 	StatsHourly          []StatsHourly          `json:"stats_hourly,omitempty"`            // 按小时统计。

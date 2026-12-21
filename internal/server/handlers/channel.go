@@ -15,7 +15,6 @@ import (
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/price"
 	"github.com/bestruirui/octopus/internal/relay"
-	"github.com/bestruirui/octopus/internal/rhttp"
 	"github.com/bestruirui/octopus/internal/server/middleware"
 	"github.com/bestruirui/octopus/internal/server/resp"
 	"github.com/bestruirui/octopus/internal/server/router"
@@ -211,21 +210,15 @@ func fetchModel(c *gin.Context) {
 	}
 
 	var httpClient *http.Client
+	var closeIdle func()
 	var err error
-	switch {
-	case !target.Proxy:
-		httpClient, err = rhttp.Direct()
-	case target.ChannelProxy == "":
-		httpClient, err = rhttp.Proxy()
-	default:
-		httpClient, err = rhttp.New(target.ChannelProxy)
-		// 渠道专用代理的客户端不再共享, 探测完就得关掉空闲连接; 探测收的是未落库的输入, 留着也无从复用。
-		if httpClient != nil {
-			defer httpClient.CloseIdleConnections()
-		}
+	draftChannel := model.Channel{ChannelConfig: target}
+	httpClient, closeIdle, err = op.ResolveChannelHTTPClient(draftChannel, nil)
+	if closeIdle != nil {
+		defer closeIdle()
 	}
 	if err != nil {
-		resp.Error(c, http.StatusBadGateway, err.Error())
+		resp.Error(c, http.StatusBadGateway, op.SanitizeProxyText(err.Error()))
 		return
 	}
 

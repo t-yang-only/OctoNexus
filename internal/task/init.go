@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	TaskPriceUpdate = "price_update"
-	TaskStatsSave   = "stats_save"
-	TaskCleanLLM    = "clean_llm"
-	TaskLogCleanup  = "log_cleanup"
+	TaskPriceUpdate      = "price_update"
+	TaskStatsSave        = "stats_save"
+	TaskCleanLLM         = "clean_llm"
+	TaskLogCleanup       = "log_cleanup"
+	TaskProxySubRefresh  = "proxy_subscription_refresh"
 )
 
 func Init() {
@@ -42,6 +43,9 @@ func Init() {
 
 	// 日志清理任务常驻注册, 是否真的删除由运行时读取的保留天数决定, 因此修改设置无需重启任务。
 	Register(TaskLogCleanup, time.Hour, true, op.RequestLogCleanupTask)
+
+	// Clash 订阅定时更新巡检: 每 5 分钟检查到期订阅，各订阅按自身 update_interval_minutes 触发刷新。
+	Register(TaskProxySubRefresh, 5*time.Minute, false, op.ProxySubscriptionAutoRefreshTask)
 
 	// 站点同步与自动签到任务按设置中的间隔注册, 设置页修改后由 task.Update 动态调整。
 	RegisterSiteTasks()

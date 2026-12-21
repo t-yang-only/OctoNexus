@@ -140,7 +140,7 @@ func ProbeChannelModel(ctx context.Context, channelID int, modelName, keyName st
 	result.Protocol = firstProtocol
 
 	channelKey := model.ChannelKey{ChannelID: channelID, ChannelKeyConfig: selectedKey}
-	httpClient, closeIdle, err := resolveUpstreamClient(channel)
+	httpClient, closeIdle, err := resolveUpstreamClient(channel, &channelKey)
 	if err != nil {
 		return result, newProbeError(http.StatusBadRequest, "failed to resolve upstream client: %s", sanitizeProbeMessage(err.Error(), selectedKey.Key))
 	}

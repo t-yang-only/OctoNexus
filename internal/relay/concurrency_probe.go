@@ -104,7 +104,7 @@ func ProbeChannelKeyConcurrency(ctx context.Context, input ConcurrencyProbeInput
 	}
 	result.Protocol = firstProtocol
 
-	httpClient, closeIdle, err := resolveUpstreamClient(channel)
+	httpClient, closeIdle, err := resolveUpstreamClient(channel, &channelKey)
 	if err != nil {
 		return result, newProbeError(http.StatusBadRequest, "failed to resolve upstream client: %s", sanitizeProbeMessage(err.Error(), channelKey.Key))
 	}

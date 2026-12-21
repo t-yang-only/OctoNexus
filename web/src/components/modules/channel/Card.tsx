@@ -6,7 +6,7 @@ import {
     MorphingDialogDescription,
 } from '@/components/ui/morphing-dialog';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, Clock, DollarSign, Layers, MessageSquare, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, DollarSign, Layers, MessageSquare, XCircle } from 'lucide-react';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
 import { usePageActionsStore } from '@/components/common/PageActions';
 import { ChannelStats } from './Stats';
@@ -136,12 +136,23 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                         </div>
                     </header>
 
-                    {scheduleBadge && (
+                    {(scheduleBadge || channel.proxy_missing) && (
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                            <Badge variant="outline" className={`gap-1 text-[10px] ${scheduleBadge.className}`}>
-                                <Clock className="size-3" />
-                                {scheduleBadge.label}
-                            </Badge>
+                            {channel.proxy_missing && (
+                                <Badge
+                                    variant="outline"
+                                    className="gap-1 border-amber-500/40 bg-amber-500/15 text-[10px] text-amber-600 dark:text-amber-300"
+                                >
+                                    <AlertTriangle className="size-3" />
+                                    {t('proxyMissing')}
+                                </Badge>
+                            )}
+                            {scheduleBadge && (
+                                <Badge variant="outline" className={`gap-1 text-[10px] ${scheduleBadge.className}`}>
+                                    <Clock className="size-3" />
+                                    {scheduleBadge.label}
+                                </Badge>
+                            )}
                             {nextScheduleChange && (
                                 <span
                                     className="min-w-0 truncate tabular-nums text-muted-foreground"

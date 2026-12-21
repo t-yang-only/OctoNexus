@@ -37,6 +37,7 @@ func DefaultSettings() []Setting {
 	}
 	settings = append(settings, DefaultRoutePolicySettings()...)
 	settings = append(settings, DefaultSiteSettings()...)
+	settings = append(settings, DefaultProxySettings()...)
 	return append(settings, DefaultMonitorSettings()...)
 }
 
@@ -100,6 +101,9 @@ func (s *Setting) Validate() error {
 	}
 
 	if err := ValidateSiteSetting(*s); err != nil {
+		return err
+	}
+	if err := ValidateProxySetting(*s); err != nil {
 		return err
 	}
 	return ValidateMonitorSetting(*s)

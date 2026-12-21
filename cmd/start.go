@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"context"
+
 	"github.com/bestruirui/octopus/internal/conf"
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/op"
@@ -41,6 +43,13 @@ var startCmd = &cobra.Command{
 			log.Errorf("user init error: %v", err)
 			return
 		}
+
+		// 启动顺序: 迁移 -> 设置/密码 -> 加载节点并按需拉起 sing-box -> HTTP 服务 -> 定时任务。
+		// 退出顺序 (shutdown LIFO): 先 server.Close 排空在途 HTTP/SSE，再 ProxyPoolStop 停 sing-box，再 SaveCache -> db.Close。
+		if err := op.ProxyPoolInit(context.Background()); err != nil {
+			log.Warnf("proxy pool init warning: %v", err)
+		}
+		shutdown.Register(op.ProxyPoolStop)
 
 		if err := server.Start(); err != nil {
 			log.Errorf("server start error: %v", err)

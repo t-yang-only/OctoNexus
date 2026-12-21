@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	"github.com/bestruirui/octopus/internal/model"
-	"github.com/bestruirui/octopus/internal/rhttp"
+	"github.com/bestruirui/octopus/internal/op"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
 	"github.com/looplj/axonhub/llm/pipeline"
@@ -37,32 +37,19 @@ type upstreamResponse struct {
 	closeIdle func()
 }
 
-// resolveUpstreamClient 按渠道代理配置取得本轮上游请求使用的客户端。
-// 第二个返回值非 nil 时说明客户端是为渠道专用代理新建的独占实例, 不进共享连接池, 用完须调用它归还空闲连接。
-func resolveUpstreamClient(channel model.Channel) (*http.Client, func(), error) {
-	switch {
-	case !channel.Proxy:
-		client, err := rhttp.Direct()
-		return client, nil, err
-	case channel.ChannelProxy == "":
-		client, err := rhttp.Proxy()
-		return client, nil, err
-	default:
-		client, err := rhttp.New(channel.ChannelProxy)
-		if err != nil {
-			return nil, nil, err
-		}
-		return client, client.CloseIdleConnections, nil
-	}
+// resolveUpstreamClient 按「Key 级 > 渠道级 > 全局系统代理 > 直连」取得本轮上游请求使用的客户端。
+// 节点模式按完整 proxyURL(含 auth_user)走 LRU 池隔离，同渠道不同 Key 绝不串出口。
+func resolveUpstreamClient(channel model.Channel, key *model.ChannelKey) (*http.Client, func(), error) {
+	return op.ResolveChannelHTTPClient(channel, key)
 }
 
 // sendPassthrough 以同协议透传方式请求上游, 取得的响应无需转换即可回给客户端。
-func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, streaming bool, modelName string, onOutboundRequest func(*httpclient.Request), capture *upstreamCapture) (*upstreamResponse, error) {
+func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, key *model.ChannelKey, outbound transformer.Outbound, streaming bool, modelName string, onOutboundRequest func(*httpclient.Request), capture *upstreamCapture) (*upstreamResponse, error) {
 	request, err := buildPassthroughRequest(format, raw, channel, outbound, modelName, onOutboundRequest)
 	if err != nil {
 		return nil, err
 	}
-	httpClient, closeIdle, err := resolveUpstreamClient(channel)
+	httpClient, closeIdle, err := resolveUpstreamClient(channel, key)
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +390,7 @@ func (m *conversionMiddleware) OnOutboundLlmResponse(_ context.Context, response
 }
 
 // sendConverted 经 axonhub pipeline 把客户端请求转换成渠道协议后请求上游, 响应再转换回客户端协议。
-func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, streaming bool, onOutboundRequest func(*httpclient.Request), capture *upstreamCapture) (*upstreamResponse, error) {
+func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, key *model.ChannelKey, outbound transformer.Outbound, streaming bool, onOutboundRequest func(*httpclient.Request), capture *upstreamCapture) (*upstreamResponse, error) {
 	var inbound transformer.Inbound
 	switch format {
 	case llm.APIFormatOpenAIResponse:
@@ -414,7 +401,7 @@ func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Re
 		inbound = openai.NewInboundTransformer()
 	}
 
-	httpClient, closeIdle, err := resolveUpstreamClient(channel)
+	httpClient, closeIdle, err := resolveUpstreamClient(channel, key)
 	if err != nil {
 		return nil, err
 	}
