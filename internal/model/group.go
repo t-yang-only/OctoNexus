@@ -1,12 +1,20 @@
 package model
 
+import "fmt"
+
 // 分组选择上游成员的模式。
 type GroupMode string
 
 const (
-	GroupModeManual   GroupMode = "manual"   // 只使用人工选中的成员。
-	GroupModeFailover GroupMode = "failover" // 按成员排序选择并在失败时切换。
+	GroupModeManual      GroupMode = "manual"       // 只使用人工选中的成员。
+	GroupModeFailover    GroupMode = "failover"     // 按成员排序选择并在失败时切换。
+	GroupModeLoadBalance GroupMode = "load_balance" // 在可用成员间轮询分配并在失败时切换。
 )
+
+// Valid 判断选择模式是否为已定义的取值。
+func (mode GroupMode) Valid() bool {
+	return mode == GroupModeManual || mode == GroupModeFailover || mode == GroupModeLoadBalance
+}
 
 // 分组 Relay 的持久化配置，数据库中以 JSON 存储。
 type GroupRelayConfig struct {
@@ -16,7 +24,13 @@ type GroupRelayConfig struct {
 	MemberStreamFirstEventTimeoutSeconds  int `json:"member_stream_first_event_timeout_seconds" binding:"omitempty,min=1"`  // 单个成员返回首个有效流事件的超时秒数。
 	MemberCooldownSeconds                 int `json:"member_cooldown_seconds" binding:"omitempty,min=1"`                    // 单个成员耗尽尝试后被跳过的秒数，仅在故障转移模式生效。
 	MemberAffinitySeconds                 int `json:"member_affinity_seconds" binding:"omitempty,min=0"`                    // 成员亲和时间:故障切换成功后继续保持当前成员的秒数;当前成员失败会立即结束亲和,0 表示不保持。
+	MaxTotalAttempts                      int `json:"max_total_attempts" binding:"omitempty,min=1,max=1000"`                // 单次客户端请求包含所有成员尝试与失败轮次的总上限。
 }
+
+const (
+	// MaxGroupTotalAttempts 是单次请求总尝试次数的上限, 与接口绑定校验保持同一口径。
+	MaxGroupTotalAttempts = 1000
+)
 
 // DefaultGroupRelayConfig 返回新分组使用的 Relay 默认配置。
 func DefaultGroupRelayConfig() GroupRelayConfig {
@@ -27,6 +41,7 @@ func DefaultGroupRelayConfig() GroupRelayConfig {
 		MemberStreamFirstEventTimeoutSeconds:  30,
 		MemberCooldownSeconds:                 60,
 		MemberAffinitySeconds:                 300,
+		MaxTotalAttempts:                      8,
 	}
 }
 
@@ -55,17 +70,49 @@ func NormalizeGroupRelayConfig(config *GroupRelayConfig) {
 	if config.MemberAffinitySeconds < 0 {
 		config.MemberAffinitySeconds = defaults.MemberAffinitySeconds
 	}
+	if config.MaxTotalAttempts < 1 {
+		config.MaxTotalAttempts = defaults.MaxTotalAttempts
+	} else if config.MaxTotalAttempts > MaxGroupTotalAttempts {
+		config.MaxTotalAttempts = MaxGroupTotalAttempts
+	}
+}
+
+// ValidateGroupRelayConfig 校验完整 Relay 配置中的显式取值; 零值视为缺省, 由规范化补齐。
+func ValidateGroupRelayConfig(config GroupRelayConfig) error {
+	if config.MemberMaxAttempts < 0 {
+		return fmt.Errorf("member max attempts must not be negative")
+	}
+	if config.MemberRetryIntervalSeconds < 0 {
+		return fmt.Errorf("member retry interval seconds must not be negative")
+	}
+	if config.MemberNonStreamResponseTimeoutSeconds < 0 {
+		return fmt.Errorf("member non-stream response timeout seconds must not be negative")
+	}
+	if config.MemberStreamFirstEventTimeoutSeconds < 0 {
+		return fmt.Errorf("member stream first event timeout seconds must not be negative")
+	}
+	if config.MemberCooldownSeconds < 0 {
+		return fmt.Errorf("member cooldown seconds must not be negative")
+	}
+	if config.MemberAffinitySeconds < 0 {
+		return fmt.Errorf("member affinity seconds must not be negative")
+	}
+	if config.MaxTotalAttempts < 0 || config.MaxTotalAttempts > MaxGroupTotalAttempts {
+		return fmt.Errorf("max total attempts must be between 1 and %d", MaxGroupTotalAttempts)
+	}
+	return nil
 }
 
 // 客户端模型名称及其可手动选择或故障转移的上游分组。
 type Group struct {
-	ID           int              `json:"id" gorm:"primaryKey"`                                                          // 分组主键。
-	Name         string           `json:"name" gorm:"unique;not null"`                                                   // 客户端请求使用的模型名称。
-	MatchRegex   string           `json:"match_regex" gorm:"column:match_regex"`                                         // 自动分组时匹配模型名称的正则表达式; 非空时优先于自动分组模式生效。
-	Mode         GroupMode        `json:"mode" gorm:"not null;default:manual" binding:"omitempty,oneof=manual failover"` // 选择成员的模式。
-	ActiveItemID int              `json:"active_item_id" gorm:"not null;default:0"`                                      // 手动模式指定的成员, 故障转移模式忽略该值, 0 表示未指定; 写入侧字段, 读取一律用响应中的 runtime.current_item_id, 出 JSON 仅为让备份转储带上它。
-	RelayConfig  GroupRelayConfig `json:"relay_config" gorm:"serializer:json"`                                           // 该分组的 Relay 路由配置。
-	Items        []GroupItem      `json:"items" gorm:"foreignKey:GroupID;constraint:OnDelete:CASCADE"`                   // 该分组可手动选择或故障转移的分组项; 读取时恒为数组, 空集合也给出以免各消费方各自兜底。
+	ID              int              `json:"id" gorm:"primaryKey"`                                                                       // 分组主键。
+	Name            string           `json:"name" gorm:"unique;not null"`                                                                // 客户端请求使用的模型名称。
+	MatchRegex      string           `json:"match_regex" gorm:"column:match_regex"`                                                      // 自动分组时匹配模型名称的正则表达式; 非空时优先于自动分组模式生效。
+	Mode            GroupMode        `json:"mode" gorm:"not null;default:manual" binding:"omitempty,oneof=manual failover load_balance"` // 选择成员的模式。
+	ActiveItemID    int              `json:"active_item_id" gorm:"not null;default:0"`                                                   // 手动模式指定的成员, 故障转移模式忽略该值, 0 表示未指定; 写入侧字段, 读取一律用响应中的 runtime.current_item_id, 出 JSON 仅为让备份转储带上它。
+	RelayConfig     GroupRelayConfig `json:"relay_config" gorm:"serializer:json"`                                                        // 该分组的 Relay 路由配置。
+	RoutePolicyMode string           `json:"route_policy_mode" gorm:"default:'custom'" binding:"omitempty,oneof=custom inherit"`         // 路由策略来源: custom 使用分组自身配置, inherit 继承全局默认并叠加渠道覆盖。
+	Items           []GroupItem      `json:"items" gorm:"foreignKey:GroupID;constraint:OnDelete:CASCADE"`                                // 该分组可手动选择或故障转移的分组项; 读取时恒为数组, 空集合也给出以免各消费方各自兜底。
 }
 
 // 分组内一个可选择的成员: 直接引用渠道授权, 或引用另一个分组作为子分组。
@@ -94,22 +141,24 @@ type GroupItem struct {
 // 创建分组请求; 成员顺序即优先级顺序。
 // 不收主键与当前成员: 分组主键由数据库分配, 当前成员在创建后另行指定。
 type GroupCreateRequest struct {
-	Name        string           `json:"name" binding:"required"`                        // 客户端请求使用的模型名称。
-	MatchRegex  *string          `json:"match_regex,omitempty"`                          // 自动分组时匹配模型名称的正则表达式。
-	Mode        GroupMode        `json:"mode" binding:"omitempty,oneof=manual failover"` // 选择成员的模式, 留空按手动。
-	RelayConfig GroupRelayConfig `json:"relay_config"`                                   // Relay 路由配置, 零值由后端补默认。
-	Items       []GroupItemInput `json:"items"`                                          // 初始成员集合。
+	Name            string           `json:"name" binding:"required"`                                              // 客户端请求使用的模型名称。
+	MatchRegex      *string          `json:"match_regex,omitempty"`                                                // 自动分组时匹配模型名称的正则表达式。
+	Mode            GroupMode        `json:"mode" binding:"omitempty,oneof=manual failover load_balance"`          // 选择成员的模式, 留空按手动。
+	RelayConfig     GroupRelayConfig `json:"relay_config"`                                                         // Relay 路由配置, 零值由后端补默认。
+	RoutePolicyMode string           `json:"route_policy_mode,omitempty" binding:"omitempty,oneof=custom inherit"` // 路由策略来源, 留空按 custom。
+	Items           []GroupItemInput `json:"items"`                                                                // 初始成员集合。
 }
 
 // 分组普通配置, 成员和当前成员的变更请求; 分组主键走路径, 不进请求体。
 // 当前成员是分组的一个普通可选字段, 与其余字段共用本请求: 它不需要独立的权限, 审计或并发粒度。
 type GroupUpdateRequest struct {
-	Name         *string           `json:"name,omitempty"`                                           // Name 仅在名称变更时发送。
-	MatchRegex   *string           `json:"match_regex,omitempty"`                                    // MatchRegex 仅在匹配正则变更时发送。
-	Mode         *GroupMode        `json:"mode,omitempty" binding:"omitempty,oneof=manual failover"` // Mode 仅在选择模式变更时发送。
-	RelayConfig  *GroupRelayConfig `json:"relay_config,omitempty"`                                   // RelayConfig 仅在 Relay 配置变更时发送完整配置。
-	Items        *[]GroupItemInput `json:"items,omitempty"`                                          // 新的成员集合, 整体替换; 提交顺序即优先级顺序。
-	ActiveItemID *int              `json:"active_item_id,omitempty"`                                 // 手动模式指定的当前成员, 0 表示取消选择; 用指针以便与"未提交该字段"区分。
+	Name            *string           `json:"name,omitempty"`                                                        // Name 仅在名称变更时发送。
+	MatchRegex      *string           `json:"match_regex,omitempty"`                                                 // MatchRegex 仅在匹配正则变更时发送。
+	Mode            *GroupMode        `json:"mode,omitempty" binding:"omitempty,oneof=manual failover load_balance"` // Mode 仅在选择模式变更时发送。
+	RelayConfig     *GroupRelayConfig `json:"relay_config,omitempty"`                                                // RelayConfig 仅在 Relay 配置变更时发送完整配置。
+	RoutePolicyMode *string           `json:"route_policy_mode,omitempty" binding:"omitempty,oneof=custom inherit"`  // RoutePolicyMode 仅在路由策略来源变更时发送。
+	Items           *[]GroupItemInput `json:"items,omitempty"`                                                       // 新的成员集合, 整体替换; 提交顺序即优先级顺序。
+	ActiveItemID    *int              `json:"active_item_id,omitempty"`                                              // 手动模式指定的当前成员, 0 表示取消选择; 用指针以便与"未提交该字段"区分。
 }
 
 // 提交分组成员时按渠道授权主键或子分组主键引用, 二者必须且只能给出一个。

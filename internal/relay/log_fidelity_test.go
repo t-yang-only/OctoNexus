@@ -39,35 +39,6 @@ func loadPersistedRequestLog(t *testing.T, requestID uint64) model.RequestLog {
 	return row
 }
 
-// waitFinishedRequestState 等待指定模型名的请求进入终态, 避免流式响应末尾的状态定稿竞态。
-func waitFinishedRequestState(t *testing.T, modelName string) RequestState {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		snapshot, stream := OpenRequestStream()
-		CloseRequestStream(stream)
-		var found *RequestState
-		for i := range snapshot {
-			if snapshot[i].Model == modelName {
-				if found == nil || snapshot[i].ID > found.ID {
-					state := snapshot[i]
-					found = &state
-				}
-			}
-		}
-		if found != nil && found.Status != StatusRunning && found.Status != StatusCommitted {
-			return *found
-		}
-		if time.Now().After(deadline) {
-			if found != nil {
-				t.Fatalf("request state did not reach terminal status: %+v", *found)
-			}
-			t.Fatalf("request state for model %q not found", modelName)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func TestEffectiveRequestPersistedForPassthroughAndConverted(t *testing.T) {
 	Clear()
 	defer Clear()

@@ -20,7 +20,8 @@ type RouteState struct {
 	AffinityUntil int64         `json:"affinity_until"`  // 当前路由的亲和截止 Unix 毫秒时间, 0 表示无亲和; 手动模式恒为 0。
 	Cooldowns     map[int]int64 `json:"cooldowns"`       // 失败成员 ID 对应的冷却截止 Unix 毫秒时间, 已到期的条目由前端按当前时间忽略。
 
-	affinityArmed bool // 当前路由下一次成功后是否开始亲和, 仅故障切换后为真。
+	affinityArmed   bool // 当前路由下一次成功后是否开始亲和, 仅故障切换后为真。
+	loadBalanceNext int  // 负载均衡模式下下一次轮询的起始成员下标。
 }
 
 const routeStreamBuffer = 16 // 单个路由流连接的非阻塞消息缓冲容量。
@@ -86,6 +87,9 @@ func pickGroupItemMatching(group model.Group, allow func(model.GroupItem) bool) 
 	defer routeMu.Unlock()
 
 	route := groupRouteLocked(group)
+	if group.Mode == model.GroupModeLoadBalance {
+		return pickLoadBalanceItemMatchingLocked(group, route, allow)
+	}
 	now := time.Now().UnixMilli()
 	if route.AffinityUntil <= now {
 		route.AffinityUntil = 0
@@ -135,11 +139,61 @@ func pickGroupItemMatching(group model.Group, allow func(model.GroupItem) bool) 
 	return model.GroupItem{}
 }
 
+// pickLoadBalanceItemLocked 在负载均衡模式下按轮询游标选择下一个可用成员; 调用方必须持有 routeMu。
+// 从游标起跳过仍在冷却期内的成员, 冷却已到期的成员按单探测规则只放行一个恢复请求。
+// 被选中的成员成为当前成员用于状态展示, 但不建立亲和, 下一次选择继续轮询。
+func pickLoadBalanceItemLocked(group model.Group, route *RouteState) model.GroupItem {
+	return pickLoadBalanceItemMatchingLocked(group, route, nil)
+}
+
+// pickLoadBalanceItemMatchingLocked 在负载均衡轮询中跳过不被 allow 允许的成员; allow 为 nil 表示全部允许。
+func pickLoadBalanceItemMatchingLocked(group model.Group, route *RouteState, allow func(model.GroupItem) bool) model.GroupItem {
+	count := len(group.Items)
+	if count == 0 {
+		return model.GroupItem{}
+	}
+	now := time.Now().UnixMilli()
+	start := route.loadBalanceNext
+	if start < 0 || start >= count {
+		start = 0
+	}
+
+	for offset := 0; offset < count; offset++ {
+		index := (start + offset) % count
+		item := group.Items[index]
+		if allow != nil && !allow(item) {
+			continue
+		}
+		deadline, cooling := route.Cooldowns[item.ID]
+		if cooling && deadline > now {
+			continue
+		}
+		// 冷却已到期的成员只放行一个探测请求, 其余请求继续跳过它。
+		if cooling {
+			if route.ProbeItemID != 0 {
+				continue
+			}
+			route.ProbeItemID = item.ID
+		}
+		route.loadBalanceNext = (index + 1) % count
+		changed := cooling || route.CurrentItemID != item.ID || route.AffinityUntil != 0 || route.affinityArmed
+		route.CurrentItemID = item.ID
+		route.AffinityUntil = 0
+		route.affinityArmed = false
+		if changed {
+			publishRouteLocked(route)
+		}
+		return item
+	}
+	return model.GroupItem{}
+}
+
 // recordRouteSuccess 上报一轮成功: 结束该成员的冷却与探测占用, 并在故障切换后按配置开始亲和。
-func recordRouteSuccess(group model.Group, itemID int) {
+func recordRouteSuccess(group model.Group, itemID int, policy model.GroupRelayConfig) {
 	if group.Mode == model.GroupModeManual {
 		return
 	}
+	model.NormalizeGroupRelayConfig(&policy)
 
 	routeMu.Lock()
 	defer routeMu.Unlock()
@@ -155,19 +209,37 @@ func recordRouteSuccess(group model.Group, itemID int) {
 	if route.ProbeItemID == itemID {
 		route.ProbeItemID = 0
 		delete(route.Cooldowns, itemID)
-		if route.CurrentItemID == 0 || route.AffinityUntil <= now {
+		if group.Mode == model.GroupModeLoadBalance {
+			route.CurrentItemID = itemID
+			route.AffinityUntil = 0
+			route.affinityArmed = false
+		} else if route.CurrentItemID == 0 || route.AffinityUntil <= now {
 			route.CurrentItemID = itemID
 			route.AffinityUntil = 0
 		}
 		changed = true
 	}
-	// 亲和只在故障切换后的首次成功时开始, 使请求在一段时间内稳定留在备用成员上。
-	if route.CurrentItemID == itemID && route.affinityArmed {
-		route.affinityArmed = false
-		if group.RelayConfig.MemberAffinitySeconds > 0 {
-			route.AffinityUntil = now + int64(group.RelayConfig.MemberAffinitySeconds)*1000
+	// 负载均衡成功不建立亲和, 下一次选择继续按游标轮询。
+	if group.Mode == model.GroupModeLoadBalance {
+		if route.CurrentItemID != itemID {
+			route.CurrentItemID = itemID
 			changed = true
 		}
+		if route.AffinityUntil != 0 || route.affinityArmed {
+			route.AffinityUntil = 0
+			route.affinityArmed = false
+			changed = true
+		}
+		if changed {
+			publishRouteLocked(route)
+		}
+		return
+	}
+	// 亲和只在故障切换后的首次成功时开始, 使请求在一段时间内稳定留在备用成员上。
+	if route.CurrentItemID == itemID && route.affinityArmed && policy.MemberAffinitySeconds > 0 {
+		route.affinityArmed = false
+		route.AffinityUntil = now + int64(policy.MemberAffinitySeconds)*1000
+		changed = true
 	}
 	if changed {
 		publishRouteLocked(route)
@@ -176,10 +248,11 @@ func recordRouteSuccess(group model.Group, itemID int) {
 
 // recordRouteFailure 上报一轮失败: 达到配置的总尝试次数后将该成员打入冷却并让出当前路由, 返回是否已冷却。
 // failures 为该成员在本请求内包含首次请求的连续失败次数, 由调用方累计。
-func recordRouteFailure(group model.Group, itemID, failures int) bool {
+func recordRouteFailure(group model.Group, itemID, failures int, policy model.GroupRelayConfig) bool {
 	if group.Mode == model.GroupModeManual {
 		return false
 	}
+	model.NormalizeGroupRelayConfig(&policy)
 
 	routeMu.Lock()
 	defer routeMu.Unlock()
@@ -189,12 +262,12 @@ func recordRouteFailure(group model.Group, itemID, failures int) bool {
 		return false
 	}
 	// 探测请求只有一次机会, 常规成员达到配置的总尝试次数后进入冷却。
-	if route.ProbeItemID != itemID && failures < group.RelayConfig.MemberMaxAttempts {
+	if route.ProbeItemID != itemID && failures < policy.MemberMaxAttempts {
 		return false
 	}
 
 	now := time.Now().UnixMilli()
-	route.Cooldowns[itemID] = now + int64(group.RelayConfig.MemberCooldownSeconds)*1000
+	route.Cooldowns[itemID] = now + int64(policy.MemberCooldownSeconds)*1000
 	if route.ProbeItemID == itemID {
 		route.ProbeItemID = 0
 	}
@@ -202,7 +275,11 @@ func recordRouteFailure(group model.Group, itemID, failures int) bool {
 	if route.CurrentItemID == itemID {
 		route.CurrentItemID = 0
 		route.AffinityUntil = 0
-		route.affinityArmed = true
+		route.affinityArmed = group.Mode != model.GroupModeLoadBalance
+	}
+	if group.Mode == model.GroupModeLoadBalance {
+		route.AffinityUntil = 0
+		route.affinityArmed = false
 	}
 	publishRouteLocked(route)
 	return true

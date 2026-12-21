@@ -24,8 +24,6 @@ import (
 )
 
 const (
-	// imageMaxAttempts 限定单个图片请求的最大尝试轮次(含选路失败), 避免无可用成员时无限等待。
-	imageMaxAttempts = 6
 	// imageGenerationMaxBytes 是 JSON 生成请求的正文上限; 超过按 413 拒绝, 避免把超大正文读进内存。
 	imageGenerationMaxBytes int64 = 32 << 20
 	// imageUpstreamErrorBodyLimit 是读取上游错误响应正文的上限, 只用于错误信息与日志。
@@ -159,12 +157,12 @@ func ForwardImage(kind string) gin.HandlerFunc {
 		requestBodyLog := fmt.Sprintf("<image request body omitted: %d bytes>", clientReq.size)
 		request := newRequestState(c.Request.Context(), clientReq.groupName, "", group.ID, model.ProtocolOpenAIImage, requestBodyLog, c.GetInt("api_key_id"))
 		ctx := request.requestCtx
-		failedItemID := 0 // 当前累计连续失败次数的成员 ID。
-		failures := 0     // 该成员包含首次请求的连续失败次数。
+		failuresByItem := make(map[int]int) // 各成员在本请求内的失败次数。
+		totalAttempts := 0                  // 本请求已消耗的上游尝试与失败轮次总数。
 		upstreamAttempts := 0
 		var lastErr error
 
-		for round := 0; round < imageMaxAttempts; round++ {
+		for {
 			if ctx.Err() != nil {
 				request.markCanceled(ctx.Err(), "", nil)
 				return
@@ -178,6 +176,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				writeImageAPIError(c, &imageAPIError{status: http.StatusNotFound, code: "model_not_found", message: err.Error()})
 				return
 			}
+			loopPolicy := op.ResolveRoutePolicy(&group, nil)
 
 			item := pickGroupItem(group)
 			if item.ID == 0 {
@@ -187,32 +186,46 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			grant, err := op.ChannelGrantGet(item.ChannelGrantID)
 			if err != nil {
 				releaseRouteProbe(group, item.ID)
-				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				totalAttempts++
+				recordRouteFailure(group, item.ID, loopPolicy.MemberMaxAttempts, loopPolicy)
 				lastErr = fmt.Errorf("member of group %q is not usable: %w", group.Name, err)
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					break
+				}
 				continue
 			}
 			channelModel := grant.ChannelModel
 			channelKey := grant.ChannelKey
 			if channelModel == nil || channelKey == nil {
 				releaseRouteProbe(group, item.ID)
-				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				totalAttempts++
+				recordRouteFailure(group, item.ID, loopPolicy.MemberMaxAttempts, loopPolicy)
 				lastErr = fmt.Errorf("member of group %q is missing its model or key", group.Name)
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					break
+				}
 				continue
 			}
 
 			channel, err := op.ChannelGet(channelModel.ChannelID)
 			if err != nil {
 				releaseRouteProbe(group, item.ID)
-				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				totalAttempts++
+				recordRouteFailure(group, item.ID, loopPolicy.MemberMaxAttempts, loopPolicy)
 				lastErr = fmt.Errorf("channel of a member in group %q is unavailable: %w", group.Name, err)
+				if totalAttempts >= loopPolicy.MaxTotalAttempts {
+					break
+				}
 				continue
 			}
+			// 命中渠道后按分组策略来源解析本次实际生效的 Relay 配置。
+			policy := op.ResolveRoutePolicy(&group, &channel)
 
 			// 渠道在选路间隙可能刚进入定时关闭窗口或总开关被关闭: 按配置事实直接让位给下一成员,
 			// 不消耗重试间隔, 避免对着当前不可用的渠道发起上游请求。
 			if !channel.IsAvailableAt(time.Now()) {
 				releaseRouteProbe(group, item.ID)
-				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
 				lastErr = fmt.Errorf("channel %q is not available at this time", channel.Name)
 				continue
 			}
@@ -220,8 +233,12 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			// 只有登记了图片协议位的授权才参与选路: 未登记的成员按配置事实处理, 直接冷却让位给下一成员,
 			// 不消耗重试间隔, 避免对着同一不可用配置反复等待。
 			if grant.Protocols&model.ProtocolOpenAIImage == 0 {
-				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				totalAttempts++
+				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
 				lastErr = fmt.Errorf("channel %q model %q does not support image requests", channel.Name, channelModel.Name)
+				if totalAttempts >= policy.MaxTotalAttempts {
+					break
+				}
 				continue
 			}
 
@@ -232,13 +249,18 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			if buildErr != nil {
 				cancelRound()
 				releaseRouteProbe(group, item.ID)
-				recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+				totalAttempts++
+				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
 				lastErr = buildErr
+				if totalAttempts >= policy.MaxTotalAttempts {
+					break
+				}
 				continue
 			}
 
 			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, model.ProtocolOpenAIImage)
 			roundStartedAt := time.Now()
+			totalAttempts++
 			upstreamAttempts++
 
 			httpClient, closeIdle, clientErr := resolveUpstreamClient(channel)
@@ -246,11 +268,14 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				cancelRound()
 				releaseRouteProbe(group, item.ID)
 				request.finishRound(clientErr.Error())
-				failedItemID, failures = bumpImageFailures(failedItemID, item.ID, failures)
+				failuresByItem[item.ID]++
 				lastErr = clientErr
-				cooled := recordRouteFailure(group, item.ID, failures)
+				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				if totalAttempts >= policy.MaxTotalAttempts {
+					break
+				}
 				if !cooled {
-					if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+					if !request.wait(ctx, policy.MemberRetryIntervalSeconds) {
 						return
 					}
 				}
@@ -279,11 +304,14 @@ func ForwardImage(kind string) gin.HandlerFunc {
 					WaitTime:      time.Since(roundStartedAt).Milliseconds(),
 					RequestFailed: 1,
 				})
-				failedItemID, failures = bumpImageFailures(failedItemID, item.ID, failures)
+				failuresByItem[item.ID]++
 				lastErr = doErr
-				cooled := recordRouteFailure(group, item.ID, failures)
+				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				if totalAttempts >= policy.MaxTotalAttempts {
+					break
+				}
 				if !cooled {
-					if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+					if !request.wait(ctx, policy.MemberRetryIntervalSeconds) {
 						return
 					}
 				}
@@ -356,11 +384,14 @@ func ForwardImage(kind string) gin.HandlerFunc {
 					WaitTime:      time.Since(roundStartedAt).Milliseconds(),
 					RequestFailed: 1,
 				})
-				failedItemID, failures = bumpImageFailures(failedItemID, item.ID, failures)
+				failuresByItem[item.ID]++
 				lastErr = upstreamErr
-				cooled := recordRouteFailure(group, item.ID, failures)
+				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				if totalAttempts >= policy.MaxTotalAttempts {
+					break
+				}
 				if !cooled {
-					if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
+					if !request.wait(ctx, policy.MemberRetryIntervalSeconds) {
 						return
 					}
 				}
@@ -379,7 +410,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				request.markCanceled(ctx.Err(), "", nil)
 				return
 			}
-			recordRouteSuccess(group, item.ID)
+			recordRouteSuccess(group, item.ID, policy)
 			upstreamContentType := response.Header.Get("Content-Type")
 			streaming := isEventStreamContentType(upstreamContentType)
 			scanUsage := shouldScanImageUsage(upstreamContentType)
@@ -451,14 +482,6 @@ func containsString(values []string, target string) bool {
 		}
 	}
 	return false
-}
-
-// bumpImageFailures 累计同一成员的连续失败次数, 切换成员后重新计数。
-func bumpImageFailures(failedItemID, itemID, failures int) (int, int) {
-	if failedItemID == itemID {
-		return failedItemID, failures + 1
-	}
-	return itemID, 1
 }
 
 // updateImageChannelStats 更新渠道, 模型与凭据三个维度的统计。

@@ -86,16 +86,23 @@ func GroupCreate(req *model.GroupCreateRequest, ctx context.Context) (*model.Gro
 		return nil, err
 	}
 	group := model.Group{
-		Name:        name,
-		Mode:        req.Mode,
-		RelayConfig: req.RelayConfig,
-		Items:       items,
+		Name:            name,
+		Mode:            req.Mode,
+		RelayConfig:     req.RelayConfig,
+		RoutePolicyMode: model.NormalizeGroupRoutePolicyMode(req.RoutePolicyMode),
+		Items:           items,
 	}
 	if req.MatchRegex != nil {
 		group.MatchRegex = strings.TrimSpace(*req.MatchRegex)
 	}
 	if group.Mode == "" {
 		group.Mode = model.GroupModeManual
+	}
+	if !group.Mode.Valid() {
+		return nil, fmt.Errorf("invalid group relay mode")
+	}
+	if !model.ValidGroupRoutePolicyMode(group.RoutePolicyMode) {
+		return nil, fmt.Errorf("invalid group route policy mode")
 	}
 	model.NormalizeGroupRelayConfig(&group.RelayConfig)
 	if err := conn.Create(&group).Error; err != nil {
@@ -126,8 +133,23 @@ func GroupUpdate(id int, req *model.GroupUpdateRequest, ctx context.Context) (*m
 		updates.Name = name
 	}
 	if req.Mode != nil {
+		mode := *req.Mode
+		if mode == "" {
+			mode = model.GroupModeManual
+		}
+		if !mode.Valid() {
+			return nil, fmt.Errorf("invalid group relay mode")
+		}
 		selectFields = append(selectFields, "mode")
-		updates.Mode = *req.Mode
+		updates.Mode = mode
+	}
+	if req.RoutePolicyMode != nil {
+		mode := model.NormalizeGroupRoutePolicyMode(*req.RoutePolicyMode)
+		if !model.ValidGroupRoutePolicyMode(mode) {
+			return nil, fmt.Errorf("invalid group route policy mode")
+		}
+		selectFields = append(selectFields, "route_policy_mode")
+		updates.RoutePolicyMode = mode
 	}
 	if req.MatchRegex != nil {
 		selectFields = append(selectFields, "match_regex")
@@ -358,6 +380,10 @@ func groupRefreshCache(ctx context.Context) error {
 	groupCache.Clear()
 	groupNameIndex.Clear()
 	for _, group := range groups {
+		group.RoutePolicyMode = model.NormalizeGroupRoutePolicyMode(group.RoutePolicyMode)
+		if !model.ValidGroupRoutePolicyMode(group.RoutePolicyMode) {
+			group.RoutePolicyMode = model.GroupRoutePolicyModeCustom
+		}
 		sortGroupItems(group.Items)
 		groupCache.Set(group.ID, group)
 		groupNameIndex.Set(group.Name, group.ID)

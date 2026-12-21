@@ -41,7 +41,7 @@ func requestContainsVideo(format llm.APIFormat, body []byte) bool {
 // pickGroupItemForVideo 为含视频内容的请求选择成员: 故障转移模式只考虑支持客户端协议透传的成员,
 // 手动模式仍返回人工指定的成员并由调用方校验。
 func pickGroupItemForVideo(group model.Group, protocol model.Protocol) model.GroupItem {
-	if group.Mode != model.GroupModeFailover {
+	if group.Mode == model.GroupModeManual {
 		return pickGroupItem(group)
 	}
 	// 在进入路由锁之前先确定允许的成员, 避免持锁期间访问授权缓存。

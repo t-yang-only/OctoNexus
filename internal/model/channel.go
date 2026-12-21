@@ -50,6 +50,7 @@ type ChannelConfig struct {
 	ScheduleEnd               string         `json:"schedule_end"`                                                                                           // 定时窗口结束时间, HH:MM; 与开始相同表示全天。
 	ScheduleDays              []int          `json:"schedule_days" gorm:"serializer:json"`                                                                   // 生效星期, 0 为周日, 6 为周六; 空数组表示每天。
 	ScheduleTimezone          string         `json:"schedule_timezone"`                                                                                      // 定时窗口时区, IANA 名称; 留空表示进程本地时区。
+	RoutePolicy               RoutePolicy    `json:"route_policy" gorm:"serializer:json"`                                                                    // 渠道级路由策略覆盖; 仅在分组路由策略来源为 inherit 时生效, 空字段表示不覆盖。
 }
 
 // 单个上游渠道的共享配置; 路径按协议分别配置, 凭据由 ChannelKey 提供。
