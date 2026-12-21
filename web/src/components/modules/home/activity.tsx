@@ -83,15 +83,22 @@ export function Activity() {
                     ? Math.min(4, Math.ceil((day.formatted?.request_count.raw ?? 0) * 4 / maxRequestCount))
                     : 0;
 
+                const levelBg =
+                    level === 0
+                        ? 'bg-muted/70 dark:bg-white/[0.06]'
+                        : level === 1
+                            ? 'bg-primary/30'
+                            : level === 2
+                                ? 'bg-primary/55'
+                                : level === 3
+                                    ? 'bg-primary/80'
+                                    : 'bg-primary shadow-[0_0_8px_-1px_var(--primary-glow)]';
+
                 return (
                     <div
                         key={day.dateStr}
                         data-index={index}
-                        className="rounded-sm transition-all cursor-pointer hover:scale-150"
-                        style={{
-                            backgroundColor: level === 0 ? 'var(--muted)' : 'var(--primary)',
-                            opacity: level === 0 ? 1 : level / 4,
-                        }}
+                        className={`rounded-[3px] transition-[transform,box-shadow] duration-150 cursor-pointer hover:z-10 hover:scale-125 hover:ring-2 hover:ring-primary/70 ${levelBg}`}
                     />
                 );
             })}
@@ -107,20 +114,27 @@ export function Activity() {
         ].join(', ')})`;
 
     return (
-        <div className="rounded-3xl bg-card border-border border text-card-foreground">
+        <div className="rounded-3xl border border-border bg-card text-card-foreground">
             <div
                 ref={scrollRef}
                 onScroll={checkScroll}
                 onMouseLeave={() => setTooltip((prev) => prev && { ...prev, visible: false })}
-                className="overflow-x-auto p-4"
+                className="overflow-x-auto px-4 pt-4 pb-3"
                 style={{ maskImage, WebkitMaskImage: maskImage }}
             >
                 <div className="ml-auto w-fit">{grid}</div>
             </div>
+            <div className="flex items-center justify-end gap-1.5 px-5 pb-3.5 text-[11px] text-muted-foreground">
+                <span className="size-2.5 rounded-[3px] bg-muted/70 dark:bg-white/[0.06]" />
+                <span className="size-2.5 rounded-[3px] bg-primary/30" />
+                <span className="size-2.5 rounded-[3px] bg-primary/55" />
+                <span className="size-2.5 rounded-[3px] bg-primary/80" />
+                <span className="size-2.5 rounded-[3px] bg-primary shadow-[0_0_8px_-1px_var(--primary-glow)]" />
+            </div>
 
             {tooltip && createPortal(
                 <div
-                    className={`fixed z-50 w-fit min-w-max text-sm bg-background text-foreground border rounded-3xl p-3 transition-opacity duration-500 pointer-events-none ${tooltip.visible ? 'opacity-100' : 'opacity-0'}`}
+                    className={`fixed z-50 w-fit min-w-max rounded-2xl border border-white/12 bg-zinc-950/92 p-3.5 text-xs text-zinc-100 shadow-2xl backdrop-blur-xl transition-opacity duration-200 pointer-events-none ${tooltip.visible ? 'opacity-100' : 'opacity-0'}`}
                     style={{
                         left: tooltip.x,
                         top: tooltip.y,
@@ -129,11 +143,11 @@ export function Activity() {
                     }}
                 >
                     <div className="space-y-2">
-                        <p className="font-semibold text-foreground">
+                        <p className="border-b border-white/10 pb-1.5 font-semibold tabular-nums text-white">
                             {`${tooltip.dateStr.slice(0, 4)}-${tooltip.dateStr.slice(4, 6)}-${tooltip.dateStr.slice(6, 8)}`}
                         </p>
                         {tooltip.formatted ? (
-                            <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 items-center text-muted-foreground">
+                            <div className="grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-1 text-zinc-400">
                                 {([
                                     ['requestCount', tooltip.formatted.request_count],
                                     ['waitTime', tooltip.formatted.wait_time],
@@ -142,14 +156,14 @@ export function Activity() {
                                 ] as const).map(([labelKey, metric]) => (
                                     <Fragment key={labelKey}>
                                         <span className="wrap-break-word">{t(labelKey)}</span>
-                                        <span className="text-foreground font-medium text-right">
+                                        <span className="text-right font-medium tabular-nums text-white">
                                             {metric.formatted.value}{metric.formatted.unit}
                                         </span>
                                     </Fragment>
                                 ))}
                             </div>
                         ) : (
-                            <p className="text-muted-foreground">{t('noData')}</p>
+                            <p className="text-zinc-400">{t('noData')}</p>
                         )}
                     </div>
                 </div>,

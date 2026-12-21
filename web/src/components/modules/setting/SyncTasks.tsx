@@ -281,9 +281,11 @@ export function SettingSyncTasks() {
     return (
         <div className="space-y-5 rounded-3xl border border-border bg-card p-6">
             <div className="flex items-start gap-3">
-                <CalendarSync className="mt-0.5 h-5 w-5 shrink-0 text-card-foreground" />
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-teal-500/12 text-teal-500 ring-1 ring-teal-500/20 dark:text-teal-400">
+                    <CalendarSync className="size-4" />
+                </span>
                 <div className="min-w-0">
-                    <h2 className="text-lg font-bold text-card-foreground">{t('title')}</h2>
+                    <h2 className="text-lg font-bold tracking-tight text-card-foreground">{t('title')}</h2>
                     <p className="mt-1 text-xs text-muted-foreground">{t('description')}</p>
                 </div>
             </div>

@@ -77,7 +77,7 @@ export function TokenTrendChart({ data, dimension }: TokenTrendChartProps) {
             </header>
 
             {!isEmpty && (
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label={t('legendLabel')}>
+                <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label={t('legendLabel')}>
                     {model.plotted.map((item) => {
                         const hidden = hiddenIds.has(item.id);
                         const label = item.isOther ? `${item.name} (${item.mergedCount})` : item.name;
@@ -89,14 +89,19 @@ export function TokenTrendChart({ data, dimension }: TokenTrendChartProps) {
                                 onClick={() => toggleSeries(item.id)}
                                 title={item.isOther ? t('otherHint', { count: item.mergedCount }) : item.name}
                                 className={cn(
-                                    'flex min-w-0 items-center gap-1.5 rounded-md text-xs transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                    hidden ? 'opacity-40 hover:opacity-70' : 'opacity-100'
+                                    'flex min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                    hidden
+                                        ? 'border-border/40 bg-transparent opacity-45 hover:opacity-75'
+                                        : 'border-border/70 bg-background/55 hover:border-primary/35 dark:bg-white/[0.04]',
                                 )}
                             >
                                 <span
                                     aria-hidden="true"
-                                    className="size-2.5 shrink-0 rounded-full transition-colors"
-                                    style={{ backgroundColor: hidden ? 'var(--muted-foreground)' : item.color }}
+                                    className="size-2 shrink-0 rounded-full transition-all"
+                                    style={{
+                                        backgroundColor: hidden ? 'var(--muted-foreground)' : item.color,
+                                        boxShadow: hidden ? undefined : `0 0 8px ${item.color}88`,
+                                    }}
                                 />
                                 <span className={cn('max-w-[150px] truncate sm:max-w-[180px]', hidden && 'line-through')}>
                                     {label}
@@ -157,7 +162,7 @@ export function TokenTrendChart({ data, dimension }: TokenTrendChartProps) {
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
                                     dot={false}
-                                    activeDot={{ r: 4, strokeWidth: 1.5, stroke: 'var(--card)' }}
+                                    activeDot={{ r: 5, strokeWidth: 2, stroke: 'var(--card)' }}
                                     isAnimationActive
                                     animationDuration={600}
                                     animationEasing="ease-out"
@@ -217,7 +222,7 @@ function TokenTooltip({ active, payload, label, series, rows }: TokenTooltipProp
     const dateLabel = formatMonitorDate(row.date, locale);
 
     return (
-        <div className="pointer-events-none min-w-[190px] max-w-[300px] rounded-xl border border-white/10 bg-zinc-900/95 px-3.5 py-2.5 text-xs text-zinc-100 shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-none min-w-[200px] max-w-[300px] rounded-2xl border border-white/12 bg-zinc-950/92 px-3.5 py-3 text-xs text-zinc-100 shadow-2xl backdrop-blur-xl">
             <div
                 className="mb-2 border-b border-white/10 pb-2 font-semibold text-white"
                 title={`${formatInteger(total, locale)} tokens`}

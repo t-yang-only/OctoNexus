@@ -164,7 +164,7 @@ export const GroupCard = memo(function GroupCard({ group, now }: { group: Group;
     const policyMode = group.route_policy_mode ?? GroupRoutePolicyMode.Custom;
 
     return (
-        <article className="flex flex-col rounded-3xl border border-border bg-card text-card-foreground p-4">
+        <article className="glass-card-interactive flex flex-col rounded-3xl border border-border bg-card p-4 text-card-foreground">
             <header className="flex items-start justify-between mb-3 relative overflow-visible rounded-xl -mx-1 px-1 -my-1 py-1">
                 <div className="relative flex-1 mr-2 min-w-0 group/title">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -233,7 +233,7 @@ export const GroupCard = memo(function GroupCard({ group, now }: { group: Group;
                         <MorphingDialogContainer>
                             <MorphingDialogContent
                                 dismissOnClickOutside={false}
-                                className="relative w-screen max-w-full md:max-w-4xl bg-card text-card-foreground px-6 py-4 rounded-3xl h-[calc(100vh-2rem)] flex flex-col overflow-hidden"
+                                className="relative flex h-[calc(100vh-2rem)] w-screen max-w-full flex-col overflow-hidden rounded-3xl border border-border/80 bg-card px-6 py-4 text-card-foreground shadow-2xl md:max-w-4xl"
                             >
                                 <EditDialogContent
                                     group={group}
@@ -278,7 +278,7 @@ export const GroupCard = memo(function GroupCard({ group, now }: { group: Group;
                 </AnimatePresence>
             </header>
 
-            <section className="rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative h-101">
+            <section className="relative h-101 overflow-hidden rounded-2xl border border-border/60 bg-background/45 dark:bg-black/20">
                 <MemberList
                     members={members}
                     onReorder={setMembers}

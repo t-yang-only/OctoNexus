@@ -23,7 +23,7 @@ function percentParts(value: number) {
 // StatTile 是汇总区顶部的一格指标。
 function StatTile({ label, value, Icon, iconClassName, title }: { label: string; value: ReactNode; Icon: typeof Activity; iconClassName: string; title?: string }) {
     return (
-        <div title={title} className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-border/60 bg-muted/20 px-3 py-2">
+        <div title={title} className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-border/60 bg-background/50 px-3 py-2 transition-colors hover:border-primary/30 dark:bg-white/[0.03]">
             <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-xl', iconClassName)}>
                 <Icon aria-hidden="true" className="size-3.5" />
             </span>
@@ -183,7 +183,7 @@ function DayBars({ points }: { points: LogDayPoint[] }) {
                             <div className="relative h-14 w-7 overflow-hidden rounded-md bg-muted/50 md:w-8">
                                 {height > 0 && (
                                     <div
-                                        className="absolute inset-x-0 bottom-0 bg-chart-2/75 transition-[height] duration-300"
+                                        className="absolute inset-x-0 bottom-0 rounded-t-sm bg-gradient-to-t from-primary/75 to-accent/90 transition-[height] duration-300"
                                         style={{ height: `${Math.max(2, height)}%` }}
                                     />
                                 )}
@@ -258,7 +258,7 @@ function BucketList({ title, buckets }: { title: string; buckets: LogBucket[] })
                             </div>
                             <div className="h-1 w-full overflow-hidden rounded-full bg-muted/60">
                                 <div
-                                    className="h-full rounded-full bg-primary/60"
+                                    className="h-full rounded-full bg-gradient-to-r from-primary/80 to-accent/85"
                                     style={{ width: `${peak > 0 ? Math.max(2, (tokens / peak) * 100) : 0}%` }}
                                 />
                             </div>

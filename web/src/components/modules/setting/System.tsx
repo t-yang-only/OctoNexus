@@ -146,8 +146,10 @@ export function SettingSystem() {
 
     return (
         <div className="rounded-3xl border border-border bg-card p-6 space-y-5">
-            <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                <Monitor className="h-5 w-5" />
+            <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-blue-500/12 text-blue-500 ring-1 ring-blue-500/20 dark:text-blue-400">
+                    <Monitor className="size-4" />
+                </span>
                 {t('system')}
             </h2>
 

@@ -147,8 +147,10 @@ export function SettingRoutePolicy() {
     };
 
     const header = (
-        <h2 className="flex items-center gap-2 text-lg font-bold text-card-foreground">
-            <Workflow className="size-5" />
+        <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-500 ring-1 ring-indigo-500/20 dark:text-indigo-400">
+                <Workflow className="size-4" />
+            </span>
             {t('routePolicy.title')}
         </h2>
     );

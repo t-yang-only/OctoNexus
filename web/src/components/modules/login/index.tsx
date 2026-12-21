@@ -2,12 +2,13 @@ import { useState } from "react"
 import { useTranslations } from 'use-intl'
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useLogin } from "@/api/user"
 import { useAPIKeyLogin } from "@/api/apikey"
+import { useTheme } from "@/provider/theme"
 import Logo from "@/components/modules/logo"
-import { KeyRound, User } from "lucide-react"
+import { AlertCircle, KeyRound, Moon, Sun, User } from "lucide-react"
 import {
   Tabs,
   TabsList,
@@ -20,6 +21,7 @@ type LoginMode = 'user' | 'apikey';
 // LoginForm 渲染用户密码和 API Key 两种登录表单。
 export function LoginForm() {
   const t = useTranslations('login')
+  const { resolvedTheme, setTheme } = useTheme()
   const [mode, setMode] = useState<LoginMode>('user')
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
@@ -58,34 +60,57 @@ export function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex animate-in items-center justify-center px-6 text-foreground fade-in duration-300">
-      <div className="w-full max-w-sm space-y-8">
-        <header className="flex flex-col items-center gap-3">
-          <Logo size={48} />
-          <h1 className="text-2xl font-bold">Octopus</h1>
-        </header>
+    <div className="relative flex min-h-screen animate-in items-center justify-center overflow-hidden px-4 py-10 text-foreground fade-in duration-300">
+      <button
+        type="button"
+        onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+        aria-label="Toggle theme"
+        className="fixed top-5 right-5 z-20 flex size-10 items-center justify-center rounded-2xl border border-border/80 bg-card/80 text-muted-foreground shadow-sm backdrop-blur-xl transition-all hover:border-primary/40 hover:text-foreground active:scale-95"
+      >
+        <Sun className="size-4 rotate-0 scale-100 transition-all duration-300 dark:-rotate-90 dark:scale-0" />
+        <Moon className="absolute size-4 rotate-90 scale-0 transition-all duration-300 dark:rotate-0 dark:scale-100" />
+      </button>
 
-        <Tabs value={mode} onValueChange={handleModeChange}>
-          <TabsList className="flex w-full rounded-2xl bg-muted p-1">
-            <TabsTrigger
-              value="user"
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-medium transition-colors data-[state=active]:text-foreground data-[state=inactive]:text-muted-foreground data-[state=inactive]:hover:text-foreground"
-            >
-              <User className="w-4 h-4" />
-              {t('mode.user')}
-            </TabsTrigger>
-            <TabsTrigger
-              value="apikey"
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-medium transition-colors data-[state=active]:text-foreground data-[state=inactive]:text-muted-foreground data-[state=inactive]:hover:text-foreground"
-            >
-              <KeyRound className="w-4 h-4" />
-              {t('mode.apikey')}
-            </TabsTrigger>
-          </TabsList>
+      <div className="relative w-full max-w-[400px]">
+        {/* Ambient halo behind login card */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-6 -z-10 rounded-[2.5rem] bg-[radial-gradient(circle_at_50%_0%,oklch(0.74_0.16_162/0.22),transparent_68%)] blur-2xl"
+        />
 
-          <form onSubmit={handleSubmit} className="space-y-6 pt-2">
-            <div className="-mx-3 p-3 py-6">
-              <TabsContent value="user" className="space-y-6" style={{ overflow: 'visible' }}>
+        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card p-7 sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+          />
+
+          <header className="mb-7 flex flex-col items-center gap-3 text-center">
+            <div className="flex size-16 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 shadow-[0_0_32px_-6px_var(--primary-glow)]">
+              <Logo size={42} />
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">Octopus</h1>
+          </header>
+
+          <Tabs value={mode} onValueChange={handleModeChange}>
+            <TabsList className="grid h-11 w-full grid-cols-2 rounded-2xl p-1">
+              <TabsTrigger
+                value="user"
+                className="flex h-full items-center justify-center gap-2 rounded-xl text-sm font-medium"
+              >
+                <User className="size-4" />
+                {t('mode.user')}
+              </TabsTrigger>
+              <TabsTrigger
+                value="apikey"
+                className="flex h-full items-center justify-center gap-2 rounded-xl text-sm font-medium"
+              >
+                <KeyRound className="size-4" />
+                {t('mode.apikey')}
+              </TabsTrigger>
+            </TabsList>
+
+            <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+              <TabsContent value="user" className="space-y-4" style={{ overflow: 'visible' }}>
                 <Field>
                   <FieldLabel htmlFor="username">{t('username')}</FieldLabel>
                   <Input
@@ -96,6 +121,7 @@ export function LoginForm() {
                     onChange={(e) => setUsername(e.target.value)}
                     required={mode === 'user'}
                     disabled={isPending}
+                    className="h-10 rounded-xl"
                   />
                 </Field>
                 <Field>
@@ -108,20 +134,22 @@ export function LoginForm() {
                     onChange={(e) => setPassword(e.target.value)}
                     required={mode === 'user'}
                     disabled={isPending}
+                    className="h-10 rounded-xl"
                   />
                 </Field>
-                <Field orientation="horizontal" data-disabled={isPending}>
+                <Field orientation="horizontal" data-disabled={isPending} className="pt-0.5">
                   <Checkbox
                     id="trust-device"
                     checked={trustDevice}
                     onCheckedChange={(checked) => setTrustDevice(checked === true)}
                     disabled={isPending}
                   />
-                  <FieldLabel htmlFor="trust-device" className="text-muted-foreground">
+                  <FieldLabel htmlFor="trust-device" className="cursor-pointer text-muted-foreground">
                     {t('trustDevice')}
                   </FieldLabel>
                 </Field>
               </TabsContent>
+
               <TabsContent value="apikey" style={{ overflow: 'visible' }}>
                 <Field>
                   <FieldLabel htmlFor="apikey">{t('apikey')}</FieldLabel>
@@ -133,18 +161,24 @@ export function LoginForm() {
                     onChange={(e) => setApiKey(e.target.value)}
                     required={mode === 'apikey'}
                     disabled={isPending}
+                    className="h-10 rounded-xl font-mono"
                   />
                 </Field>
               </TabsContent>
-            </div>
 
-            {error && <FieldDescription className="text-destructive">{error}</FieldDescription>}
+              {error && (
+                <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span className="leading-relaxed">{error}</span>
+                </div>
+              )}
 
-            <Button type="submit" disabled={isPending} className="w-full">
-              {isPending ? t('button.loading') : t('button.submit')}
-            </Button>
-          </form>
-        </Tabs>
+              <Button type="submit" disabled={isPending} className="h-10 w-full rounded-xl font-semibold">
+                {isPending ? t('button.loading') : t('button.submit')}
+              </Button>
+            </form>
+          </Tabs>
+        </div>
       </div>
     </div>
   )

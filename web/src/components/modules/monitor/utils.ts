@@ -1,16 +1,16 @@
 import type { TokenMonitorDay, TokenMonitorSeries } from '@/api/monitor';
 import { formatMoney } from '@/lib/utils';
 
-// 多系列折线图配色，与截图风格一致：蓝、绿、紫、红、橙、青、黄、粉，循环使用。
+// 多系列折线图配色：高定亮感色板，在深色墨灰与浅色瓷白上均保持高对比度与通透感。
 export const TOKEN_SERIES_COLORS = [
-    '#3b82f6',
-    '#4ade80',
-    '#8b5cf6',
-    '#f87171',
-    '#fb923c',
-    '#22d3ee',
-    '#facc15',
-    '#f472b6',
+    '#34d399', // luminous emerald
+    '#38bdf8', // electric sky
+    '#a78bfa', // radiant violet
+    '#fb7185', // coral rose
+    '#fbbf24', // luminous amber
+    '#22d3ee', // neon cyan
+    '#f472b6', // orchid pink
+    '#818cf8', // periwinkle indigo
 ] as const;
 
 // 超出 Top N 后合并而成的「其他」系列使用中性灰，避免与真实系列混淆。

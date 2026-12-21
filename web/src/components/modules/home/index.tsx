@@ -100,12 +100,12 @@ export function HomeActions() {
                 className={buttonVariants({
                     variant: 'ghost',
                     size: 'icon',
-                    className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground',
+                    className: 'rounded-xl border border-transparent text-muted-foreground hover:border-border/70 hover:bg-card/80 hover:text-foreground',
                 })}
             >
                 {isChannelNameHidden
-                    ? <EyeOff className="size-4 transition-colors duration-300" />
-                    : <Eye className="size-4 transition-colors duration-300" />}
+                    ? <EyeOff className="size-4 transition-colors duration-200" />
+                    : <Eye className="size-4 transition-colors duration-200" />}
             </button>
 
             <button
@@ -116,12 +116,12 @@ export function HomeActions() {
                 className={buttonVariants({
                     variant: 'ghost',
                     size: 'icon',
-                    className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground disabled:opacity-50',
+                    className: 'rounded-xl border border-transparent text-muted-foreground hover:border-border/70 hover:bg-card/80 hover:text-foreground disabled:opacity-50',
                 })}
             >
                 {isStaged
                     ? <Loader2 className="size-4 animate-spin" />
-                    : <Share2 className="size-4 transition-colors duration-300" />}
+                    : <Share2 className="size-4 transition-colors duration-200" />}
             </button>
 
             {isStaged && (
@@ -144,31 +144,31 @@ export function HomeActions() {
             )}
 
             {preview && (
-                <div className="fixed inset-0 z-60 flex flex-col items-center justify-center gap-3 bg-background/95 p-4 backdrop-blur-sm">
+                <div className="fixed inset-0 z-60 flex flex-col items-center justify-center gap-3 bg-slate-950/55 p-4 backdrop-blur-md dark:bg-black/75">
                     <img
                         src={preview.url}
                         alt=""
-                        className="max-h-[75vh] min-h-0 w-auto max-w-full rounded-2xl border border-border object-contain"
+                        className="max-h-[75vh] min-h-0 w-auto max-w-full rounded-2xl border border-border/80 object-contain shadow-2xl"
                     />
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2 rounded-2xl border border-border/80 bg-card/85 p-1.5 shadow-xl backdrop-blur-xl">
                         <button
                             type="button"
                             onClick={handleCopyImage}
-                            className="flex size-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground active:scale-95"
+                            className="flex size-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground active:scale-95"
                         >
                             <Copy className="size-4" />
                         </button>
                         <button
                             type="button"
                             onClick={handleDownloadImage}
-                            className="flex size-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground active:scale-95"
+                            className="flex size-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground active:scale-95"
                         >
                             <Download className="size-4" />
                         </button>
                         <button
                             type="button"
                             onClick={() => setPreview(null)}
-                            className="flex size-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground active:scale-95"
+                            className="flex size-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground active:scale-95"
                         >
                             <X className="size-4" />
                         </button>

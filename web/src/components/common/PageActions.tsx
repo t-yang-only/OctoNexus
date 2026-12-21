@@ -116,8 +116,10 @@ export function PageActions({
             <div className="relative h-9 w-9">
                 <div
                     className={cn(
-                        'absolute right-0 top-0 flex h-9 items-center gap-2 overflow-hidden rounded-xl border transition-[width,padding,border-color] duration-200 ease-linear',
-                        searchExpanded ? 'w-39 border-border px-3' : 'w-9 border-transparent px-0',
+                        'absolute right-0 top-0 flex h-9 items-center gap-2 overflow-hidden rounded-xl border transition-[width,padding,border-color,background-color] duration-200 ease-out',
+                        searchExpanded
+                            ? 'w-44 border-border/80 bg-card/85 px-3 shadow-xs backdrop-blur-md focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20'
+                            : 'w-9 border-transparent bg-transparent px-0 hover:border-border/70 hover:bg-card/70',
                     )}
                 >
                     <button
@@ -128,7 +130,7 @@ export function PageActions({
                             window.requestAnimationFrame(() => searchInputRef.current?.focus());
                         }}
                         className={cn(
-                            'flex h-full shrink-0 items-center justify-center text-muted-foreground transition-[width,color] duration-200 ease-linear hover:text-foreground',
+                            'flex h-full shrink-0 items-center justify-center text-muted-foreground transition-[width,color] duration-200 ease-out hover:text-foreground',
                             searchExpanded ? 'w-4 cursor-default' : 'w-9',
                         )}
                     >
@@ -140,7 +142,7 @@ export function PageActions({
                         value={searchTerm}
                         onChange={(event) => onSearchTermChange(event.target.value)}
                         tabIndex={searchExpanded ? 0 : -1}
-                        className="w-20 shrink-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                        className="w-24 shrink-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                     />
                     <button
                         type="button"
@@ -164,17 +166,17 @@ export function PageActions({
                         className={buttonVariants({
                             variant: 'ghost',
                             size: 'icon',
-                            className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground',
+                            className: 'rounded-xl border border-transparent text-muted-foreground hover:border-border/70 hover:bg-card/80 hover:text-foreground',
                         })}
                     >
-                        <SlidersHorizontal className="size-4 transition-colors duration-300" />
+                        <SlidersHorizontal className="size-4 transition-colors duration-200" />
                     </button>
                 </PopoverTrigger>
                 <PopoverContent
-                    align="center"
+                    align="end"
                     side="bottom"
                     sideOffset={8}
-                    className="w-64 rounded-2xl border border-border/60 bg-card p-3 shadow-xl"
+                    className="w-64 rounded-2xl border border-border/80 bg-popover p-3.5 shadow-2xl backdrop-blur-2xl"
                 >
                     <div className="grid gap-3">
                         {layout !== undefined && onLayoutChange && (
@@ -263,13 +265,13 @@ export function PageActions({
             {/* 创建按钮：未提供创建表单时（例如站点标签页）不渲染入口。 */}
             {children != null && children !== false && (
                 <MorphingDialog>
-                    <MorphingDialogTrigger className={buttonVariants({ variant: 'ghost', size: 'icon', className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground' })}>
-                        <Plus className="size-4 transition-colors duration-300" />
+                    <MorphingDialogTrigger className={buttonVariants({ variant: 'default', size: 'icon', className: 'rounded-xl' })}>
+                        <Plus className="size-4" />
                     </MorphingDialogTrigger>
                     <MorphingDialogContainer>
                         <MorphingDialogContent
                             dismissOnClickOutside={false}
-                            className="flex max-h-[calc(100vh-2rem)] w-fit max-w-full flex-col overflow-hidden rounded-3xl bg-card px-6 py-4 text-card-foreground"
+                            className="flex max-h-[calc(100vh-2rem)] w-fit max-w-full flex-col overflow-hidden rounded-3xl border border-border/80 bg-card px-6 py-4 text-card-foreground shadow-2xl"
                         >
                             {children}
                         </MorphingDialogContent>

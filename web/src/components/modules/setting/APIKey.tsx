@@ -639,8 +639,10 @@ function APIKeyPanelBase({
     return (
         <div className={containerClassName}>
             <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                    <KeyRound className="h-5 w-5" />
+                <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+                    <span className="flex size-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500 ring-1 ring-amber-500/20 dark:text-amber-400">
+                        <KeyRound className="size-4" />
+                    </span>
                     {t('apiKey.title')}
                 </h2>
                 <div className="flex items-center gap-2">

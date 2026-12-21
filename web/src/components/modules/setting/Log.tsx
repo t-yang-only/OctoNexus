@@ -54,8 +54,10 @@ export function SettingLog() {
 
     return (
         <div className="space-y-5 rounded-3xl border border-border bg-card p-6">
-            <h2 className="flex items-center gap-2 text-lg font-bold text-card-foreground">
-                <ScrollText className="size-5" />
+            <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500 ring-1 ring-rose-500/20 dark:text-rose-400">
+                    <ScrollText className="size-4" />
+                </span>
                 {t('log.title')}
             </h2>
 

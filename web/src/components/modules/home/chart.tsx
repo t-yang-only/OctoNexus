@@ -112,20 +112,24 @@ export function StatsChart() {
     const heroUnitSuffix = hero.unit === '$' ? '' : hero.unit.replace(/\$$/, '');
 
     return (
-        <section className="rounded-3xl bg-card border-border border text-card-foreground">
+        <section className="relative overflow-hidden rounded-3xl border border-border bg-card text-card-foreground">
+            <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-20 -left-16 h-48 w-72 rounded-full bg-primary/10 blur-3xl"
+            />
             {/* Header: hero + period tabs */}
-            <header className="px-5 pt-5 pb-4 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <header className="relative flex flex-col gap-4 px-5 pt-5 pb-4 md:flex-row md:items-start md:justify-between">
                 <div>
-                    <p className="text-xs text-muted-foreground">{t(`headline.${PERIOD_KEY[period]}`)}</p>
-                    <p className="mt-1 text-4xl md:text-5xl font-semibold tabular-nums tracking-tight">
+                    <p className="text-xs font-medium tracking-wide text-muted-foreground">{t(`headline.${PERIOD_KEY[period]}`)}</p>
+                    <p className="mt-1.5 text-4xl font-bold tracking-tight tabular-nums md:text-5xl">
                         {hero.value === undefined ? (
                             <span className="text-muted-foreground">—</span>
                         ) : (
                             <>
-                                <span className="text-muted-foreground text-2xl mr-1">$</span>
+                                <span className="mr-1 text-2xl font-medium text-primary/80">$</span>
                                 <AnimatedNumber value={hero.value} />
                                 {heroUnitSuffix && (
-                                    <span className="ml-1 text-xl text-muted-foreground">{heroUnitSuffix}</span>
+                                    <span className="ml-1 text-xl font-medium text-muted-foreground">{heroUnitSuffix}</span>
                                 )}
                             </>
                         )}
@@ -142,7 +146,7 @@ export function StatsChart() {
             </header>
 
             {/* Metrics: 等宽网格，标签在上、数值在下。列数跟卡片宽度走 (容器查询)。 */}
-            <div className="@container mx-5 border-t border-border/60 py-3">
+            <div className="@container mx-5 border-t border-border/60 py-3.5">
                 <div className="grid grid-cols-2 gap-x-4 gap-y-3 tabular-nums @md:grid-cols-4 @3xl:grid-cols-7">
                     {METRIC_KEYS.map((key) => (
                         <StatItem key={key} label={t(`metrics.${key}`)} value={metrics[key]} />
@@ -151,33 +155,42 @@ export function StatsChart() {
             </div>
 
             {/* Area chart — only total_cost */}
-            <ChartContainer config={chartConfig} className="h-40 w-full">
-                <AreaChart accessibilityLayer data={chartData}>
-                    <defs>
-                        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.35} />
-                            <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.05} />
-                        </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="date" tickLine={false} axisLine={false} />
-                    <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        tickFormatter={(value) => {
-                            const formatted = formatMoney(value);
-                            return `${formatted.formatted.value}${formatted.formatted.unit}`;
-                        }}
-                    />
-                    <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="line" />} />
-                    <Area
-                        type="monotone"
-                        dataKey="total_cost"
-                        stroke="var(--chart-1)"
-                        fill={`url(#${gradientId})`}
-                    />
-                </AreaChart>
-            </ChartContainer>
+            <div className="px-2 pb-3">
+                <ChartContainer config={chartConfig} className="h-44 w-full">
+                    <AreaChart accessibilityLayer data={chartData} margin={{ top: 10, right: 14, left: 0, bottom: 0 }}>
+                        <defs>
+                            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.42} />
+                                <stop offset="55%" stopColor="var(--chart-1)" stopOpacity={0.12} />
+                                <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0.0} />
+                            </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.35} />
+                        <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} />
+                        <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            tickMargin={6}
+                            tickFormatter={(value) => {
+                                const formatted = formatMoney(value);
+                                return `${formatted.formatted.value}${formatted.formatted.unit}`;
+                            }}
+                        />
+                        <ChartTooltip
+                            cursor={{ stroke: 'var(--primary)', strokeOpacity: 0.35, strokeDasharray: '4 4' }}
+                            content={<ChartTooltipContent indicator="line" />}
+                        />
+                        <Area
+                            type="monotone"
+                            dataKey="total_cost"
+                            stroke="var(--chart-1)"
+                            strokeWidth={2.5}
+                            activeDot={{ r: 5, fill: 'var(--chart-1)', stroke: 'var(--card)', strokeWidth: 2 }}
+                            fill={`url(#${gradientId})`}
+                        />
+                    </AreaChart>
+                </ChartContainer>
+            </div>
         </section>
     );
 }

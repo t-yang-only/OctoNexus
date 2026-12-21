@@ -103,12 +103,24 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
             <MorphingDialogTrigger className="w-full">
                 <article
                     onClickCapture={() => setOpenInEditing(false)}
-                    className="flex flex-col gap-4 rounded-3xl border border-border bg-card text-card-foreground p-4"
+                    className="glass-card-interactive flex flex-col gap-4 rounded-3xl border border-border bg-card p-4 text-card-foreground"
                 >
                     <header className="flex items-center justify-between gap-2">
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <h3 className="text-lg font-bold truncate min-w-0">{channel.channel_name}</h3>
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <span
+                                        aria-hidden="true"
+                                        className={
+                                            channel.effective_enabled
+                                                ? 'size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
+                                                : channel.enabled
+                                                    ? 'size-2 shrink-0 rounded-full bg-amber-400'
+                                                    : 'size-2 shrink-0 rounded-full bg-muted-foreground/40'
+                                        }
+                                    />
+                                    <h3 className="min-w-0 truncate text-base font-bold tracking-tight">{channel.channel_name}</h3>
+                                </div>
                             </TooltipTrigger>
                             <TooltipContent key={channel.channel_name} side="top" sideOffset={10} align="center">
                                 {channel.channel_name}
@@ -144,12 +156,12 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                     {layout === 'list' ? (
                         <dl className="grid grid-cols-2 gap-2 lg:grid-cols-5">
                             {listMetrics.map(({ icon, label, value, unit }) => (
-                                <div key={label} className="rounded-2xl border border-border/70 bg-background/80 p-2">
+                                <div key={label} className="rounded-2xl border border-border/60 bg-background/50 p-2.5 dark:bg-white/[0.03]">
                                     <dt className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                                         {icon}
                                         <span className="truncate">{label}</span>
                                     </dt>
-                                    <dd className="text-right text-xl font-bold">
+                                    <dd className="text-right text-lg font-bold tabular-nums tracking-tight">
                                         {value}
                                         {unit && <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>}
                                     </dd>
@@ -157,14 +169,14 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                             ))}
                         </dl>
                     ) : (
-                        <dl className="grid grid-cols-1 gap-3">
+                        <dl className="grid grid-cols-1 gap-2.5">
                             {gridMetrics.map(({ icon, label, metric }) => (
-                                <div key={label} className="rounded-2xl border border-border/70 bg-background/80 p-2">
+                                <div key={label} className="rounded-2xl border border-border/60 bg-background/50 p-2.5 dark:bg-white/[0.03]">
                                     <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
                                         {icon}
                                         <span className="truncate">{label}</span>
                                     </dt>
-                                    <dd className="mt-1 text-right text-xl font-bold">
+                                    <dd className="mt-1 text-right text-lg font-bold tabular-nums tracking-tight">
                                         {metric.formatted.value}
                                         <span className="ml-1 text-xs font-normal text-muted-foreground">{metric.formatted.unit}</span>
                                     </dd>
@@ -179,7 +191,7 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
             <MorphingDialogContainer>
                 <MorphingDialogContent
                     dismissOnClickOutside={!openInEditing}
-                    className="relative w-full md:max-w-3xl h-fit bg-card text-card-foreground p-4 rounded-3xl overflow-hidden"
+                    className="relative h-fit w-full overflow-hidden rounded-3xl border border-border/80 bg-card p-4 text-card-foreground shadow-2xl md:max-w-3xl"
                 >
                     {/* 高度固定在外层, 与表单自带的高度取同一值: 切换时两者同高, 弹窗才不会随内容缩放。
                         两个视图绝对定位重叠, 退场与入场同时进行: 串行会在两段动画之间留出谁都不在的空档。

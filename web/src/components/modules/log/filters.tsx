@@ -107,7 +107,7 @@ export function LogFilters({ value, onChange, onRefresh, refreshing, total }: Lo
         <div className="rounded-3xl border border-border bg-card p-3 text-card-foreground">
             <div className="flex flex-wrap items-center gap-2">
                 {/* 时间范围: 分段按钮, 选中项反色 */}
-                <div className="flex items-center rounded-xl border border-border/70 bg-muted/20 p-0.5">
+                <div className="flex items-center rounded-xl border border-border/60 bg-muted/60 p-0.5 dark:bg-white/[0.04]">
                     {RANGE_KEYS.map((key) => (
                         <button
                             key={key}
@@ -115,9 +115,9 @@ export function LogFilters({ value, onChange, onRefresh, refreshing, total }: Lo
                             onClick={() => update({ range: key })}
                             aria-pressed={value.range === key}
                             className={cn(
-                                'rounded-lg px-2 py-1 text-xs font-medium transition-colors',
+                                'rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
                                 value.range === key
-                                    ? 'bg-primary text-primary-foreground'
+                                    ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_-4px_var(--primary-glow)]'
                                     : 'text-muted-foreground hover:text-foreground'
                             )}
                         >

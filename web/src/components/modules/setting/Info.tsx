@@ -62,8 +62,10 @@ export function SettingInfo() {
 
     return (
         <div className="rounded-3xl border border-border bg-card p-6 space-y-5">
-            <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                <Info className="h-5 w-5" />
+            <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500 ring-1 ring-sky-500/20 dark:text-sky-400">
+                    <Info className="size-4" />
+                </span>
                 {t('info.title')}
             </h2>
             {/* GitHub 仓库 */}

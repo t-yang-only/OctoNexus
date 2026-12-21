@@ -128,20 +128,21 @@ export function AppContainer() {
                     <AnimatePresence mode="sync">
                         <motion.div
                             key={visibleItem}
-                            initial={{ opacity: 0, scale: 0.8 }}
+                            initial={{ opacity: 0, y: 10, scale: 0.992 }}
                             animate={{
                                 opacity: 1,
+                                y: 0,
                                 scale: 1,
                                 transition: {
-                                    duration: 0.5,
-                                    ease: [0.16, 1, 0.3, 1],
-                                    delay: 0.1,
+                                    duration: 0.26,
+                                    ease: [0.22, 1, 0.36, 1],
                                 },
                             }}
                             exit={{
                                 opacity: 0,
-                                scale: 0.98,
-                                transition: { duration: 0.25 },
+                                y: -6,
+                                scale: 0.995,
+                                transition: { duration: 0.16, ease: 'easeOut' },
                             }}
                             className="absolute inset-0 min-h-0 overflow-hidden"
                         >

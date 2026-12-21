@@ -78,9 +78,13 @@ export function SummaryCards({ summary, startDate, endDate }: SummaryCardsProps)
         >
             <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
                 <div
-                    className="col-span-2 flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-border/60 bg-muted/20 p-4"
+                    className="relative col-span-2 flex min-w-0 flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/10 via-card/60 to-accent/5 p-4 transition-colors hover:border-primary/40"
                     title={`${formatInteger(total, locale)} tokens`}
                 >
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-10 -right-10 size-32 rounded-full bg-primary/15 blur-2xl"
+                    />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                             <span className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -174,7 +178,7 @@ type MetricTileProps = {
 function MetricTile({ label, icon: Icon, iconClassName, value, unit, sub, title }: MetricTileProps) {
     return (
         <div
-            className="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-border/60 bg-muted/20 p-3"
+            className="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-border/60 bg-background/45 p-3.5 transition-all duration-200 hover:border-primary/30 hover:bg-background/70 dark:bg-white/[0.03] dark:hover:bg-white/[0.055]"
             title={title}
         >
             <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">

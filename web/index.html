@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#eae9e3" />
+    <meta name="theme-color" content="#f2f4f8" />
     <meta name="application-name" content="Octopus" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
@@ -25,7 +25,7 @@
       root.style.colorScheme = isDark ? 'dark' : 'light';
       document.querySelector('meta[name="theme-color"]')?.setAttribute(
         'content',
-        isDark ? '#413a2c' : '#eae9e3',
+        isDark ? '#0e131b' : '#f2f4f8',
       );
     </script>
     <style>
@@ -36,13 +36,13 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: oklch(0.9331 0.0081 98.8844);
-        color: oklch(0.6205 0.1199 144.8607);
-        transition: opacity 200ms ease;
+        background: oklch(0.962 0.007 242);
+        color: oklch(0.555 0.155 162);
+        transition: opacity 220ms ease;
       }
       html.dark #initial-loader {
-        background: oklch(0.2809 0.0264 153.4040);
-        color: oklch(0.6990 0.1292 144.8727);
+        background: oklch(0.142 0.015 255);
+        color: oklch(0.745 0.165 162);
       }
       #initial-loader.octo-hide {
         opacity: 0;

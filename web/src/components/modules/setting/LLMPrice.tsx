@@ -84,8 +84,10 @@ export function SettingLLMPrice() {
 
     return (
         <div className="rounded-3xl border border-border bg-card p-6 space-y-5">
-            <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                <DollarSign className="h-5 w-5" />
+            <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500 ring-1 ring-emerald-500/20 dark:text-emerald-400">
+                    <DollarSign className="size-4" />
+                </span>
                 {t('llmPrice.title')}
             </h2>
 

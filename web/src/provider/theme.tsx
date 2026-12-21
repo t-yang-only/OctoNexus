@@ -40,7 +40,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         root.style.colorScheme = resolvedTheme;
         document.querySelector('meta[name="theme-color"]')?.setAttribute(
             'content',
-            resolvedTheme === 'dark' ? '#413a2c' : '#eae9e3'
+            resolvedTheme === 'dark' ? '#0e131b' : '#f2f4f8'
         );
         localStorage.setItem('theme', theme);
     }, [resolvedTheme, theme]);

@@ -96,19 +96,21 @@ export function APIKeyDashboard() {
 
     return (
         <div className="mx-auto max-w-6xl px-3 md:px-6">
-            {/* Header - Consistent with app.tsx */}
-            <header className="my-6 flex items-center gap-2 px-2">
-                <Logo size={48} />
-                <h1 className="ml-2 flex-1 truncate text-2xl font-bold tracking-tight">octopus</h1>
-                <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-xl hover:bg-accent">
+            {/* Header - Consistent with app-shell.tsx */}
+            <header className="my-5 flex items-center gap-3 px-2">
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 shadow-[0_0_24px_-6px_var(--primary-glow)] md:size-12">
+                    <Logo size={34} />
+                </div>
+                <h1 className="flex-1 truncate text-2xl font-bold tracking-tight">Octopus</h1>
+                <div className="flex items-center gap-1.5">
+                    <Button variant="ghost" size="icon" onClick={toggleTheme} className="rounded-xl hover:bg-card/80">
                         <Sun className="size-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
                         <Moon className="absolute size-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
                     </Button>
-                    <Button variant="ghost" size="icon" onClick={toggleLanguage} className="rounded-xl hover:bg-accent">
+                    <Button variant="ghost" size="icon" onClick={toggleLanguage} className="rounded-xl hover:bg-card/80">
                         <Languages className="size-4" />
                     </Button>
-                    <div className="w-px h-6 bg-border mx-1" />
+                    <div className="mx-1 h-5 w-px bg-border" />
                     <Button variant="ghost" size="icon" onClick={logout} className="rounded-xl hover:bg-destructive/10 hover:text-destructive">
                         <LogOut className="size-4" />
                     </Button>
@@ -118,7 +120,11 @@ export function APIKeyDashboard() {
             <main className="mb-10">
                 <div className="space-y-6">
                     {/* Hero: Identity + Limits */}
-                    <div className="overflow-hidden rounded-3xl border bg-card">
+                    <div className="relative overflow-hidden rounded-3xl border border-border bg-card">
+                        <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-primary/15 blur-3xl"
+                        />
                         <div className="grid grid-cols-1 md:grid-cols-2">
                             {/* Left: Key Info */}
                             <div className="p-6 md:p-8 flex flex-col relative">
@@ -174,45 +180,45 @@ export function APIKeyDashboard() {
 
                     {/* Row 2: Request Health */}
                     <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="glass-card-interactive rounded-2xl border border-border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <CheckCircle className="size-4 text-chart-2" />
                                 {t('successRequests')}
                             </div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-2xl font-bold tabular-nums tracking-tight">
                                 <AnimatedNumber value={stats.request_success.formatted.value} />
                                 <span className="ml-1 text-sm font-normal text-muted-foreground">{stats.request_success.formatted.unit}</span>
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="glass-card-interactive rounded-2xl border border-border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <XCircle className="size-4 text-destructive" />
                                 {t('failedRequests')}
                             </div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-2xl font-bold tabular-nums tracking-tight">
                                 <AnimatedNumber value={stats.request_failed.formatted.value} />
                                 <span className="ml-1 text-sm font-normal text-muted-foreground">{stats.request_failed.formatted.unit}</span>
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="glass-card-interactive rounded-2xl border border-border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <Zap className="size-4 text-chart-4" />
                                 {t('requestCount')}
                             </div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-2xl font-bold tabular-nums tracking-tight">
                                 <AnimatedNumber value={stats.request_count.formatted.value} />
                                 <span className="ml-1 text-sm font-normal text-muted-foreground">{stats.request_count.formatted.unit}</span>
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="glass-card-interactive rounded-2xl border border-border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <Clock className="size-4 text-chart-5" />
                                 {t('timeConsumed')}
                             </div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-2xl font-bold tabular-nums tracking-tight">
                                 <AnimatedNumber value={stats.wait_time.formatted.value} />
                                 <span className="ml-1 text-sm font-normal text-muted-foreground">{stats.wait_time.formatted.unit}</span>
                             </div>

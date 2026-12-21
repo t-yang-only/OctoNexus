@@ -146,11 +146,13 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
         <article
             ref={cardRef}
             className={cn(
-                'group relative rounded-3xl border border-border bg-card flex items-center gap-3 p-4',
+                'glass-card-interactive group relative flex items-center gap-3.5 rounded-3xl border border-border bg-card p-4',
                 (isEditOpen || confirmDelete) && 'z-50'
             )}
         >
-            <Icon aria-hidden="true" className={iconClassName} width={52} height={52} />
+            <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-border/60 bg-background/55 p-2 dark:bg-white/[0.04]">
+                <Icon aria-hidden="true" className={iconClassName} width={40} height={40} />
+            </div>
 
             <div className="flex-1 min-w-0 flex flex-col justify-center gap-2">
                 <Tooltip>
@@ -208,7 +210,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                     type="button"
                     onClick={handleEditClick}
                     disabled={isEditOpen || confirmDelete}
-                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                    className="flex size-9 items-center justify-center rounded-xl border border-border/60 bg-background/55 text-muted-foreground transition-all hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:opacity-50 dark:bg-white/[0.04]"
                 >
                     <Pencil className="size-4" />
                 </motion.button>
@@ -218,7 +220,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                     type="button"
                     onClick={handleDeleteClick}
                     disabled={isEditOpen || confirmDelete}
-                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-destructive/10 text-destructive transition-colors hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50"
+                    className="flex size-9 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10 text-destructive transition-all hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50"
                 >
                     <Trash2 className="size-4" />
                 </motion.button>

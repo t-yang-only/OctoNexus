@@ -796,7 +796,7 @@ function LogDetail({ log, attempts, observedRounds, finalTarget, disablePendingK
     };
 
     return (
-        <MorphingDialogContent className="relative flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl bg-card px-6 py-4 text-card-foreground md:w-[80vw]">
+        <MorphingDialogContent className="relative flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-border/80 bg-card px-6 py-4 text-card-foreground shadow-2xl md:w-[80vw]">
             <MorphingDialogClose className="top-4 right-5 text-muted-foreground transition-colors hover:text-foreground" />
             <MorphingDialogTitle className="mb-2 flex min-w-0 shrink-0 flex-col gap-2 pr-10 text-sm">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1256,8 +1256,12 @@ function LogCardBody({ log, attempts, channelName, actualModel, brandColor, Icon
     return (
         <MorphingDialogTrigger
             className={cn(
-                'w-full rounded-3xl border bg-card text-left',
-                terminalFailed ? 'border-destructive/40' : isPending ? 'border-sky-500/40' : 'border-border',
+                'glass-card-interactive w-full rounded-3xl border bg-card text-left',
+                terminalFailed
+                    ? 'border-destructive/35 hover:border-destructive/60'
+                    : isPending
+                        ? 'border-sky-400/45 shadow-[0_0_24px_-10px_rgba(56,189,248,0.45)]'
+                        : 'border-border',
             )}
         >
             <div className={cn('grid grid-cols-[auto_1fr] gap-4 p-4', terminalFailed || isPending ? 'items-start' : 'items-center')}>

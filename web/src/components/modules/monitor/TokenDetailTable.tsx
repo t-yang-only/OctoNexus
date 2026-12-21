@@ -132,7 +132,7 @@ export function TokenDetailTable({ series, summary, dimension, empty }: TokenDet
                 <div className="overflow-x-auto px-2 pb-2 sm:px-3">
                     <table className="w-full min-w-[880px] border-collapse text-sm">
                         <thead>
-                            <tr className="border-b border-border/60 text-xs text-muted-foreground">
+                            <tr className="border-b border-border/60 bg-muted/30 text-xs text-muted-foreground dark:bg-white/[0.03]">
                                 <th scope="col" className="px-3 py-2.5 text-left font-medium">
                                     {nameHeader}
                                 </th>
@@ -178,7 +178,7 @@ export function TokenDetailTable({ series, summary, dimension, empty }: TokenDet
                                 return (
                                     <tr
                                         key={item.id}
-                                        className="border-b border-border/40 transition-colors last:border-0 hover:bg-muted/30"
+                                        className="border-b border-border/40 transition-colors last:border-0 hover:bg-muted/35 dark:hover:bg-white/[0.035]"
                                     >
                                         <td className="px-3 py-2.5">
                                             <div className="flex items-center gap-2.5">

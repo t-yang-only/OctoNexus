@@ -105,7 +105,7 @@ export function Channel() {
             <div className="relative min-h-0 flex-1">
                 {activeTab === 'site' ? (
                     <div className="flex h-full min-h-0 flex-col">
-                        <div className="flex shrink-0 items-center gap-1 pb-2">
+                        <div className="mb-2 inline-flex w-fit shrink-0 items-center gap-1 rounded-xl border border-border/60 bg-muted/60 p-1 backdrop-blur-sm dark:bg-white/[0.04]">
                             {(['projections', 'sites'] as const).map((view) => (
                                 <button
                                     key={view}
@@ -113,8 +113,8 @@ export function Channel() {
                                     onClick={() => setSiteView(view)}
                                     className={
                                         siteView === view
-                                            ? 'rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground'
-                                            : 'rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground'
+                                            ? 'rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-[0_4px_12px_-4px_var(--primary-glow)] transition-all'
+                                            : 'rounded-lg px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground'
                                     }
                                 >
                                     {tTabs(view)}

@@ -205,8 +205,10 @@ export function SettingAccount() {
 
     return (
         <div className="rounded-3xl border border-border bg-card p-6 space-y-5 relative">
-            <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                <User className="h-5 w-5" />
+            <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-card-foreground">
+                <span className="flex size-8 items-center justify-center rounded-xl bg-violet-500/12 text-violet-500 ring-1 ring-violet-500/20 dark:text-violet-400">
+                    <User className="size-4" />
+                </span>
                 {t('account.title')}
             </h2>
 
