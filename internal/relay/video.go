@@ -63,6 +63,32 @@ func pickGroupItemForVideo(group model.Group, protocol model.Protocol) model.Gro
 	})
 }
 
+// pickGroupItemForVideoWithCapacity 为含视频内容的请求选择成员并原子预占凭据并发槽。
+// 故障转移与负载均衡模式仍只考虑支持客户端协议透传的成员, 手动模式由调用方在选中后校验协议;
+// 凭据并发已满的成员跳过且不写入冷却, 全部已满时返回 capacityBlocked 等待槽释放。
+func pickGroupItemForVideoWithCapacity(group model.Group, protocol model.Protocol, targets map[int]keyCapacityTarget) (model.GroupItem, *keyConcurrencySlot, bool) {
+	if group.Mode == model.GroupModeManual {
+		return pickGroupItemWithCapacity(group, targets, nil)
+	}
+	// 在进入路由锁之前先确定允许的成员, 避免持锁期间访问授权缓存。
+	allowed := make(map[int]struct{}, len(group.Items))
+	for _, item := range group.Items {
+		grant, err := op.ChannelGrantGet(item.ChannelGrantID)
+		if err != nil {
+			// 授权暂不可用的成员保留给原有失败与等待逻辑处理, 不在此静默跳过。
+			allowed[item.ID] = struct{}{}
+			continue
+		}
+		if grant.Protocols&protocol != 0 {
+			allowed[item.ID] = struct{}{}
+		}
+	}
+	return pickGroupItemWithCapacity(group, targets, func(item model.GroupItem) bool {
+		_, ok := allowed[item.ID]
+		return ok
+	})
+}
+
 // messagesContainVideo 检查 messages[].content[] 中是否存在视频片段。
 func messagesContainVideo(messages gjson.Result) bool {
 	if !messages.IsArray() {

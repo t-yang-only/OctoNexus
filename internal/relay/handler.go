@@ -84,6 +84,11 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		}
 		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, string(raw.Body), c.GetInt("api_key_id"))
 		ctx := request.requestCtx
+		// 当前轮次预占的凭据并发槽; 退出与 panic 时兜底归还, 正常路径在换目标或重试前显式归还。
+		var heldSlot *keyConcurrencySlot
+		defer func() {
+			heldSlot.Release()
+		}()
 		// 视频内容只走同协议透传: 跨协议转换会丢弃视频片段, 故请求含视频时跳过只能转换的成员。
 		hasVideoContent := requestContainsVideo(format, raw.Body)
 		// 渠道参数覆盖与自定义 Header 在构造出站请求时应用, 届时把最终出站请求快照同步到请求状态;
@@ -126,16 +131,32 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 尚未确定成员与渠道时, 循环上限与等待间隔按分组当前策略解析(继承模式取全局默认)。
 			loopPolicy := op.ResolveRoutePolicy(&group, nil)
 
-			// 手动模式取人工指定的成员, 故障转移模式按优先级选择未禁用且不在冷却中的成员。
-			// 负载均衡模式在可用成员间轮询选择; 无可用成员时等待重新选择。
+			// 先解析成员凭据并发配置并取得唤醒通道快照: 快照早于预占尝试,
+			// 选中失败后等待它, 槽在尝试与等待之间释放也不会丢失唤醒。
+			capacityTargets := resolveKeyCapacityTargets(group.Items)
+			notify := keyConcurrency.NotifyChan()
+
+			// 手动模式优先人工指定的成员, 其凭据并发已满时按优先级顺位溢出到其余成员;
+			// 故障转移模式按优先级选择未禁用且不在冷却中的成员, 并发已满的成员跳过且不冷却;
+			// 负载均衡模式在可用成员间轮询并跳过饱和成员; 无可用成员时等待重新选择。
 			// 没有目标时等待重新选择, 期间人工切换渠道, 补齐成员或成员冷却到期即可让请求继续。
 			var item model.GroupItem
+			var capacityBlocked bool
 			if hasVideoContent && group.Mode != model.GroupModeManual {
-				item = pickGroupItemForVideo(group, requestProtocol)
+				item, heldSlot, capacityBlocked = pickGroupItemForVideoWithCapacity(group, requestProtocol, capacityTargets)
 			} else {
-				item = pickGroupItem(group)
+				item, heldSlot, capacityBlocked = pickGroupItemWithCapacity(group, capacityTargets, nil)
 			}
 			if item.ID == 0 {
+				// 成员本身可选但凭据并发全满: 等待任意槽释放后重新按分组顺位选路,
+				// 不消耗总尝试次数, 也不写入冷却或按失败退避等待。
+				if capacityBlocked {
+					if err := keyConcurrency.WaitChan(ctx, notify); err != nil {
+						request.markCanceled(ctx.Err(), "", nil)
+						return
+					}
+					continue
+				}
 				// 分组非空但没有任何支持客户端协议透传的成员时, 视频请求明确报错而不是降级转换或无限等待。
 				if hasVideoContent && len(group.Items) > 0 && !groupHasPassthroughMember(group, requestProtocol) {
 					err := videoNoPassthroughMemberError(requestProtocol)
@@ -170,6 +191,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			grant, err := op.ChannelGrantGet(item.ChannelGrantID)
 			if err != nil {
 				releaseRouteProbe(group, item.ID)
+				heldSlot.Release()
+				heldSlot = nil
 				if wsFailFast {
 					request.markFailed(err, "", nil)
 					rejectWSUpstreamError(c, inbound, err)
@@ -193,6 +216,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			channel, err := op.ChannelGet(channelModel.ChannelID)
 			if err != nil {
 				releaseRouteProbe(group, item.ID)
+				heldSlot.Release()
+				heldSlot = nil
 				if wsFailFast {
 					request.markFailed(err, "", nil)
 					rejectWSUpstreamError(c, inbound, err)
@@ -216,6 +241,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			if !channel.IsAvailableAt(time.Now()) {
 				releaseRouteProbe(group, item.ID)
 				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
+				heldSlot.Release()
+				heldSlot = nil
 				continue
 			}
 			// 含视频内容的请求不允许跨协议转换: 跳过只支持其他协议的成员, 由同协议成员透传原始请求体。
@@ -223,6 +250,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				skipErr := videoPassthroughRequiredError(requestProtocol, channel.Name, channelModel.Name)
 				if group.Mode != model.GroupModeManual {
 					recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
+					heldSlot.Release()
+					heldSlot = nil
 					continue
 				}
 				request.markFailed(skipErr, "", nil)
@@ -309,12 +338,16 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				// 父上下文结束说明客户端已经取消, 归还探测占用并以取消终态结束请求。
 				if ctx.Err() != nil {
 					releaseRouteProbe(group, item.ID)
+					heldSlot.Release()
+					heldSlot = nil
 					request.markCanceled(ctx.Err(), "", nil)
 					return
 				}
 				// 仅人工中止本轮时不计失败也不等待; 响应超时属于真实失败并消耗尝试次数。
 				if context.Cause(roundCtx) == context.Canceled {
 					releaseRouteProbe(group, item.ID)
+					heldSlot.Release()
+					heldSlot = nil
 					continue
 				}
 				cancelRound()
@@ -328,6 +361,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				failuresByItem[item.ID]++
 				lastErr = err
 				cooled := recordRouteFailure(group, item.ID, failuresByItem[item.ID], policy)
+				// 冷却结论先落定再归还并发槽, 避免等待者抢在失败成员进入冷却前重新选中它。
+				heldSlot.Release()
+				heldSlot = nil
 				// 达到整次请求的总尝试上限后立即停止重试与等待, 以客户端协议错误格式返回。
 				if totalAttempts >= policy.MaxTotalAttempts {
 					failForwardRequest(c, inbound, request, ctx, format, upstreamFailureStatus(lastErr), lastErr)
@@ -356,6 +392,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 请求级取消可能与上游成功同时到达, 此时不应提交响应或继续重试。
 			if ctx.Err() != nil {
 				releaseRouteProbe(group, item.ID)
+				heldSlot.Release()
+				heldSlot = nil
 				if result != nil {
 					if passthrough && result.first != nil {
 						capture.AppendEvent(result.first)
@@ -376,6 +414,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 非流式响应已经完整取得, 提交后一次写给客户端。
 			if !metadata.Streaming {
 				cancelRound()
+				heldSlot.Release()
+				heldSlot = nil
 				request.setUpstreamResponseBody(capture.Bytes())
 				if c.Writer.Header().Get("Content-Type") == "" {
 					c.Header("Content-Type", "application/json")
@@ -461,6 +501,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				result.closeIdle()
 			}
 			cancelRound()
+			// 流式上游事件已全部读完, 在聚合与统计前归还凭据并发槽。
+			heldSlot.Release()
+			heldSlot = nil
 			// 使用客户端协议转换器聚合已转发事件, 统一取得最终响应正文和用量。
 			responseBody, meta, aggregateErr := inbound.AggregateStreamChunks(context.WithoutCancel(ctx), chunks)
 			if aggregateErr == nil {

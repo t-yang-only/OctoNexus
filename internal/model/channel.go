@@ -65,9 +65,10 @@ type Channel struct {
 // 渠道凭据的可编辑配置; 名称在渠道内唯一, 整体替换时以它为匹配依据。
 // 与 ChannelConfig 同理, 库内实体与读写接口共用这一份定义。
 type ChannelKeyConfig struct {
-	Name    string `json:"name" gorm:"not null;index:idx_channel_key,unique"` // 凭据名称, 界面展示与人工识别用。
-	Key     string `json:"key" gorm:"not null"`                               // 上游访问凭据。
-	Enabled bool   `json:"enabled" gorm:"default:true"`                       // 是否可用, 禁用后不参与选路但保留统计。
+	Name           string `json:"name" gorm:"not null;index:idx_channel_key,unique"`          // 凭据名称, 界面展示与人工识别用。
+	Key            string `json:"key" gorm:"not null"`                                        // 上游访问凭据。
+	Enabled        bool   `json:"enabled" gorm:"default:true"`                                // 是否可用, 禁用后不参与选路但保留统计。
+	MaxConcurrency int    `json:"max_concurrency" gorm:"default:0" binding:"omitempty,min=0"` // 单凭据最大在途并发数; 0 表示不限制, 达到上限后请求按分组顺位溢出。
 }
 
 // 渠道下的一份上游凭据; 不同凭据通常对应不同的额度与计费。

@@ -188,6 +188,211 @@ func pickLoadBalanceItemMatchingLocked(group model.Group, route *RouteState, all
 	return model.GroupItem{}
 }
 
+// pickGroupItemWithCapacity 按分组模式选择本轮目标成员, 并在路由锁内原子预占其凭据并发槽。
+// 返回非零成员时 slot 可能为 nil(成员授权暂不可用, 沿用原有校验失败路径); 非 nil 时必须由调用方归还。
+// 返回零值且 capacityBlocked 为真表示成员本身可选但所有可选成员凭据并发均已达到上限,
+// 调用方应等待槽释放后重新选路, 不计入上游尝试也不冷却成员; capacityBlocked 为假沿用原有不可用处理。
+// allow 仅作用于故障转移与负载均衡模式, 手动模式保持原有语义并在当前成员已满时按优先级溢出。
+func pickGroupItemWithCapacity(group model.Group, targets map[int]keyCapacityTarget, allow func(model.GroupItem) bool) (model.GroupItem, *keyConcurrencySlot, bool) {
+	acquire := newItemCapacityAcquirer(targets)
+	if group.Mode == model.GroupModeManual {
+		return pickManualItemWithCapacity(group, acquire)
+	}
+	if group.Mode == model.GroupModeLoadBalance {
+		return pickLoadBalanceItemWithCapacity(group, allow, acquire)
+	}
+	return pickFailoverItemWithCapacity(group, allow, acquire)
+}
+
+// pickManualItemWithCapacity 在手动模式下优先尝试人工指定的当前成员。
+// 当前成员凭据并发已满时按成员优先级顺位溢出到其余成员, 仍全部已满则返回 capacityBlocked 等待槽释放。
+// 手动模式不维护进程内冷却与亲和状态, 溢出只在本次请求临时改选成员, 不会改写人工指定的当前成员。
+func pickManualItemWithCapacity(group model.Group, acquire itemCapacityAcquirer) (model.GroupItem, *keyConcurrencySlot, bool) {
+	active := model.GroupItem{}
+	for _, item := range group.Items {
+		if item.ID == group.ActiveItemID {
+			active = item
+			break
+		}
+	}
+	if active.ID == 0 {
+		return model.GroupItem{}, nil, false
+	}
+	if slot, blocked := acquire(active); !blocked {
+		return active, slot, false
+	}
+	// 当前成员并发已满: 按分组优先级顺序尝试其余成员溢出承载本次请求。
+	for _, item := range group.Items {
+		if item.ID == active.ID {
+			continue
+		}
+		if slot, blocked := acquire(item); !blocked {
+			return item, slot, false
+		}
+	}
+	return model.GroupItem{}, nil, true
+}
+
+// pickFailoverItemWithCapacity 在故障转移模式下按优先级顺序选择成员并原子预占并发槽。
+// 冷却, 探测与亲和语义保持不变; 凭据并发已满的成员直接跳过且不写入冷却, 也不占用探测名额。
+//   - 亲和期内的当前成员已满时保留亲和, 按优先级向其他成员临时溢出;
+//   - 常规扫描到当前成员时优先沿用, 已满则继续向低优先级成员溢出;
+//   - 全部可选成员都已满时返回 capacityBlocked, 由调用方等待槽释放后按优先级重新选路。
+func pickFailoverItemWithCapacity(group model.Group, allow func(model.GroupItem) bool, acquire itemCapacityAcquirer) (model.GroupItem, *keyConcurrencySlot, bool) {
+	routeMu.Lock()
+	defer routeMu.Unlock()
+
+	route := groupRouteLocked(group)
+	now := time.Now().UnixMilli()
+	if route.AffinityUntil <= now {
+		route.AffinityUntil = 0
+	}
+	capacityBlocked := false
+
+	// 亲和期内沿用当前成员, 不提前探测已恢复的高优先级成员。
+	if route.CurrentItemID != 0 && route.AffinityUntil > now {
+		current := itemOf(group, route.CurrentItemID)
+		if current.ID != 0 && (allow == nil || allow(current)) {
+			slot, blocked := acquire(current)
+			if !blocked {
+				return current, slot, false
+			}
+			capacityBlocked = true
+			// 亲和成员并发已满: 保留当前成员与亲和, 按优先级寻找其他有容量的成员临时溢出。
+			for _, item := range group.Items {
+				if item.ID == current.ID || (allow != nil && !allow(item)) {
+					continue
+				}
+				deadline, cooling := route.Cooldowns[item.ID]
+				if cooling && deadline > now {
+					continue
+				}
+				if cooling {
+					if route.ProbeItemID != 0 {
+						continue
+					}
+					slot, blocked := acquire(item)
+					if blocked {
+						capacityBlocked = true
+						continue
+					}
+					route.ProbeItemID = item.ID
+					publishRouteLocked(route)
+					return item, slot, false
+				}
+				slot, blocked := acquire(item)
+				if blocked {
+					capacityBlocked = true
+					continue
+				}
+				return item, slot, false
+			}
+			return model.GroupItem{}, nil, capacityBlocked
+		}
+		// 当前成员不被本次请求允许时解除亲和, 让后续按优先级重新选路。
+		route.AffinityUntil = 0
+	}
+
+	for _, item := range group.Items {
+		if allow != nil && !allow(item) {
+			continue
+		}
+		// 遍历到当前成员说明比它优先级更高的成员都不可选, 沿用当前成员;
+		// 当前成员并发已满时不中断扫描, 继续按优先级寻找后续有容量的成员溢出。
+		if item.ID == route.CurrentItemID {
+			slot, blocked := acquire(item)
+			if !blocked {
+				return item, slot, false
+			}
+			capacityBlocked = true
+			continue
+		}
+		deadline, cooling := route.Cooldowns[item.ID]
+		if cooling && deadline > now {
+			continue
+		}
+		// 冷却已到期的成员只放行一个探测请求, 并发预占成功后才占用探测名额。
+		if cooling {
+			if route.ProbeItemID != 0 {
+				continue
+			}
+			slot, blocked := acquire(item)
+			if blocked {
+				capacityBlocked = true
+				continue
+			}
+			route.ProbeItemID = item.ID
+			publishRouteLocked(route)
+			return item, slot, false
+		}
+		slot, blocked := acquire(item)
+		if blocked {
+			capacityBlocked = true
+			continue
+		}
+		if route.CurrentItemID != item.ID {
+			route.CurrentItemID = item.ID
+			publishRouteLocked(route)
+		}
+		return item, slot, false
+	}
+	return model.GroupItem{}, nil, capacityBlocked
+}
+
+// pickLoadBalanceItemWithCapacity 在负载均衡模式下按轮询顺序选择成员并原子预占并发槽。
+// 凭据并发已满的成员直接跳过并按轮询顺序继续查找, 选中后游标推进到下一位;
+// 全部可选成员都已满时返回 capacityBlocked, 等待槽释放后从当前游标重新评估。
+// 冷却与单探测规则保持不变, 并发已满不会写入冷却, 也不会占用探测名额或推进游标。
+func pickLoadBalanceItemWithCapacity(group model.Group, allow func(model.GroupItem) bool, acquire itemCapacityAcquirer) (model.GroupItem, *keyConcurrencySlot, bool) {
+	routeMu.Lock()
+	defer routeMu.Unlock()
+
+	route := groupRouteLocked(group)
+	count := len(group.Items)
+	if count == 0 {
+		return model.GroupItem{}, nil, false
+	}
+	now := time.Now().UnixMilli()
+	start := route.loadBalanceNext
+	if start < 0 || start >= count {
+		start = 0
+	}
+	capacityBlocked := false
+
+	for offset := 0; offset < count; offset++ {
+		index := (start + offset) % count
+		item := group.Items[index]
+		if allow != nil && !allow(item) {
+			continue
+		}
+		deadline, cooling := route.Cooldowns[item.ID]
+		if cooling && deadline > now {
+			continue
+		}
+		if cooling && route.ProbeItemID != 0 {
+			continue
+		}
+		slot, blocked := acquire(item)
+		if blocked {
+			capacityBlocked = true
+			continue
+		}
+		route.loadBalanceNext = (index + 1) % count
+		if cooling {
+			route.ProbeItemID = item.ID
+		}
+		changed := cooling || route.CurrentItemID != item.ID || route.AffinityUntil != 0 || route.affinityArmed
+		route.CurrentItemID = item.ID
+		route.AffinityUntil = 0
+		route.affinityArmed = false
+		if changed {
+			publishRouteLocked(route)
+		}
+		return item, slot, false
+	}
+	return model.GroupItem{}, nil, capacityBlocked
+}
+
 // recordRouteSuccess 上报一轮成功: 结束该成员的冷却与探测占用, 并在故障切换后按配置开始亲和。
 func recordRouteSuccess(group model.Group, itemID int, policy model.GroupRelayConfig) {
 	if group.Mode == model.GroupModeManual {
