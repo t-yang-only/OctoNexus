@@ -623,7 +623,21 @@
       "targetProtocol": "上游协议",
       "requestId": "请求 ID",
       "round": "轮次",
-      "startedAt": "开始时间"
+      "startedAt": "开始时间",
+      "effectiveRequest": "实际出站请求",
+      "upstreamRawResponse": "上游原始响应",
+      "effectiveRequestNote": "经渠道 ParamOverride 覆盖后实际发往上游的最终请求（“请求体”页签为客户端原始请求）。敏感请求头已脱敏为 [REDACTED]。",
+      "effectiveUrl": "出站地址",
+      "effectiveHeaders": "出站请求头",
+      "effectiveBody": "出站请求体",
+      "noEffectiveRequest": "未捕获到该记录的实际出站请求。",
+      "noEffectiveHeaders": "（无出站请求头）",
+      "noEffectiveBody": "（无出站请求体）",
+      "noUpstreamResponse": "未捕获到上游原始响应；旧记录或不支持的请求可能为空。",
+      "effectiveUnavailableLive": "实际出站请求详情将在请求落库后可用。",
+      "upstreamUnavailableLive": "上游原始响应将在请求落库后可用。",
+      "effectiveReasoningNote": "顶部徽章显示实际生效的上游思考等级：{effort}。",
+      "upstreamRawNote": "上游返回的原始内容（非流式正文或原始 SSE 帧，最多保留 512 KB）。"
     },
     "filters": {
       "range": {

@@ -86,10 +86,15 @@ export interface RequestLogRecord {
     error: string;
 }
 
-// RequestLogDetail 是单条日志的完整内容, 额外带上请求体与响应体。
+// RequestLogDetail 是单条日志的完整内容, 额外带上请求体、响应体与实际出站/上游原始记录。
+// 新增字段仅详情接口返回, 旧记录或未捕获时可能缺省或为空串。
 export interface RequestLogDetail extends RequestLogRecord {
     request_body: string;
     response_body: string;
+    effective_request_body?: string;
+    effective_request_headers?: string;
+    effective_request_url?: string;
+    upstream_response_body?: string;
 }
 
 // LogEntry 是日志卡片消费的统一形状: 进程内实时记录与持久化记录归一为同一套字段。
@@ -564,7 +569,7 @@ export function useLogStats() {
     });
 }
 
-// useLogDetail 在调用方启用时获取指定持久化日志的完整内容(含请求体与响应体)。
+// useLogDetail 在调用方启用时获取指定持久化日志的完整内容(含正文、实际出站请求与上游原始响应)。
 export function useLogDetail(id: number | undefined, enabled = true) {
     return useQuery({
         queryKey: logKeys.detail(id),
