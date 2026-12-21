@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertCircle,
     Check,
+    ChevronDown,
     Gauge,
     Loader2,
     Pencil,
     Plus,
     RefreshCw,
+    Search,
+    Sparkles,
     Trash2,
     X,
 } from 'lucide-react';
@@ -19,6 +22,7 @@ import {
 } from '@/api/channel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { IconButton } from '@/components/common/IconButton';
 import { cn } from '@/lib/utils';
@@ -26,28 +30,81 @@ import { ChannelBalancePanel } from './ChannelBalancePanel';
 import { useModelProbe } from './probe';
 import { grantKey, toChannelConfig, type ChannelFormState } from './state';
 
-const PROBE_CEILING_OPTIONS = [8, 16, 32] as const;
+const PROBE_BURST_OPTIONS = [5, 10, 16, 32] as const;
 const NON_IMAGE_PROTOCOL_MASK =
     Protocol.OpenAIChatCompletion | Protocol.OpenAIResponse | Protocol.AnthropicMessage;
+
+const NON_CHAT_MODEL_KEYWORDS = [
+    'dall-e', 'dalle', 'gpt-image', 'flux', 'midjourney', 'imagen', 'ideogram',
+    'stable-diffusion', 'sdxl', 'sd3', 'cogview', 'wanx', 'kolors', 'recraft',
+    'seedream', 'jimeng', 'kandinsky', 'playground-v', '-image', '_image', '/image', 'image-',
+    'sora', 'veo', 'kling', 'runway', 'luma', 'vidu', 'seedance', 'cogvideo', 'hailuo', 'video',
+    'whisper', 'tts', 'transcribe', 'speech', 'audio', 'realtime', 'sensevoice', 'cosyvoice',
+    'embedding', 'embed', 'bge-', 'rerank', 'moderation', 'ocr',
+] as const;
+
+const CHEAP_CHAT_KEYWORDS = [
+    'flash-lite', 'flash', 'nano', 'mini', 'haiku', 'turbo', 'lite', 'air', 'fast',
+    'qwen-turbo', 'qwen-plus', 'glm-4-flash', 'glm-4.5-air', 'doubao-lite', 'kimi-k2', 'minimax',
+] as const;
+
+const SMALL_PARAM_KEYWORDS = ['-3b', '-4b', '-7b', '-8b', '-9b', '-14b'] as const;
+const PRICEY_CHAT_KEYWORDS = ['opus', 'o1', 'o3', 'ultra', 'max', 'thinking', 'reasoner', '-r1', 'pro-preview', '405b', 'codex'] as const;
 
 // maskKey 显示凭据尾部, 其余以点替代。
 function maskKey(key: string) {
     return key.length <= 8 ? key : `${key.slice(0, 3)}••••${key.slice(-4)}`;
 }
 
-// pickProbeTarget 为指定凭据挑选用于并发探测的首个非图片模型与协议。
-function pickProbeTarget(state: ChannelFormState, keyName: string): { model: string; protocol: number } | null {
-    for (const modelName of state.models) {
-        const protocols = state.grants.get(grantKey(modelName, keyName)) ?? 0;
-        const chatProtocols = protocols & NON_IMAGE_PROTOCOL_MASK;
-        if (chatProtocols !== 0) {
-            return { model: modelName, protocol: 0 };
+// isNonChatModelName 判断模型名称是否属于图片、视频、音频、向量或重排等非对话模型。
+function isNonChatModelName(name: string): boolean {
+    const lower = name.trim().toLowerCase();
+    if (!lower) return true;
+    return NON_CHAT_MODEL_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+// scoreCheapChatModel 对候选模型评分: 优先 DeepSeek 等低价稳定对话模型, 严格排除图片/音频/视频/向量模型。
+function scoreCheapChatModel(name: string): number {
+    const lower = name.trim().toLowerCase();
+    if (isNonChatModelName(lower)) return -1000;
+    let score = 100;
+    if (lower.includes('deepseek')) {
+        if (lower.includes('chat') || lower.includes('v3') || lower.includes('v2')) score += 90;
+        else if (!lower.includes('r1') && !lower.includes('reasoner')) score += 70;
+        else score += 15;
+    }
+    if (CHEAP_CHAT_KEYWORDS.some((kw) => lower.includes(kw))) score += 55;
+    if (SMALL_PARAM_KEYWORDS.some((kw) => lower.includes(kw))) score += 30;
+    if (PRICEY_CHAT_KEYWORDS.some((kw) => lower.includes(kw))) score -= 45;
+    return score;
+}
+
+function selectPreferredChatModel(models: string[]): string | null {
+    let best: string | null = null;
+    let bestScore = -1;
+    for (const modelName of models) {
+        const score = scoreCheapChatModel(modelName);
+        if (score > bestScore) {
+            bestScore = score;
+            best = modelName;
         }
     }
-    if (state.models.length > 0) {
-        return { model: state.models[0], protocol: 0 };
+    return best;
+}
+
+// pickProbeModel 为指定凭据确定测试模型: 手动指定优先; 自动模式优先从该凭据授权中挑最便宜的对话模型, 再回退渠道模型。
+function pickProbeModel(state: ChannelFormState, keyName: string, manualModel: string): string | null {
+    if (manualModel && state.models.includes(manualModel)) {
+        return manualModel;
     }
-    return null;
+    const grantedChatModels = state.models.filter((modelName) => {
+        const protocols = state.grants.get(grantKey(modelName, keyName)) ?? 0;
+        return (protocols & NON_IMAGE_PROTOCOL_MASK) !== 0 && !isNonChatModelName(modelName);
+    });
+    const bestGranted = selectPreferredChatModel(grantedChatModels);
+    if (bestGranted) return bestGranted;
+
+    return selectPreferredChatModel(state.models);
 }
 
 // FormKeys 渠道凭据的增删改、模型拉取与一键自动测并发。
@@ -61,7 +118,10 @@ export function FormKeys({ state, setState, channelId }: {
     const { probe, pendingKey } = useModelProbe();
     const [editing, setEditing] = useState<number | null>(null);
     const [draft, setDraft] = useState({ name: '', key: '', max_concurrency: '0' });
-    const [maxProbe, setMaxProbe] = useState<number>(16);
+    const [maxProbe, setMaxProbe] = useState<number>(10);
+    const [selectedModel, setSelectedModel] = useState<string>(''); // 空串表示自动优先选便宜对话模型。
+    const [modelPickerOpen, setModelPickerOpen] = useState(false);
+    const [modelSearch, setModelSearch] = useState('');
     const [probingConcurrency, setProbingConcurrency] = useState<{ keyName: string; model: string } | null>(null);
     const [probeResults, setProbeResults] = useState<Record<string, ChannelConcurrencyProbeResult>>({});
     const abortRef = useRef<AbortController | null>(null);
@@ -69,6 +129,25 @@ export function FormKeys({ state, setState, channelId }: {
     useEffect(() => () => {
         abortRef.current?.abort();
     }, []);
+
+    // 若已手动选中的模型被从渠道移除, 自动回退到自动推荐。
+    const effectiveManualModel = selectedModel && state.models.includes(selectedModel) ? selectedModel : '';
+    const defaultRecommendedModel = useMemo(
+        () => selectPreferredChatModel(state.models),
+        [state.models],
+    );
+
+    // 模型选择器列表: 低价对话模型排最前, 非对话（图片/视频/音频/向量）排到末尾并标记。
+    const sortedPickerModels = useMemo(() => {
+        const term = modelSearch.trim().toLowerCase();
+        const filtered = term
+            ? state.models.filter((m) => m.toLowerCase().includes(term))
+            : state.models;
+        return [...filtered].sort((a, b) => {
+            const diff = scoreCheapChatModel(b) - scoreCheapChatModel(a);
+            return diff !== 0 ? diff : a.localeCompare(b);
+        });
+    }, [state.models, modelSearch]);
 
     const renameGrants = (from: string, to: string) => {
         const grants = new Map(state.grants);
@@ -138,16 +217,20 @@ export function FormKeys({ state, setState, channelId }: {
     const runConcurrencyProbe = async (keyName: string, rawKey: string) => {
         const trimmedKey = rawKey.trim();
         if (!trimmedKey || !state.base_url.trim()) return;
-        const target = pickProbeTarget(state, keyName);
-        if (!target) {
-            toast.warning(t('concurrencyProbeNeedModel'));
+        const targetModel = pickProbeModel(state, keyName, effectiveManualModel);
+        if (!targetModel) {
+            toast.warning(
+                state.models.length === 0
+                    ? t('concurrencyProbeNeedModel')
+                    : t('concurrencyProbeNoChatModel'),
+            );
             return;
         }
 
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
-        setProbingConcurrency({ keyName, model: target.model });
+        setProbingConcurrency({ keyName, model: targetModel });
 
         try {
             const result = await probeChannelKeyConcurrency(
@@ -156,8 +239,8 @@ export function FormKeys({ state, setState, channelId }: {
                     channel: toChannelConfig(state),
                     key: trimmedKey,
                     key_name: keyName,
-                    model: target.model,
-                    protocol: target.protocol,
+                    model: targetModel,
+                    protocol: 0,
                     max_probe: maxProbe,
                 },
                 controller.signal,
@@ -195,38 +278,157 @@ export function FormKeys({ state, setState, channelId }: {
         toast.success(t('concurrencyProbeApplied', { count: clamped }));
     };
 
+    const waveStageLabel = (waveIndex: number) => {
+        if (waveIndex === 0) return t('concurrencyProbeWaveBaseline');
+        if (waveIndex === 1) return t('concurrencyProbeWaveBurst');
+        return t('concurrencyProbeWaveConfirm');
+    };
+
     return (
         // 撑满步骤区高度, 凭据列表内部滚动。
-        <div className="flex h-full min-h-0 flex-col gap-3">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex h-full min-h-0 flex-col gap-2.5">
+            <div className="flex shrink-0 items-center justify-between gap-2">
                 <span className="text-sm font-medium">{t('keys')} ({state.keys.length})</span>
-                <div className="flex items-center gap-2">
-                    <div
-                        className="inline-flex items-center gap-1 rounded-xl border border-border/70 bg-muted/45 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.04]"
-                        title={t('concurrencyProbeCeilingHint')}
+                <IconButton onClick={add} className="size-9" tip={t('keyAdd')}>
+                    <Plus className="size-4" />
+                </IconButton>
+            </div>
+
+            {/* 并发探测配置条：手动/自动选择测试模型 + 一次性突发并发数 */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/35 px-2.5 py-1.5 text-xs dark:bg-white/[0.03]">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Gauge className="size-3.5 shrink-0 text-primary" />
+                    <span className="shrink-0 text-[11px] text-muted-foreground">{t('concurrencyProbeModel')}</span>
+                    <Popover
+                        open={modelPickerOpen}
+                        onOpenChange={(open) => {
+                            setModelPickerOpen(open);
+                            if (!open) setModelSearch('');
+                        }}
                     >
-                        <Gauge className="size-3 text-primary" />
-                        <span className="hidden text-muted-foreground sm:inline">{t('concurrencyProbeMax')}</span>
-                        {PROBE_CEILING_OPTIONS.map((option) => (
+                        <PopoverTrigger asChild>
                             <button
-                                key={option}
                                 type="button"
-                                disabled={probingConcurrency !== null}
-                                onClick={() => setMaxProbe(option)}
-                                className={cn(
-                                    'rounded-lg px-1.5 py-0.5 font-medium tabular-nums transition-colors disabled:opacity-50',
-                                    maxProbe === option
-                                        ? 'bg-primary text-primary-foreground'
-                                        : 'text-muted-foreground hover:text-foreground',
-                                )}
+                                disabled={probingConcurrency !== null || state.models.length === 0}
+                                className="inline-flex h-7 min-w-0 max-w-56 items-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-2 text-xs font-medium transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50 dark:bg-white/[0.04]"
+                                title={effectiveManualModel || defaultRecommendedModel || t('concurrencyProbeModelAuto')}
                             >
-                                ×{option}
+                                {!effectiveManualModel && (
+                                    <span className="shrink-0 rounded bg-primary/15 px-1 py-px text-[10px] font-semibold text-primary">
+                                        {t('concurrencyProbeAutoTag')}
+                                    </span>
+                                )}
+                                <span className="min-w-0 truncate font-mono text-[11px]">
+                                    {effectiveManualModel || defaultRecommendedModel || t('modelNoSelected')}
+                                </span>
+                                <ChevronDown className="size-3 shrink-0 opacity-60" />
                             </button>
-                        ))}
-                    </div>
-                    <IconButton onClick={add} className="size-9" tip={t('keyAdd')}>
-                        <Plus className="size-4" />
-                    </IconButton>
+                        </PopoverTrigger>
+                        <PopoverContent
+                            align="start"
+                            side="bottom"
+                            sideOffset={6}
+                            className="w-72 rounded-2xl border border-border/80 bg-popover p-2 shadow-2xl backdrop-blur-2xl"
+                        >
+                            <div className="relative mb-2">
+                                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    value={modelSearch}
+                                    onChange={(e) => setModelSearch(e.target.value)}
+                                    placeholder={t('concurrencyProbeModelSearch')}
+                                    className="h-8 rounded-xl pr-7 pl-8 text-xs md:text-xs"
+                                />
+                                {modelSearch && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setModelSearch('')}
+                                        className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                    >
+                                        <X className="size-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                            <div className="max-h-56 space-y-0.5 overflow-y-auto overscroll-contain">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedModel('');
+                                        setModelPickerOpen(false);
+                                    }}
+                                    className={cn(
+                                        'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors',
+                                        !effectiveManualModel
+                                            ? 'bg-primary/15 font-medium text-primary'
+                                            : 'text-foreground hover:bg-muted/60',
+                                    )}
+                                >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                        <Sparkles className="size-3.5 shrink-0 text-primary" />
+                                        <span className="truncate">
+                                            {t('concurrencyProbeModelAuto')}
+                                            {defaultRecommendedModel ? ` (${defaultRecommendedModel})` : ''}
+                                        </span>
+                                    </span>
+                                    {!effectiveManualModel && <Check className="size-3.5 shrink-0" />}
+                                </button>
+                                {sortedPickerModels.map((modelName) => {
+                                    const active = effectiveManualModel === modelName;
+                                    const nonChat = isNonChatModelName(modelName);
+                                    return (
+                                        <button
+                                            key={modelName}
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedModel(modelName);
+                                                setModelPickerOpen(false);
+                                            }}
+                                            className={cn(
+                                                'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors',
+                                                active
+                                                    ? 'bg-primary/15 font-medium text-primary'
+                                                    : nonChat
+                                                        ? 'text-muted-foreground/70 hover:bg-muted/50 hover:text-foreground'
+                                                        : 'text-foreground hover:bg-muted/60',
+                                            )}
+                                        >
+                                            <span className="min-w-0 truncate font-mono text-[11px]">{modelName}</span>
+                                            <span className="flex shrink-0 items-center gap-1">
+                                                {nonChat && (
+                                                    <span className="rounded bg-muted px-1 py-px text-[10px] text-muted-foreground">
+                                                        {t('concurrencyProbeNonChatTag')}
+                                                    </span>
+                                                )}
+                                                {active && <Check className="size-3.5 text-primary" />}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </PopoverContent>
+                    </Popover>
+                </div>
+
+                <div
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-border/60 bg-background/50 px-1.5 py-0.5 text-[11px] dark:bg-white/[0.04]"
+                    title={t('concurrencyProbeCeilingHint')}
+                >
+                    <span className="hidden text-muted-foreground sm:inline">{t('concurrencyProbeMax')}</span>
+                    {PROBE_BURST_OPTIONS.map((option) => (
+                        <button
+                            key={option}
+                            type="button"
+                            disabled={probingConcurrency !== null}
+                            onClick={() => setMaxProbe(option)}
+                            className={cn(
+                                'rounded-lg px-1.5 py-0.5 font-medium tabular-nums transition-colors disabled:opacity-50',
+                                maxProbe === option
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            ×{option}
+                        </button>
+                    ))}
                 </div>
             </div>
 
@@ -448,8 +650,9 @@ export function FormKeys({ state, setState, channelId }: {
                                             {probeResult.waves.map((wave, waveIndex) => {
                                                 const passed = wave.succeeded === wave.concurrency;
                                                 const limited = !passed && wave.rate_limited > 0;
+                                                const stage = waveStageLabel(waveIndex);
                                                 const tooltip = [
-                                                    `×${wave.concurrency}: ${wave.succeeded}/${wave.concurrency}`,
+                                                    `${stage} ×${wave.concurrency}: ${wave.succeeded}/${wave.concurrency}`,
                                                     wave.avg_latency_ms > 0 ? `${wave.avg_latency_ms}ms` : '',
                                                     wave.sample_error || '',
                                                 ].filter(Boolean).join(' · ');
@@ -466,6 +669,7 @@ export function FormKeys({ state, setState, channelId }: {
                                                                     : 'border-destructive/30 bg-destructive/12 text-destructive',
                                                         )}
                                                     >
+                                                        <span className="opacity-75">{stage}</span>
                                                         <span>×{wave.concurrency}</span>
                                                         <span>{passed ? '✓' : `${wave.succeeded}/${wave.concurrency}`}</span>
                                                     </span>

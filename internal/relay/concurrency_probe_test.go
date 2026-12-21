@@ -21,21 +21,21 @@ func withFastConcurrencyProbeTimings(t *testing.T) {
 	origReq := concurrencyProbeRequestTimeout
 	origTotal := concurrencyProbeTotalTimeout
 	origHold := concurrencyProbeHoldWindow
-	origWave := concurrencyProbeWavePause
-	origRL := concurrencyProbeRateLimitPause
+	origBase := concurrencyProbeBaselinePause
+	origConfirm := concurrencyProbeConfirmCooldown
 
 	concurrencyProbeRequestTimeout = 3 * time.Second
 	concurrencyProbeTotalTimeout = 15 * time.Second
-	concurrencyProbeHoldWindow = 180 * time.Millisecond
-	concurrencyProbeWavePause = 20 * time.Millisecond
-	concurrencyProbeRateLimitPause = 35 * time.Millisecond
+	concurrencyProbeHoldWindow = 250 * time.Millisecond
+	concurrencyProbeBaselinePause = 20 * time.Millisecond
+	concurrencyProbeConfirmCooldown = 35 * time.Millisecond
 
 	t.Cleanup(func() {
 		concurrencyProbeRequestTimeout = origReq
 		concurrencyProbeTotalTimeout = origTotal
 		concurrencyProbeHoldWindow = origHold
-		concurrencyProbeWavePause = origWave
-		concurrencyProbeRateLimitPause = origRL
+		concurrencyProbeBaselinePause = origBase
+		concurrencyProbeConfirmCooldown = origConfirm
 	})
 }
 
@@ -73,7 +73,7 @@ func newConcurrencyLimitedSSEServer(t *testing.T, limit int32, allowedPath strin
 		// 短时保持流式响应打开, 直到客户端主动断开或超时。
 		select {
 		case <-r.Context().Done():
-		case <-time.After(400 * time.Millisecond):
+		case <-time.After(500 * time.Millisecond):
 			_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 			if flusher != nil {
 				flusher.Flush()
@@ -83,7 +83,7 @@ func newConcurrencyLimitedSSEServer(t *testing.T, limit int32, allowedPath strin
 	return server, &totalCalls
 }
 
-func TestProbeChannelKeyConcurrencyDetectsExactLimit(t *testing.T) {
+func TestProbeChannelKeyConcurrencyBurstAndConfirm(t *testing.T) {
 	withFastConcurrencyProbeTimings(t)
 
 	cases := []struct {
@@ -92,11 +92,12 @@ func TestProbeChannelKeyConcurrencyDetectsExactLimit(t *testing.T) {
 		maxProbe        int
 		wantRecommended int
 		wantCeiling     bool
+		wantWaves       int
 	}{
-		{name: "limit 1", upstreamLimit: 1, maxProbe: 8, wantRecommended: 1, wantCeiling: false},
-		{name: "limit 3", upstreamLimit: 3, maxProbe: 8, wantRecommended: 3, wantCeiling: false},
-		{name: "limit 5", upstreamLimit: 5, maxProbe: 12, wantRecommended: 5, wantCeiling: false},
-		{name: "reaches ceiling", upstreamLimit: 20, maxProbe: 6, wantRecommended: 6, wantCeiling: true},
+		{name: "limit 1 skips confirm wave", upstreamLimit: 1, maxProbe: 8, wantRecommended: 1, wantCeiling: false, wantWaves: 2},
+		{name: "limit 3 burst then confirm", upstreamLimit: 3, maxProbe: 8, wantRecommended: 3, wantCeiling: false, wantWaves: 3},
+		{name: "limit 5 burst then confirm", upstreamLimit: 5, maxProbe: 10, wantRecommended: 5, wantCeiling: false, wantWaves: 3},
+		{name: "reaches ceiling in 2 waves", upstreamLimit: 20, maxProbe: 6, wantRecommended: 6, wantCeiling: true, wantWaves: 2},
 	}
 
 	for _, tc := range cases {
@@ -104,7 +105,7 @@ func TestProbeChannelKeyConcurrencyDetectsExactLimit(t *testing.T) {
 			upstream, _ := newConcurrencyLimitedSSEServer(t, tc.upstreamLimit, "/v1/chat/completions")
 			defer upstream.Close()
 
-			modelName := "model-" + uniqueTestName("conc-exact")
+			modelName := "deepseek-chat-" + uniqueTestName("conc-burst")
 			channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, nil)
 
 			result, err := ProbeChannelKeyConcurrency(context.Background(), ConcurrencyProbeInput{
@@ -124,14 +125,64 @@ func TestProbeChannelKeyConcurrencyDetectsExactLimit(t *testing.T) {
 			if result.ReachedCeiling != tc.wantCeiling {
 				t.Fatalf("ReachedCeiling=%v want %v; waves=%+v", result.ReachedCeiling, tc.wantCeiling, result.Waves)
 			}
-			if result.Model != modelName || result.KeyName != "default" || result.Protocol != model.ProtocolOpenAIChatCompletion {
-				t.Fatalf("unexpected result metadata: %+v", result)
+			if len(result.Waves) != tc.wantWaves {
+				t.Fatalf("len(Waves)=%d want %d; waves=%+v", len(result.Waves), tc.wantWaves, result.Waves)
 			}
-			if len(result.Waves) == 0 || result.Waves[0].Concurrency != 1 || result.Waves[0].Succeeded != 1 {
+			if result.Waves[0].Concurrency != 1 || result.Waves[0].Succeeded != 1 {
 				t.Fatalf("expected baseline wave 1 to pass: %+v", result.Waves)
+			}
+			if result.Waves[1].Concurrency != tc.maxProbe {
+				t.Fatalf("expected burst wave concurrency=%d, got %+v", tc.maxProbe, result.Waves[1])
+			}
+			if tc.wantWaves == 3 {
+				if result.Waves[2].Concurrency != tc.wantRecommended || result.Waves[2].Succeeded != tc.wantRecommended {
+					t.Fatalf("expected confirm wave %d/%d, got %+v", tc.wantRecommended, tc.wantRecommended, result.Waves[2])
+				}
 			}
 		})
 	}
+}
+
+func TestSelectPreferredConcurrencyModelAvoidsNonChatAndPrefersCheap(t *testing.T) {
+	t.Run("skips image/video/audio/embedding and prefers deepseek-chat", func(t *testing.T) {
+		models := []string{
+			"cogview-4",
+			"dall-e-3",
+			"flux-1.1-pro",
+			"gemini-2.5-flash-image",
+			"gpt-image-1",
+			"claude-opus-4",
+			"deepseek-reasoner",
+			"deepseek-chat",
+			"text-embedding-3-large",
+			"whisper-1",
+		}
+		got := selectPreferredConcurrencyModel(models)
+		if got != "deepseek-chat" {
+			t.Fatalf("selectPreferredConcurrencyModel=%q want deepseek-chat", got)
+		}
+	})
+
+	t.Run("prefers mini/flash over flagship when no deepseek", func(t *testing.T) {
+		models := []string{
+			"gpt-image-1",
+			"claude-opus-4-1",
+			"gpt-4o",
+			"gpt-4o-mini",
+			"sora-2",
+		}
+		got := selectPreferredConcurrencyModel(models)
+		if got != "gpt-4o-mini" {
+			t.Fatalf("selectPreferredConcurrencyModel=%q want gpt-4o-mini", got)
+		}
+	})
+
+	t.Run("returns empty if only non-chat models exist", func(t *testing.T) {
+		models := []string{"dall-e-3", "gpt-image-1", "flux-pro", "text-embedding-3-small", "tts-1", "whisper-1", "sora-2"}
+		if got := selectPreferredConcurrencyModel(models); got != "" {
+			t.Fatalf("expected empty for non-chat models only, got %q", got)
+		}
+	})
 }
 
 func TestProbeChannelKeyConcurrencyInlineDraftAndAutoProtocolFallback(t *testing.T) {
@@ -155,7 +206,7 @@ func TestProbeChannelKeyConcurrencyInlineDraftAndAutoProtocolFallback(t *testing
 		Channel:  cfg,
 		Key:      "sk-draft-secret",
 		KeyName:  "key-draft",
-		Model:    "gpt-test-conc",
+		Model:    "deepseek-chat",
 		MaxProbe: 6,
 	})
 	if err != nil {
@@ -164,7 +215,7 @@ func TestProbeChannelKeyConcurrencyInlineDraftAndAutoProtocolFallback(t *testing
 	if !result.OK || result.Protocol != model.ProtocolOpenAIResponse || result.RecommendedConcurrency != 2 || result.ReachedCeiling {
 		t.Fatalf("unexpected inline fallback result: %+v", result)
 	}
-	if result.KeyName != "key-draft" || result.Model != "gpt-test-conc" {
+	if result.KeyName != "key-draft" || result.Model != "deepseek-chat" {
 		t.Fatalf("unexpected inline metadata: %+v", result)
 	}
 }
@@ -181,7 +232,7 @@ func TestProbeChannelKeyConcurrencyBaselineFailureStopsAndRedacts(t *testing.T) 
 	}))
 	defer upstream.Close()
 
-	modelName := "model-" + uniqueTestName("conc-unauth")
+	modelName := "deepseek-chat-" + uniqueTestName("conc-unauth")
 	channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, nil)
 
 	result, err := ProbeChannelKeyConcurrency(context.Background(), ConcurrencyProbeInput{
@@ -210,10 +261,9 @@ func TestProbeChannelKeyConcurrencyValidationAndZeroSideEffects(t *testing.T) {
 
 	upstream, _ := newConcurrencyLimitedSSEServer(t, 2, "/v1/chat/completions")
 	defer upstream.Close()
-	modelName := "model-" + uniqueTestName("conc-sideeffect")
+	modelName := "deepseek-chat-" + uniqueTestName("conc-sideeffect")
 	channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, nil)
 
-	// 校验非法参数
 	_, err := ProbeChannelKeyConcurrency(context.Background(), ConcurrencyProbeInput{ChannelID: 0})
 	var probeErr *ProbeError
 	if !errors.As(err, &probeErr) || probeErr.StatusCode != http.StatusBadRequest {
@@ -228,7 +278,6 @@ func TestProbeChannelKeyConcurrencyValidationAndZeroSideEffects(t *testing.T) {
 		t.Fatalf("expected 404 ProbeError for missing key, got %v", err)
 	}
 
-	// 验证不会写日志或累加统计
 	channelBefore, err := op.ChannelGet(channelID)
 	if err != nil {
 		t.Fatalf("ChannelGet before failed: %v", err)
@@ -241,7 +290,7 @@ func TestProbeChannelKeyConcurrencyValidationAndZeroSideEffects(t *testing.T) {
 	result, err := ProbeChannelKeyConcurrency(context.Background(), ConcurrencyProbeInput{
 		ChannelID: channelID,
 		KeyName:   "default",
-		MaxProbe:  4,
+		MaxProbe:  5,
 	})
 	if err != nil || !result.OK || result.RecommendedConcurrency != 2 {
 		t.Fatalf("unexpected probe result: %+v err=%v", result, err)
