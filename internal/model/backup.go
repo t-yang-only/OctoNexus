@@ -33,6 +33,8 @@ type DBDump struct {
 	StatsHourly          []StatsHourly          `json:"stats_hourly,omitempty"`            // 按小时统计。
 	StatsAPIKey          []StatsAPIKey          `json:"stats_api_key,omitempty"`           // 按 API Key 统计。
 	StatsSiteModelHourly []StatsSiteModelHourly `json:"stats_site_model_hourly,omitempty"` // 站点模型按小时统计。
+	StatsGroupDaily      []StatsGroupDaily      `json:"stats_group_daily,omitempty"`       // Token 监控按天分组统计。
+	StatsKeyDaily        []StatsKeyDaily        `json:"stats_key_daily,omitempty"`         // Token 监控按天渠道凭据统计。
 
 	RequestLogs []RequestLog `json:"request_logs,omitempty"` // 统一请求日志 request_logs。
 }

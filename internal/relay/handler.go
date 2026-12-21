@@ -257,7 +257,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			cancelRound := func() {
 				cancelRoundCause(context.Canceled)
 			}
-			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, targetProtocol)
+			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, targetProtocol, channelKey.ID)
 			// 每次进入上游轮次(含构造出站请求失败)都消耗一次总尝试预算。
 			totalAttempts++
 

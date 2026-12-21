@@ -258,7 +258,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 				continue
 			}
 
-			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, model.ProtocolOpenAIImage)
+			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, model.ProtocolOpenAIImage, channelKey.ID)
 			roundStartedAt := time.Now()
 			totalAttempts++
 			upstreamAttempts++

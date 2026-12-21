@@ -36,7 +36,8 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyModelFilter, Value: ""},               // 默认不过滤模型
 	}
 	settings = append(settings, DefaultRoutePolicySettings()...)
-	return append(settings, DefaultSiteSettings()...)
+	settings = append(settings, DefaultSiteSettings()...)
+	return append(settings, DefaultMonitorSettings()...)
 }
 
 func (s *Setting) Validate() error {
@@ -98,5 +99,8 @@ func (s *Setting) Validate() error {
 		return nil
 	}
 
-	return ValidateSiteSetting(*s)
+	if err := ValidateSiteSetting(*s); err != nil {
+		return err
+	}
+	return ValidateMonitorSetting(*s)
 }

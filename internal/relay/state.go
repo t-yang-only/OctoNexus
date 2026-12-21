@@ -51,6 +51,7 @@ type RequestState struct {
 	TargetProtocol   model.Protocol `json:"target_protocol"`        // 最新一轮实际请求上游的协议, 与 Protocol 不同即本轮做了跨协议转换; 0 表示尚未选出。
 	ChannelID        int            `json:"channel_id,omitempty"`   // 最新一轮选中渠道的 ID, 供持久化日志按渠道筛选。
 	ChannelName      string         `json:"channel_name,omitempty"` // 最新一轮选中渠道的名称快照。
+	KeyID            int            `json:"key_id,omitempty"`       // 最新一轮选中渠道凭据的 ID, 供 Token 监控按凭据聚合。
 	KeyName          string         `json:"key_name,omitempty"`     // 最新一轮选中渠道凭据的名称快照。
 	Sending          bool           `json:"sending"`                // 最新一轮是否仍在等待上游响应。
 	Error            string         `json:"error,omitempty"`        // 最新一轮的失败原因, 请求结束后即为最终错误。
@@ -114,7 +115,8 @@ func newRequestState(ctx context.Context, modelName, reasoningEffort string, gro
 
 // startRound 记录本轮选中的目标并进入上游请求, cancel 供人工中止本轮, 返回递增的轮次序号。
 // 每轮开始时思考等级重置为客户端原始值, 避免上一轮的渠道覆盖残留到下一轮。
-func (r *RequestState) startRound(cancel context.CancelFunc, channelID int, channelName, keyName, modelName string, protocol model.Protocol) int {
+// keyID 为可选参数以兼容旧调用点: 传入时记录本轮渠道凭据主键, 未传则清零避免上一轮残留。
+func (r *RequestState) startRound(cancel context.CancelFunc, channelID int, channelName, keyName, modelName string, protocol model.Protocol, keyIDs ...int) int {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -124,6 +126,10 @@ func (r *RequestState) startRound(cancel context.CancelFunc, channelID int, chan
 	r.lastPublish = time.Time{}
 	r.ChannelID = channelID
 	r.ChannelName = channelName
+	r.KeyID = 0
+	if len(keyIDs) > 0 {
+		r.KeyID = keyIDs[0]
+	}
 	r.KeyName = keyName
 	r.TargetChannelKey = channelName + contextSeparator + keyName
 	r.TargetModel = modelName
@@ -351,6 +357,25 @@ func (r *RequestState) finishLocked(usage *llm.Usage) *model.RequestLog {
 	}
 	// 站点投影渠道的模型小时统计按最终轮次的实际模型记入; 非站点渠道会被 op 静默忽略。
 	op.StatsSiteModelHourlyUpdate(r.ChannelID, r.TargetModel, metrics)
+	// Token 监控按请求开始时间的本地日期分别归入分组与渠道凭据日聚合。
+	cachedTokens, writeCachedTokens := int64(0), int64(0)
+	if r.Usage.PromptTokensDetails != nil {
+		cachedTokens = r.Usage.PromptTokensDetails.CachedTokens
+		writeCachedTokens = r.Usage.PromptTokensDetails.WriteCachedTokens
+	}
+	monitorDelta := op.StatsMonitorDelta{
+		InputToken:       metrics.InputToken,
+		OutputToken:      metrics.OutputToken,
+		CachedToken:      cachedTokens,
+		WriteCachedToken: writeCachedTokens,
+		InputCost:        metrics.InputCost,
+		OutputCost:       metrics.OutputCost,
+		WaitTime:         r.Duration.Milliseconds(),
+		RequestSuccess:   metrics.RequestSuccess,
+		RequestFailed:    metrics.RequestFailed,
+	}
+	op.StatsGroupDailyAdd(r.StartedAt, r.GroupID, r.Model, monitorDelta)
+	op.StatsKeyDailyAdd(r.StartedAt, r.ChannelID, r.ChannelName, r.KeyID, r.KeyName, monitorDelta)
 	entry := r.toRequestLog()
 	publishRequestLocked(r)
 

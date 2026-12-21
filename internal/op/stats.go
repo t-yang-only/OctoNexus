@@ -76,7 +76,8 @@ func StatsSaveDB(ctx context.Context) error {
 		restoreStatsDirty(channelIDs, modelIDs, keyIDs, apiKeyIDs)
 		return err
 	}
-	return nil
+	// Token 监控日聚合随统计保存任务一并落盘, 失败时保留待写标记等待下次重试。
+	return StatsMonitorSaveDB(ctx)
 }
 
 // drainDirtySet 取出并清空一个待写集合。
