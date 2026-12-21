@@ -476,3 +476,152 @@ func findChannelStatsForTest(t *testing.T, channelID int) (model.ChannelStats, b
 	t.Fatalf("channel stats for %d not found", channelID)
 	return model.ChannelStats{}, false
 }
+
+func TestProbeChannelModelAutoDetectsAlternativeProtocol(t *testing.T) {
+	cases := []struct {
+		name         string
+		explicit     model.Protocol
+		wantPaths    []string
+		wantProtocol model.Protocol
+	}{
+		{
+			name:         "auto protocol detects responses",
+			explicit:     0,
+			wantPaths:    []string{"/v1/chat/completions", "/v1/responses"},
+			wantProtocol: model.ProtocolOpenAIResponse,
+		},
+		{
+			name:         "explicit chat falls back to responses",
+			explicit:     model.ProtocolOpenAIChatCompletion,
+			wantPaths:    []string{"/v1/chat/completions", "/v1/responses"},
+			wantProtocol: model.ProtocolOpenAIResponse,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan recordedProbeRequest, 8)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Errorf("read upstream probe body: %v", err)
+				}
+				requests <- recordedProbeRequest{Path: r.URL.Path, Headers: r.Header.Clone(), Body: body}
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path != "/v1/responses" {
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = w.Write([]byte(`{"error":{"message":"unsupported endpoint"}}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			}))
+			defer upstream.Close()
+
+			modelName := "model-" + uniqueTestName("probe-auto-detect")
+			// 授权只声明 Chat, 上游只接受 Responses 路径; 探测应自动发现并返回 Responses。
+			channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, nil)
+			result, err := ProbeChannelModel(context.Background(), channelID, modelName, "", tc.explicit)
+			if err != nil {
+				t.Fatalf("ProbeChannelModel failed: %v", err)
+			}
+			if !result.OK || result.Protocol != tc.wantProtocol || result.StatusCode != http.StatusOK ||
+				result.Message != "" || result.KeyName != "default" {
+				t.Fatalf("unexpected auto-detect probe result: %+v", result)
+			}
+			captured := make([]recordedProbeRequest, 0, len(tc.wantPaths))
+			for range tc.wantPaths {
+				select {
+				case req := <-requests:
+					captured = append(captured, req)
+				case <-time.After(time.Second):
+					t.Fatalf("upstream probe request not received")
+				}
+			}
+			for i, wantPath := range tc.wantPaths {
+				if captured[i].Path != wantPath {
+					t.Fatalf("probe request %d path=%q want %q", i, captured[i].Path, wantPath)
+				}
+			}
+			if gjson.GetBytes(captured[len(captured)-1].Body, "max_output_tokens").Int() != 1 ||
+				gjson.GetBytes(captured[len(captured)-1].Body, "input").String() != "ping" {
+				t.Fatalf("responses probe body shape wrong: %s", captured[len(captured)-1].Body)
+			}
+		})
+	}
+}
+
+func TestProbeChannelModelAutoDetectionFailureBehavior(t *testing.T) {
+	t.Run("all protocols incompatible tries all three and returns last failure", func(t *testing.T) {
+		requests := make(chan recordedProbeRequest, 8)
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			requests <- recordedProbeRequest{Path: r.URL.Path, Headers: r.Header.Clone(), Body: body}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"unsupported endpoint"}}`))
+		}))
+		defer upstream.Close()
+		modelName := "model-" + uniqueTestName("probe-all-fail")
+		channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, nil)
+
+		result, err := ProbeChannelModel(context.Background(), channelID, modelName, "", 0)
+		if err != nil {
+			t.Fatalf("ProbeChannelModel returned error for all-fail: %v", err)
+		}
+		if result.OK || result.StatusCode != http.StatusNotFound ||
+			!strings.Contains(result.Message, "upstream responded 404") ||
+			result.Protocol != model.ProtocolAnthropicMessage {
+			t.Fatalf("unexpected all-fail probe result: %+v", result)
+		}
+		wantPaths := []string{"/v1/chat/completions", "/v1/responses", "/v1/messages"}
+		for i, wantPath := range wantPaths {
+			select {
+			case req := <-requests:
+				if req.Path != wantPath {
+					t.Fatalf("probe request %d path=%q want %q", i, req.Path, wantPath)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("probe request %d not received", i)
+			}
+		}
+		select {
+		case extra := <-requests:
+			t.Fatalf("unexpected extra probe request path=%q", extra.Path)
+		default:
+		}
+	})
+
+	t.Run("non-protocol failure stops after first candidate", func(t *testing.T) {
+		requests := make(chan recordedProbeRequest, 8)
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			requests <- recordedProbeRequest{Path: r.URL.Path, Headers: r.Header.Clone(), Body: body}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream boom"}}`))
+		}))
+		defer upstream.Close()
+		modelName := "model-" + uniqueTestName("probe-non-protocol")
+		channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, nil)
+
+		result, err := ProbeChannelModel(context.Background(), channelID, modelName, "", 0)
+		if err != nil {
+			t.Fatalf("ProbeChannelModel returned error for 500: %v", err)
+		}
+		if result.OK || result.StatusCode != http.StatusInternalServerError || result.Protocol != model.ProtocolOpenAIChatCompletion {
+			t.Fatalf("unexpected 500 probe result: %+v", result)
+		}
+		select {
+		case req := <-requests:
+			if req.Path != "/v1/chat/completions" {
+				t.Fatalf("first probe path=%q", req.Path)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("probe request not received")
+		}
+		select {
+		case extra := <-requests:
+			t.Fatalf("non-protocol failure triggered extra probe path=%q", extra.Path)
+		default:
+		}
+	})
+}

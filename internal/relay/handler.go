@@ -84,8 +84,6 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		}
 		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, string(raw.Body), c.GetInt("api_key_id"))
 		ctx := request.requestCtx
-		// 视频内容只走同协议透传: 跨协议转换会丢弃视频片段, 故请求含视频时跳过只能转换的成员。
-		hasVideoContent := requestContainsVideo(format, raw.Body)
 		// 渠道参数覆盖与自定义 Header 在构造出站请求时应用, 届时把最终出站请求快照同步到请求状态;
 		// 同时从实际出站正文提取生效的思考等级。
 		onOutboundRequest := func(outboundRequest *httpclient.Request) {
@@ -129,20 +127,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 手动模式取人工指定的成员, 故障转移模式按优先级选择未禁用且不在冷却中的成员。
 			// 负载均衡模式在可用成员间轮询选择; 无可用成员时等待重新选择。
 			// 没有目标时等待重新选择, 期间人工切换渠道, 补齐成员或成员冷却到期即可让请求继续。
-			var item model.GroupItem
-			if hasVideoContent && group.Mode != model.GroupModeManual {
-				item = pickGroupItemForVideo(group, requestProtocol)
-			} else {
-				item = pickGroupItem(group)
-			}
+			item := pickGroupItem(group)
 			if item.ID == 0 {
-				// 分组非空但没有任何支持客户端协议透传的成员时, 视频请求明确报错而不是降级转换或无限等待。
-				if hasVideoContent && len(group.Items) > 0 && !groupHasPassthroughMember(group, requestProtocol) {
-					err := videoNoPassthroughMemberError(requestProtocol)
-					request.markFailed(err, "", nil)
-					rejectRequestStatus(c, inbound, http.StatusServiceUnavailable, err)
-					return
-				}
 				if wsFailFast {
 					if lastErr == nil {
 						lastErr = errors.New("no available channel")
@@ -218,17 +204,6 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
 				continue
 			}
-			// 含视频内容的请求不允许跨协议转换: 跳过只支持其他协议的成员, 由同协议成员透传原始请求体。
-			if hasVideoContent && grant.Protocols&requestProtocol == 0 {
-				skipErr := videoPassthroughRequiredError(requestProtocol, channel.Name, channelModel.Name)
-				if group.Mode != model.GroupModeManual {
-					recordRouteFailure(group, item.ID, policy.MemberMaxAttempts, policy)
-					continue
-				}
-				request.markFailed(skipErr, "", nil)
-				rejectRequestStatus(c, inbound, http.StatusServiceUnavailable, skipErr)
-				return
-			}
 
 			// 将分组成员配置的真实模型写入本轮上游请求。
 			raw.Body, err = sjson.SetBytes(raw.Body, "model", channelModel.Name)
@@ -247,62 +222,144 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				}
 			}
 
-			// 在渠道授权支持的协议内选出本轮上游协议, 按该协议的路径与授权绑定的凭据构造出站转换器。
-			// 先于登记本轮目标: 选中的协议是本轮目标的一部分, 需与渠道和模型一并推给界面。
-			outbound, targetProtocol, passthrough, err := buildOutbound(channel, grant, *channelKey, requestProtocol)
+			// 按授权声明与自动兜底顺序构造本轮可尝试的协议候选: 首选 want 透传, 其次已声明协议转换,
+			// 最后未被声明的其余主流协议自动兜底。候选按顺序尝试, 成功即提交, 协议/端点不兼容时换下一候选。
+			candidates, candidateErr := buildOutboundCandidates(channel, grant, *channelKey, requestProtocol)
 
-			// 为本轮上游调用建立独立取消入口并登记当前目标; 取消原因用于区分人工中止与响应超时。
-			roundCtx, cancelRoundCause := context.WithCancelCause(ctx)
-			// 人工中止和本轮完成都使用普通 canceled 原因, 超时回调则写入具体的超时错误。
-			cancelRound := func() {
-				cancelRoundCause(context.Canceled)
-			}
-			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, targetProtocol)
-			// 每次进入上游轮次(含构造出站请求失败)都消耗一次总尝试预算。
-			totalAttempts++
+			var (
+				result         *upstreamResponse // 最终成功候选取得的可提交响应。
+				selectedPass   bool              // 最终成功候选是否为同协议透传。
+				roundCtx       context.Context   // 最近一个候选尝试的独立取消上下文。
+				cancelRound    context.CancelFunc
+				roundStartedAt time.Time // 最近一个候选尝试的开始时间。
+				capture        *upstreamCapture
+			)
+			interrupted := false
+			err = nil
+			if candidateErr != nil {
+				// 无法构造候选协议时与原有构造出站请求失败一致: 登记协议 0 并消耗一次总尝试预算。
+				var cancelRoundCause context.CancelCauseFunc
+				roundCtx, cancelRoundCause = context.WithCancelCause(ctx)
+				cancelRound = func() { cancelRoundCause(context.Canceled) }
+				request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, 0)
+				totalAttempts++
+				roundStartedAt = time.Now()
+				capture = newUpstreamCapture()
+				err = candidateErr
+			} else {
+				for candidateIndex := range candidates {
+					candidate := candidates[candidateIndex]
+					// 每个候选尝试建立独立取消入口并登记当前目标协议; 最终一次尝试的目标协议保留在请求状态中。
+					var cancelRoundCause context.CancelCauseFunc
+					roundCtx, cancelRoundCause = context.WithCancelCause(ctx)
+					cancelRound = func() { cancelRoundCause(context.Canceled) }
+					request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, candidate.protocol)
+					// 每次候选尝试(含构造出站请求失败)都消耗一次总尝试预算。
+					totalAttempts++
+					roundStartedAt = time.Now()
+					capture = newUpstreamCapture()
 
-			roundStartedAt := time.Now() // 本轮上游调用的开始时间, 用于统计首个有效响应耗时。
-			capture := newUpstreamCapture()
-
-			// 请求上游并等待首个有效响应: 非流式等待完整响应, 流式暂存启动事件直到输出开始或成功结束。
-			// 同协议渠道原样直通, 跨协议渠道经转换后请求; 此时尚未写给客户端, 失败仍可换目标重试。
-			var result *upstreamResponse
-			if err == nil {
-				timeoutSeconds := policy.MemberNonStreamResponseTimeoutSeconds   // 非流式等待完整响应, 流式分支限制首个可提交响应的等待时间。
-				timeoutErr := errors.New("upstream non-stream response timeout") // 具体错误用于区分超时与人工中止。
-				if metadata.Streaming {
-					timeoutSeconds = policy.MemberStreamFirstEventTimeoutSeconds
-					timeoutErr = errors.New("upstream stream first event timeout")
-				}
-				// 计时器取消本轮上下文, 让等待 HTTP 响应或暂存启动事件的调用及时返回。
-				timeoutTimer := time.AfterFunc(time.Duration(timeoutSeconds)*time.Second, func() {
-					cancelRoundCause(timeoutErr)
-				})
-				// 客户端与渠道协议一致时直接透传, 其余组合通过 pipeline 转换。
-				if passthrough {
-					result, err = sendPassthrough(roundCtx, format, raw, channel, outbound, metadata.Streaming, channelModel.Name, onOutboundRequest, capture)
-				} else {
-					result, err = sendConverted(roundCtx, format, raw, channel, outbound, metadata.Streaming, onOutboundRequest, capture)
-				}
-				// 上游调用返回即结束首响应等待; Stop 失败说明已到期, 主动取消可避免等待异步回调完成。
-				if !timeoutTimer.Stop() {
-					cancelRoundCause(timeoutErr)
-				}
-				if context.Cause(roundCtx) == timeoutErr {
-					err = timeoutErr
-					// 超时与响应返回同时发生时舍弃尚未提交的流结果, 避免把超时误记为成功。
-					if result != nil && result.events != nil {
-						result.events.Close()
-						if result.closeIdle != nil {
-							result.closeIdle()
-						}
+					timeoutSeconds := policy.MemberNonStreamResponseTimeoutSeconds   // 非流式等待完整响应, 流式分支限制首个可提交响应的等待时间。
+					timeoutErr := errors.New("upstream non-stream response timeout") // 具体错误用于区分超时与人工中止。
+					if metadata.Streaming {
+						timeoutSeconds = policy.MemberStreamFirstEventTimeoutSeconds
+						timeoutErr = errors.New("upstream stream first event timeout")
 					}
+					// 计时器取消当前候选上下文, 让等待 HTTP 响应或暂存启动事件的调用及时返回。
+					timeoutTimer := time.AfterFunc(time.Duration(timeoutSeconds)*time.Second, func() {
+						cancelRoundCause(timeoutErr)
+					})
+					var attemptResult *upstreamResponse
+					var attemptErr error
+					// 客户端与渠道协议一致时直接透传, 其余组合通过 pipeline 转换并保留视频内容。
+					if candidate.passthrough {
+						attemptResult, attemptErr = sendPassthrough(roundCtx, format, raw, channel, candidate.outbound, metadata.Streaming, channelModel.Name, onOutboundRequest, capture)
+					} else {
+						attemptResult, attemptErr = sendConverted(roundCtx, format, raw, channel, candidate.outbound, metadata.Streaming, onOutboundRequest, capture)
+					}
+					// 上游调用返回即结束首响应等待; Stop 失败说明已到期, 主动取消可避免等待异步回调完成。
+					if !timeoutTimer.Stop() {
+						cancelRoundCause(timeoutErr)
+					}
+					if context.Cause(roundCtx) == timeoutErr {
+						attemptErr = timeoutErr
+						// 超时与响应返回同时发生时舍弃尚未提交的流结果, 避免把超时误记为成功。
+						if attemptResult != nil && attemptResult.events != nil {
+							attemptResult.events.Close()
+							if attemptResult.closeIdle != nil {
+								attemptResult.closeIdle()
+							}
+						}
+						attemptResult = nil
+					}
+
+					if attemptErr == nil {
+						result = attemptResult
+						selectedPass = candidate.passthrough
+						err = nil
+						break
+					}
+
+					// 记录本次候选尝试失败时的上游原始错误正文; 后续候选或最终失败会覆盖它。
+					request.setUpstreamResponseBody(capture.Bytes())
+					request.finishRound(attemptErr.Error())
+					lastErr = attemptErr
+
+					// 父上下文结束说明客户端已经取消, 归还探测占用并以取消终态结束请求。
+					if ctx.Err() != nil {
+						releaseRouteProbe(group, item.ID)
+						request.markCanceled(ctx.Err(), "", nil)
+						return
+					}
+					// 仅人工中止本轮时不计失败也不等待; 交由外层重新选路。
+					if context.Cause(roundCtx) == context.Canceled {
+						releaseRouteProbe(group, item.ID)
+						interrupted = true
+						break
+					}
+
+					// 入站视频内容本身 malformed 属于客户端请求错误: 直接以 400 返回清晰原因, 不重试候选或成员。
+					var inputVideoErr *videoInputError
+					if errors.As(attemptErr, &inputVideoErr) {
+						cancelRound()
+						request.markFailed(attemptErr, "", nil)
+						rejectRequestStatus(c, inbound, http.StatusBadRequest, attemptErr)
+						return
+					}
+					// 目标协议无法编码或恢复视频内容: 属于内容转换失败, 直接以 400 返回清晰原因, 不静默丢弃或继续兜底。
+					var restoreVideoErr *videoRestoreError
+					if errors.As(attemptErr, &restoreVideoErr) {
+						cancelRound()
+						request.markFailed(attemptErr, "", nil)
+						rejectRequestStatus(c, inbound, http.StatusBadRequest, attemptErr)
+						return
+					}
+					// 提交前明确的协议/端点不兼容且仍有后续候选与预算时, 同一成员上换下一协议继续,
+					// 不计入成员失败也不写冷却。非协议失败(401/403/429/5xx/超时等)按原逻辑处理。
+					if isProtocolIncompatibilityError(attemptErr) &&
+						candidateIndex+1 < len(candidates) && totalAttempts < policy.MaxTotalAttempts {
+						cancelRound()
+						continue
+					}
+
+					// 非协议失败或候选已耗尽: 结束候选循环, 交由既有成员失败/冷却逻辑处理。
+					err = attemptErr
+					break
 				}
 			}
+			if interrupted {
+				continue
+			}
+			if err == nil && result == nil {
+				err = errors.New("upstream request failed")
+			}
+			passthrough := selectedPass
 
 			if err != nil {
 				// 记录本轮上游调用返回的原始错误正文, 失败重试后仍保留最后一次尝试的内容。
-				request.setUpstreamResponseBody(capture.Bytes())
+				if capture != nil {
+					request.setUpstreamResponseBody(capture.Bytes())
+				}
 				lastErr = err
 				// 记录本轮上游调用已经结束及其失败原因。
 				request.finishRound(err.Error())

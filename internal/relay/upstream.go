@@ -128,7 +128,7 @@ func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *h
 			return nil, readErr
 		}
 		capture.SetBytes(failure)
-		return nil, fmt.Errorf("upstream responded %s: %s", response.Status, failure)
+		return nil, &upstreamStatusError{StatusCode: response.StatusCode, Status: response.Status, Body: failure}
 	}
 
 	events := httpclient.NewDefaultSSEDecoder(ctx, response.Body)
@@ -265,6 +265,7 @@ type conversionMiddleware struct {
 	channel                  model.Channel             // 本轮上游请求使用的渠道配置。
 	format                   llm.APIFormat             // 上游渠道协议, 用于校验统一响应终态。
 	userAgent                string                    // 客户端原始 User-Agent, 转换后的请求不保留它, 需在出站请求上重建。
+	video                    *videoConversionContext   // 跨协议转换的视频占位符上下文, nil 表示本次请求无视频内容。
 	rawBody                  []byte                    // 上游非流式响应或错误的原始正文。
 	usage                    *llm.Usage                // 非流式统一响应中确认的用量。
 	committed                bool                      // 流式结果已移交消费方, 停止预读拦截并由消费方归还连接。
@@ -272,8 +273,23 @@ type conversionMiddleware struct {
 	capture                  *upstreamCapture          // 上游原始响应与错误正文的限长捕获。
 }
 
-// OnOutboundRawRequest 在转换后的上游请求上重建客户端 User-Agent, 并应用渠道参数和自定义 Header。
+// OnOutboundRawRequest 在转换后的上游请求上恢复视频片段, 再重建客户端 User-Agent, 应用渠道参数和自定义 Header。
+// 视频恢复先于参数覆盖与生效请求快照, 使 ParamOverride 与日志看到最终出站正文。
 func (m *conversionMiddleware) OnOutboundRawRequest(_ context.Context, request *httpclient.Request) (*httpclient.Request, error) {
+	if m.video != nil && request != nil {
+		body := request.Body
+		if len(body) == 0 {
+			body = request.JSONBody
+		}
+		restored, err := restoreVideoPlaceholders(m.format, body, m.video)
+		if err != nil {
+			return nil, err
+		}
+		request.Body = restored
+		if len(request.JSONBody) > 0 {
+			request.JSONBody = slices.Clone(restored)
+		}
+	}
 	normalizeDeveloperRole(m.format, request)
 	if m.userAgent != "" {
 		request.Headers.Set("User-Agent", m.userAgent)
@@ -382,7 +398,21 @@ func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Re
 	if err != nil {
 		return nil, err
 	}
-	middleware := &conversionMiddleware{channel: channel, format: outbound.APIFormat(), userAgent: raw.Headers.Get("User-Agent"), onOutboundRequest: onOutboundRequest, capture: capture}
+	// 跨协议转换前把视频片段换为文本占位符, 转换后再按目标协议恢复; 同协议透传不经过此路径。
+	videoCtx, convertedBody, err := prepareVideoConversion(format, raw.Body)
+	if err != nil {
+		if closeIdle != nil {
+			closeIdle()
+		}
+		return nil, err
+	}
+	pipelineRaw := raw
+	if videoCtx != nil {
+		cloned := *raw
+		cloned.Body = convertedBody
+		pipelineRaw = &cloned
+	}
+	middleware := &conversionMiddleware{channel: channel, format: outbound.APIFormat(), userAgent: raw.Headers.Get("User-Agent"), video: videoCtx, onOutboundRequest: onOutboundRequest, capture: capture}
 	// 流式响应要等消费方读完才能归还连接, 故只在提交流式结果那一处移交, 其余出口一律就地归还。
 	if closeIdle != nil {
 		defer func() {
@@ -398,7 +428,7 @@ func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Re
 		pipeline.WithRetry(1, 0, 0),
 		pipeline.WithMiddlewares(middleware),
 	)
-	result, err := processor.Process(ctx, raw)
+	result, err := processor.Process(ctx, pipelineRaw)
 	if err != nil {
 		if len(middleware.rawBody) > 0 {
 			return nil, fmt.Errorf("%w: %s", err, middleware.rawBody)
