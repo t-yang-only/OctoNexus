@@ -525,7 +525,7 @@ export function SettingProxyPool() {
                         {t('emptySubscriptions')}
                     </div>
                 ) : (
-                    <div className="space-y-2">
+                    <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
                         {subscriptions.map((sub) => {
                             const used = sub.upload_bytes + sub.download_bytes;
                             const pct = sub.total_bytes > 0 ? Math.min(100, (used / sub.total_bytes) * 100) : 0;
@@ -689,8 +689,8 @@ export function SettingProxyPool() {
                             })}
                         </div>
                     ) : (
-                        <div className="max-h-[34rem] space-y-1.5 overflow-y-auto pr-1">
-                            {filteredNodes.slice(0, 150).map((node) => {
+                        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                            {filteredNodes.map((node) => {
                                 const busy = testingTargets.has(node.target);
                                 const isMissing = node.status !== 'active';
                                 return (
