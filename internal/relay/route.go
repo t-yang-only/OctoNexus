@@ -66,6 +66,13 @@ func ResetRouteState(groupID int) {
 // pickGroupItem 按分组模式选择本轮目标成员, 没有可用成员时返回零值; group.Items 已按 Priority 升序排列。
 // 渠道是否可用不在此判断: 渠道禁用或缺少密钥由调用方发现并作为一轮失败上报, 该成员随即进入冷却而在后续轮次被跳过。
 func pickGroupItem(group model.Group) model.GroupItem {
+	return pickGroupItemMatching(group, nil)
+}
+
+// pickGroupItemMatching 按分组模式选择本轮目标成员, allow 非 nil 时只考虑允许的成员。
+// 手动模式仍只返回人工指定的成员, 由调用方判断是否满足附加约束;
+// 故障转移模式跳过不被允许的成员时不写入冷却, 避免一次带附加约束的请求影响其他请求的选路。
+func pickGroupItemMatching(group model.Group, allow func(model.GroupItem) bool) model.GroupItem {
 	if group.Mode == model.GroupModeManual {
 		for _, item := range group.Items {
 			if item.ID == group.ActiveItemID {
@@ -86,10 +93,18 @@ func pickGroupItem(group model.Group) model.GroupItem {
 
 	// 亲和期内沿用当前成员, 不提前探测已恢复的高优先级成员。
 	if route.CurrentItemID != 0 && route.AffinityUntil > now {
-		return itemOf(group, route.CurrentItemID)
+		current := itemOf(group, route.CurrentItemID)
+		if current.ID != 0 && (allow == nil || allow(current)) {
+			return current
+		}
+		// 当前成员不被本次请求允许时解除亲和, 让后续按优先级重新选路。
+		route.AffinityUntil = 0
 	}
 
 	for _, item := range group.Items {
+		if allow != nil && !allow(item) {
+			continue
+		}
 		// 遍历到当前成员说明比它优先级更高的成员都不可选, 沿用当前成员。
 		if item.ID == route.CurrentItemID {
 			break
@@ -112,7 +127,10 @@ func pickGroupItem(group model.Group) model.GroupItem {
 		return item
 	}
 	if route.CurrentItemID != 0 {
-		return itemOf(group, route.CurrentItemID)
+		current := itemOf(group, route.CurrentItemID)
+		if current.ID != 0 && (allow == nil || allow(current)) {
+			return current
+		}
 	}
 	return model.GroupItem{}
 }

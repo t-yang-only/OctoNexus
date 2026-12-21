@@ -22,38 +22,42 @@ func (TextBody) GormDBDataType(db *gorm.DB, _ *schema.Field) string {
 // RequestLog 是已完成请求的持久化记录。
 // 进程内状态只保留最近少量请求供实时流展示, 历史查询一律走这张表。
 type RequestLog struct {
-	ID                    uint64    `json:"id" gorm:"primaryKey;autoIncrement"`                              // 数据库主键, 与进程内请求 ID 无关, 重启后不复用。
-	RequestID             uint64    `json:"request_id" gorm:"index:idx_request_log_request_id"`              // 进程内请求 ID, 用于与实时状态流对齐。
-	Status                string    `json:"status" gorm:"size:16;not null;index:idx_request_log_status"`     // 终态: success / failed / canceled。
-	StartedAt             time.Time `json:"started_at" gorm:"index:idx_request_log_started_at"`              // 请求到达时间, 也是保留期的判断依据。
-	Duration              int64     `json:"duration"`                                                        // 请求总耗时, 单位纳秒。
-	FirstTokenDuration    int64     `json:"first_token_duration"`                                            // 首个 token 耗时, 单位纳秒。
-	StreamDuration        int64     `json:"stream_duration"`                                                 // 流式传输耗时, 单位纳秒。
-	ResponseDuration      int64     `json:"response_duration"`                                               // 非流式完整响应耗时, 单位纳秒。
-	Model                 string    `json:"model" gorm:"size:255;index:idx_request_log_model"`               // 客户端请求的模型名称, 即分组名称。
-	ClientReasoningEffort string    `json:"client_reasoning_effort" gorm:"size:64"`                          // 客户端入站解析出的原始思考等级。
-	ReasoningEffort       string    `json:"reasoning_effort" gorm:"size:64"`                                 // 生效的上游思考等级(含渠道 ParamOverride 覆盖)。
-	Protocol              uint8     `json:"protocol"`                                                        // 客户端协议位。
-	GroupID               int       `json:"group_id"`                                                        // 承载本请求的分组 ID。
-	APIKeyID              int       `json:"api_key_id" gorm:"index:idx_request_log_api_key_id"`              // 发起请求的 API Key ID。
-	APIKeyName            string    `json:"api_key_name" gorm:"size:255"`                                    // 发起请求时的 API Key 名称快照。
-	PromptTokens          int64     `json:"prompt_tokens"`                                                   // 输入 token。
-	CompletionTokens      int64     `json:"completion_tokens"`                                               // 输出 token。
-	CachedTokens          int64     `json:"cached_tokens"`                                                   // 输入中命中缓存的部分。
-	WriteCachedTokens     int64     `json:"write_cached_tokens"`                                             // 输入中写入缓存的部分。
-	Cost                  float64   `json:"cost" gorm:"not null;default:0"`                                  // 请求累计费用, 保留官方计价结果。
-	OutputChars           int       `json:"output_chars"`                                                    // 流式过程中的事件计数, 仅用于展示。
-	Round                 int       `json:"round"`                                                           // 请求内经过的轮次总数。
-	ChannelID             int       `json:"channel_id" gorm:"index:idx_request_log_channel_id"`              // 最终响应的渠道 ID。
-	ChannelName           string    `json:"channel_name" gorm:"size:255"`                                    // 最终响应的渠道名称快照。
-	KeyName               string    `json:"key_name" gorm:"size:255"`                                        // 最终响应的渠道凭据名称快照。
-	TargetChannelKey      string    `json:"target_channel_key" gorm:"size:512"`                              // 渠道名称与凭据名称的展示串, 以 " · " 分隔。
-	TargetModel           string    `json:"target_model" gorm:"size:255;index:idx_request_log_target_model"` // 最终请求上游的模型名称。
-	TargetProtocol        uint8     `json:"target_protocol"`                                                 // 最终一轮上游协议位。
-	Cleared               bool      `json:"-" gorm:"not null;default:false"`                                 // 是否已被清空历史: 列表隐藏, 统计仍计入。
-	Error                 string    `json:"error" gorm:"type:text"`                                          // 终态错误原因, 成功时为空。
-	RequestBody           TextBody  `json:"-"`                                                               // 客户端原始请求体, 只在详情接口返回。
-	ResponseBody          TextBody  `json:"-"`                                                               // 聚合后的最终响应体, 只在详情接口返回。
+	ID                      uint64    `json:"id" gorm:"primaryKey;autoIncrement"`                              // 数据库主键, 与进程内请求 ID 无关, 重启后不复用。
+	RequestID               uint64    `json:"request_id" gorm:"index:idx_request_log_request_id"`              // 进程内请求 ID, 用于与实时状态流对齐。
+	Status                  string    `json:"status" gorm:"size:16;not null;index:idx_request_log_status"`     // 终态: success / failed / canceled。
+	StartedAt               time.Time `json:"started_at" gorm:"index:idx_request_log_started_at"`              // 请求到达时间, 也是保留期的判断依据。
+	Duration                int64     `json:"duration"`                                                        // 请求总耗时, 单位纳秒。
+	FirstTokenDuration      int64     `json:"first_token_duration"`                                            // 首个 token 耗时, 单位纳秒。
+	StreamDuration          int64     `json:"stream_duration"`                                                 // 流式传输耗时, 单位纳秒。
+	ResponseDuration        int64     `json:"response_duration"`                                               // 非流式完整响应耗时, 单位纳秒。
+	Model                   string    `json:"model" gorm:"size:255;index:idx_request_log_model"`               // 客户端请求的模型名称, 即分组名称。
+	ClientReasoningEffort   string    `json:"client_reasoning_effort" gorm:"size:64"`                          // 客户端入站解析出的原始思考等级。
+	ReasoningEffort         string    `json:"reasoning_effort" gorm:"size:64"`                                 // 生效的上游思考等级(含渠道 ParamOverride 覆盖)。
+	Protocol                uint8     `json:"protocol"`                                                        // 客户端协议位。
+	GroupID                 int       `json:"group_id"`                                                        // 承载本请求的分组 ID。
+	APIKeyID                int       `json:"api_key_id" gorm:"index:idx_request_log_api_key_id"`              // 发起请求的 API Key ID。
+	APIKeyName              string    `json:"api_key_name" gorm:"size:255"`                                    // 发起请求时的 API Key 名称快照。
+	PromptTokens            int64     `json:"prompt_tokens"`                                                   // 输入 token。
+	CompletionTokens        int64     `json:"completion_tokens"`                                               // 输出 token。
+	CachedTokens            int64     `json:"cached_tokens"`                                                   // 输入中命中缓存的部分。
+	WriteCachedTokens       int64     `json:"write_cached_tokens"`                                             // 输入中写入缓存的部分。
+	Cost                    float64   `json:"cost" gorm:"not null;default:0"`                                  // 请求累计费用, 保留官方计价结果。
+	OutputChars             int       `json:"output_chars"`                                                    // 流式过程中的事件计数, 仅用于展示。
+	Round                   int       `json:"round"`                                                           // 请求内经过的轮次总数。
+	ChannelID               int       `json:"channel_id" gorm:"index:idx_request_log_channel_id"`              // 最终响应的渠道 ID。
+	ChannelName             string    `json:"channel_name" gorm:"size:255"`                                    // 最终响应的渠道名称快照。
+	KeyName                 string    `json:"key_name" gorm:"size:255"`                                        // 最终响应的渠道凭据名称快照。
+	TargetChannelKey        string    `json:"target_channel_key" gorm:"size:512"`                              // 渠道名称与凭据名称的展示串, 以 " · " 分隔。
+	TargetModel             string    `json:"target_model" gorm:"size:255;index:idx_request_log_target_model"` // 最终请求上游的模型名称。
+	TargetProtocol          uint8     `json:"target_protocol"`                                                 // 最终一轮上游协议位。
+	Cleared                 bool      `json:"-" gorm:"not null;default:false"`                                 // 是否已被清空历史: 列表隐藏, 统计仍计入。
+	Error                   string    `json:"error" gorm:"type:text"`                                          // 终态错误原因, 成功时为空。
+	RequestBody             TextBody  `json:"-"`                                                               // 客户端原始请求体, 只在详情接口返回。
+	ResponseBody            TextBody  `json:"-"`                                                               // 聚合后的最终响应体, 只在详情接口返回。
+	EffectiveRequestBody    TextBody  `json:"-"`                                                               // 实际发往上游的最终请求体, 只在详情接口返回。
+	EffectiveRequestHeaders TextBody  `json:"-"`                                                               // 实际发往上游的请求头(敏感头已脱敏), 只在详情接口返回。
+	EffectiveRequestURL     string    `json:"-" gorm:"size:2048"`                                              // 实际发往上游的请求地址(已脱敏), 只在详情接口返回。
+	UpstreamResponseBody    TextBody  `json:"-"`                                                               // 上游返回的原始响应体(含错误正文), 只在详情接口返回。
 }
 
 // TableName 固定表名, 避免复数化规则把 RequestLog 变成 request_logs 之外的形状。
@@ -63,8 +67,12 @@ func (RequestLog) TableName() string { return "request_logs" }
 // 正文在列表接口里一律不返回, 只有这里显式暴露, 以免分页查询拖动大字段。
 type RequestLogDetail struct {
 	RequestLog
-	RequestBody  TextBody `json:"request_body"`  // 客户端原始请求体。
-	ResponseBody TextBody `json:"response_body"` // 聚合后的最终响应体。
+	RequestBody             TextBody `json:"request_body"`              // 客户端原始请求体。
+	ResponseBody            TextBody `json:"response_body"`             // 聚合后的最终响应体。
+	EffectiveRequestBody    TextBody `json:"effective_request_body"`    // 实际发往上游的最终请求体。
+	EffectiveRequestHeaders TextBody `json:"effective_request_headers"` // 实际发往上游的请求头(敏感头已脱敏)。
+	EffectiveRequestURL     string   `json:"effective_request_url"`     // 实际发往上游的请求地址(已脱敏)。
+	UpstreamResponseBody    TextBody `json:"upstream_response_body"`    // 上游返回的原始响应体。
 }
 
 // LogQuery 是日志列表与汇总统计共用的筛选条件; 零值字段表示不限制。

@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -437,6 +438,117 @@ func TestRequestLogAsyncFlushAndBodies(t *testing.T) {
 	}
 	if _, err := RequestLogDetail(ctx, 9999); err == nil {
 		t.Fatalf("expected error for missing detail")
+	}
+}
+
+func TestRequestLogFidelityPersistenceTruncationAndDetail(t *testing.T) {
+	initRequestLogTestDB(t)
+	ctx := context.Background()
+	RequestLogInit()
+
+	longEffectiveRequestBody := strings.Repeat("e", requestLogBodyLimit+100)
+	longEffectiveHeaders := "X-Long: " + strings.Repeat("h", requestLogBodyLimit+100)
+	longUpstreamResponse := strings.Repeat("u", requestLogBodyLimit+200)
+	longEffectiveURL := "https://upstream.example/v1/chat?q=" + strings.Repeat("q", requestLogURLLimit+100)
+	entry := &model.RequestLog{
+		RequestID:               301,
+		Status:                  "success",
+		StartedAt:               time.Now(),
+		Model:                   "group-fidelity",
+		RequestBody:             model.TextBody(`{"client":"request"}`),
+		ResponseBody:            model.TextBody(`{"client":"response"}`),
+		EffectiveRequestBody:    model.TextBody(longEffectiveRequestBody),
+		EffectiveRequestHeaders: model.TextBody(longEffectiveHeaders),
+		EffectiveRequestURL:     longEffectiveURL,
+		UpstreamResponseBody:    model.TextBody(longUpstreamResponse),
+	}
+	RequestLogEnqueue(entry)
+	flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := RequestLogFlush(flushCtx); err != nil {
+		t.Fatalf("flush request logs: %v", err)
+	}
+
+	var stored model.RequestLog
+	if err := db.GetDB().Where("request_id = ?", 301).First(&stored).Error; err != nil {
+		t.Fatalf("read stored fidelity log: %v", err)
+	}
+	for name, value := range map[string]string{
+		"effective_request_body":    string(stored.EffectiveRequestBody),
+		"effective_request_headers": string(stored.EffectiveRequestHeaders),
+		"upstream_response_body":    string(stored.UpstreamResponseBody),
+	} {
+		if !strings.HasSuffix(value, "\n...(truncated)") {
+			t.Fatalf("%s was not truncated: len=%d", name, len(value))
+		}
+		if len(value) > requestLogBodyLimit+len("\n...(truncated)") {
+			t.Fatalf("%s exceeds truncation cap: len=%d", name, len(value))
+		}
+	}
+	if !strings.HasSuffix(stored.EffectiveRequestURL, "...(truncated)") || len(stored.EffectiveRequestURL) > requestLogURLLimit {
+		t.Fatalf("effective_request_url not capped: len=%d", len(stored.EffectiveRequestURL))
+	}
+
+	detail, err := RequestLogDetail(ctx, stored.ID)
+	if err != nil {
+		t.Fatalf("RequestLogDetail: %v", err)
+	}
+	if detail.EffectiveRequestBody != stored.EffectiveRequestBody ||
+		detail.EffectiveRequestHeaders != stored.EffectiveRequestHeaders ||
+		detail.EffectiveRequestURL != stored.EffectiveRequestURL ||
+		detail.UpstreamResponseBody != stored.UpstreamResponseBody {
+		t.Fatalf("detail fidelity fields mismatch: %+v", detail)
+	}
+	detailRaw, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatalf("marshal detail: %v", err)
+	}
+	var detailMap map[string]any
+	if err := json.Unmarshal(detailRaw, &detailMap); err != nil {
+		t.Fatalf("unmarshal detail: %v", err)
+	}
+	for _, key := range []string{
+		"request_body", "response_body",
+		"effective_request_body", "effective_request_headers", "effective_request_url", "upstream_response_body",
+	} {
+		if _, ok := detailMap[key]; !ok {
+			t.Fatalf("detail JSON missing field %q: %s", key, string(detailRaw))
+		}
+	}
+
+	// 列表查询不读取也不返回详情大字段。
+	list, err := RequestLogList(ctx, model.LogQuery{})
+	if err != nil {
+		t.Fatalf("RequestLogList: %v", err)
+	}
+	if len(list.Items) != 1 {
+		t.Fatalf("list items = %d, want 1", len(list.Items))
+	}
+	item := list.Items[0]
+	if item.RequestBody != "" || item.ResponseBody != "" ||
+		item.EffectiveRequestBody != "" || item.EffectiveRequestHeaders != "" ||
+		item.EffectiveRequestURL != "" || item.UpstreamResponseBody != "" {
+		t.Fatalf("list query should omit detail fields: %+v", item)
+	}
+	listRaw, err := json.Marshal(list.Items[0])
+	if err != nil {
+		t.Fatalf("marshal list item: %v", err)
+	}
+	if strings.Contains(string(listRaw), "effective_request") || strings.Contains(string(listRaw), "upstream_response") {
+		t.Fatalf("list item JSON leaks hidden fields: %s", string(listRaw))
+	}
+
+	if _, err := RequestLogClear(ctx); err != nil {
+		t.Fatalf("RequestLogClear: %v", err)
+	}
+	var cleared model.RequestLog
+	if err := db.GetDB().Where("id = ?", stored.ID).First(&cleared).Error; err != nil {
+		t.Fatalf("read cleared row: %v", err)
+	}
+	if !cleared.Cleared || cleared.RequestBody != "" || cleared.ResponseBody != "" ||
+		cleared.EffectiveRequestBody != "" || cleared.EffectiveRequestHeaders != "" ||
+		cleared.EffectiveRequestURL != "" || cleared.UpstreamResponseBody != "" {
+		t.Fatalf("cleared row still keeps bodies: %+v", cleared)
 	}
 }
 

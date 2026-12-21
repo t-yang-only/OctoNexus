@@ -933,6 +933,10 @@ func seedBackupFlagFixture(t *testing.T, logCount int) {
 				log.Cleared = true
 				log.RequestBody = model.TextBody(`{"prompt":"hi"}`)
 				log.ResponseBody = model.TextBody(`{"ok":true}`)
+				log.EffectiveRequestBody = model.TextBody(`{"effective":"hi"}`)
+				log.EffectiveRequestHeaders = model.TextBody("Authorization: [REDACTED]\n")
+				log.EffectiveRequestURL = "https://upstream.example/v1/chat?key=[REDACTED]"
+				log.UpstreamResponseBody = model.TextBody(`{"raw":"upstream"}`)
 			}
 			logs = append(logs, log)
 		}
@@ -1088,14 +1092,22 @@ func TestDBExportZipConfigAndNDJSON(t *testing.T) {
 		parsed = append(parsed, row)
 		if lineNo == 1 {
 			var full struct {
-				Cleared      bool   `json:"cleared"`
-				RequestBody  string `json:"request_body"`
-				ResponseBody string `json:"response_body"`
+				Cleared                 bool   `json:"cleared"`
+				RequestBody             string `json:"request_body"`
+				ResponseBody            string `json:"response_body"`
+				EffectiveRequestBody    string `json:"effective_request_body"`
+				EffectiveRequestHeaders string `json:"effective_request_headers"`
+				EffectiveRequestURL     string `json:"effective_request_url"`
+				UpstreamResponseBody    string `json:"upstream_response_body"`
 			}
 			if err := json.Unmarshal(line, &full); err != nil {
 				t.Fatalf("parse first ndjson line full fields failed: %v", err)
 			}
-			if !full.Cleared || full.RequestBody != `{"prompt":"hi"}` || full.ResponseBody != `{"ok":true}` {
+			if !full.Cleared || full.RequestBody != `{"prompt":"hi"}` || full.ResponseBody != `{"ok":true}` ||
+				full.EffectiveRequestBody != `{"effective":"hi"}` ||
+				full.EffectiveRequestHeaders != "Authorization: [REDACTED]\n" ||
+				full.EffectiveRequestURL != "https://upstream.example/v1/chat?key=[REDACTED]" ||
+				full.UpstreamResponseBody != `{"raw":"upstream"}` {
 				t.Fatalf("first ndjson row hidden fields mismatch: %+v", full)
 			}
 		}

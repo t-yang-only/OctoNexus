@@ -986,9 +986,13 @@ func createRequestLogsDoNothing(tx *gorm.DB, rows []model.RequestLog) (int64, er
 // 供 ZIP 归档保留完整日志内容(正文在落库前已按上限截断)。
 type requestLogExportRow struct {
 	model.RequestLog
-	Cleared      bool           `json:"cleared"`
-	RequestBody  model.TextBody `json:"request_body,omitempty"`
-	ResponseBody model.TextBody `json:"response_body,omitempty"`
+	Cleared                 bool           `json:"cleared"`
+	RequestBody             model.TextBody `json:"request_body,omitempty"`
+	ResponseBody            model.TextBody `json:"response_body,omitempty"`
+	EffectiveRequestBody    model.TextBody `json:"effective_request_body,omitempty"`
+	EffectiveRequestHeaders model.TextBody `json:"effective_request_headers,omitempty"`
+	EffectiveRequestURL     string         `json:"effective_request_url,omitempty"`
+	UpstreamResponseBody    model.TextBody `json:"upstream_response_body,omitempty"`
 }
 
 // DBExportZip 把数据库导出为流式 ZIP 归档:
@@ -1065,10 +1069,14 @@ func writeRequestLogsNDJSON(ctx context.Context, zw *zip.Writer, conn *gorm.DB) 
 				return err
 			}
 			row := requestLogExportRow{
-				RequestLog:   batch[i],
-				Cleared:      batch[i].Cleared,
-				RequestBody:  batch[i].RequestBody,
-				ResponseBody: batch[i].ResponseBody,
+				RequestLog:              batch[i],
+				Cleared:                 batch[i].Cleared,
+				RequestBody:             batch[i].RequestBody,
+				ResponseBody:            batch[i].ResponseBody,
+				EffectiveRequestBody:    batch[i].EffectiveRequestBody,
+				EffectiveRequestHeaders: batch[i].EffectiveRequestHeaders,
+				EffectiveRequestURL:     batch[i].EffectiveRequestURL,
+				UpstreamResponseBody:    batch[i].UpstreamResponseBody,
 			}
 			if err := enc.Encode(&row); err != nil {
 				return fmt.Errorf("zip encode request_log: %w", err)
