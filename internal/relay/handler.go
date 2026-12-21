@@ -81,11 +81,19 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		}
 		request := newRequestState(c.Request.Context(), metadata.Model, reasoningEffort, group.ID, requestProtocol, string(raw.Body), c.GetInt("api_key_id"))
 		ctx := request.requestCtx
-		// 渠道参数覆盖在构造出站请求时才应用, 届时从实际出站正文提取生效的思考等级并同步到请求状态。
-		onOutboundBody := func(body []byte) {
+		// 视频内容只走同协议透传: 跨协议转换会丢弃视频片段, 故请求含视频时跳过只能转换的成员。
+		hasVideoContent := requestContainsVideo(format, raw.Body)
+		// 渠道参数覆盖与自定义 Header 在构造出站请求时应用, 届时把最终出站请求快照同步到请求状态;
+		// 同时从实际出站正文提取生效的思考等级。
+		onOutboundRequest := func(outboundRequest *httpclient.Request) {
+			body := outboundRequest.Body
+			if len(body) == 0 {
+				body = outboundRequest.JSONBody
+			}
 			if effort := extractEffectiveReasoningEffort(body); effort != "" {
 				request.setReasoningEffort(effort)
 			}
+			request.setEffectiveRequest(body, outboundRequest.Headers, effectiveRequestURL(outboundRequest))
 		}
 		failedItemID := 0 // 当前累计连续失败次数的成员 ID。
 		failures := 0     // 该成员包含首次请求的连续失败次数。
@@ -107,8 +115,20 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 
 			// 手动模式取人工指定的成员, 故障转移模式按优先级选择未禁用且不在冷却中的成员。
 			// 没有目标时等待重新选择, 期间人工切换渠道, 补齐成员或成员冷却到期即可让请求继续。
-			item := pickGroupItem(group)
+			var item model.GroupItem
+			if hasVideoContent && group.Mode == model.GroupModeFailover {
+				item = pickGroupItemForVideo(group, requestProtocol)
+			} else {
+				item = pickGroupItem(group)
+			}
 			if item.ID == 0 {
+				// 分组非空但没有任何支持客户端协议透传的成员时, 视频请求明确报错而不是降级转换或无限等待。
+				if hasVideoContent && len(group.Items) > 0 && !groupHasPassthroughMember(group, requestProtocol) {
+					err := videoNoPassthroughMemberError(requestProtocol)
+					request.markFailed(err, "", nil)
+					rejectRequestStatus(c, inbound, http.StatusServiceUnavailable, err)
+					return
+				}
 				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
 					return
 				}
@@ -134,6 +154,18 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					return
 				}
 				continue
+			}
+
+			// 含视频内容的请求不允许跨协议转换: 跳过只支持其他协议的成员, 由同协议成员透传原始请求体。
+			if hasVideoContent && grant.Protocols&requestProtocol == 0 {
+				skipErr := videoPassthroughRequiredError(requestProtocol, channel.Name, channelModel.Name)
+				if group.Mode == model.GroupModeFailover {
+					recordRouteFailure(group, item.ID, group.RelayConfig.MemberMaxAttempts)
+					continue
+				}
+				request.markFailed(skipErr, "", nil)
+				rejectRequestStatus(c, inbound, http.StatusServiceUnavailable, skipErr)
+				return
 			}
 
 			// 将分组成员配置的真实模型写入本轮上游请求。
@@ -166,6 +198,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			request.startRound(cancelRound, channel.ID, channel.Name, channelKey.Name, channelModel.Name, targetProtocol)
 
 			roundStartedAt := time.Now() // 本轮上游调用的开始时间, 用于统计首个有效响应耗时。
+			capture := newUpstreamCapture()
 
 			// 请求上游并等待首个有效响应: 非流式等待完整响应, 流式暂存启动事件直到输出开始或成功结束。
 			// 同协议渠道原样直通, 跨协议渠道经转换后请求; 此时尚未写给客户端, 失败仍可换目标重试。
@@ -183,9 +216,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				})
 				// 客户端与渠道协议一致时直接透传, 其余组合通过 pipeline 转换。
 				if passthrough {
-					result, err = sendPassthrough(roundCtx, format, raw, channel, outbound, metadata.Streaming, channelModel.Name, onOutboundBody)
+					result, err = sendPassthrough(roundCtx, format, raw, channel, outbound, metadata.Streaming, channelModel.Name, onOutboundRequest, capture)
 				} else {
-					result, err = sendConverted(roundCtx, format, raw, channel, outbound, metadata.Streaming, onOutboundBody)
+					result, err = sendConverted(roundCtx, format, raw, channel, outbound, metadata.Streaming, onOutboundRequest, capture)
 				}
 				// 上游调用返回即结束首响应等待; Stop 失败说明已到期, 主动取消可避免等待异步回调完成。
 				if !timeoutTimer.Stop() {
@@ -204,6 +237,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 
 			if err != nil {
+				// 记录本轮上游调用返回的原始错误正文, 失败重试后仍保留最后一次尝试的内容。
+				request.setUpstreamResponseBody(capture.Bytes())
 				// 记录本轮上游调用已经结束及其失败原因。
 				request.finishRound(err.Error())
 				// 父上下文结束说明客户端已经取消, 归还探测占用并以取消终态结束请求。
@@ -245,6 +280,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 请求级取消可能与上游成功同时到达, 此时不应提交响应或继续重试。
 			if ctx.Err() != nil {
 				releaseRouteProbe(group, item.ID)
+				if result != nil {
+					if passthrough && result.first != nil {
+						capture.AppendEvent(result.first)
+					}
+					request.setUpstreamResponseBody(capture.Bytes())
+				}
 				request.markCanceled(ctx.Err(), "", result.usage)
 				return
 			}
@@ -259,6 +300,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 非流式响应已经完整取得, 提交后一次写给客户端。
 			if !metadata.Streaming {
 				cancelRound()
+				request.setUpstreamResponseBody(capture.Bytes())
 				if c.Writer.Header().Get("Content-Type") == "" {
 					c.Header("Content-Type", "application/json")
 				}
@@ -293,12 +335,17 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 			var encoded bytes.Buffer
 			var chunks []*httpclient.StreamEvent
+			// 同协议透传的客户端事件即上游原始事件, 由转发循环按原始帧累积; 跨协议由中间件在读取原始流时累积。
+			capturePassthroughEvents := passthrough
 			event := result.first
 			last := result.last // 已转发的最后一个事件是否已按客户端协议结束整个响应流。
 			committed := false
 			for {
 				if event != nil {
 					chunks = append(chunks, event)
+					if capturePassthroughEvents {
+						capture.AppendEvent(event)
+					}
 					// 每个事件计一个输出字符供日志页展示, 按节流间隔发布。
 					request.addOutput()
 					encoded.Reset()
@@ -354,6 +401,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			_ = op.ChannelStatsUpdate(channel.ID, metrics)
 			_ = op.ChannelModelStatsUpdate(channelModel.ID, metrics)
 			_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
+			request.setUpstreamResponseBody(capture.Bytes())
 			if err != nil {
 				if ctx.Err() != nil {
 					request.markCanceled(ctx.Err(), string(responseBody), result.usage)
@@ -370,9 +418,18 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 
 // rejectRequest 以客户端协议的错误格式返回请求级失败, 用于尚未登记状态因而无需定稿的请求。
 func rejectRequest(c *gin.Context, inbound transformer.Inbound, err error) {
+	rejectRequestStatus(c, inbound, http.StatusBadRequest, err)
+}
+
+// rejectRequestStatus 以客户端协议的错误格式返回指定状态码的请求级失败。
+func rejectRequestStatus(c *gin.Context, inbound transformer.Inbound, status int, err error) {
+	detailType := "invalid_request_error"
+	if status >= http.StatusInternalServerError {
+		detailType = "server_error"
+	}
 	response := inbound.TransformError(c.Request.Context(), &llm.ResponseError{
-		StatusCode: http.StatusBadRequest,
-		Detail:     llm.ErrorDetail{Message: err.Error(), Type: "invalid_request_error"},
+		StatusCode: status,
+		Detail:     llm.ErrorDetail{Message: err.Error(), Type: detailType},
 	})
 	c.Data(response.StatusCode, "application/json", response.Body)
 	c.Abort()

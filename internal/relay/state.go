@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -54,9 +55,13 @@ type RequestState struct {
 	Sending          bool           `json:"sending"`                // 最新一轮是否仍在等待上游响应。
 	Error            string         `json:"error,omitempty"`        // 最新一轮的失败原因, 请求结束后即为最终错误。
 
-	requestBody  string // 客户端原始请求体, 体积大故不进状态流, 由独立接口按需拉取。
-	responseBody string // 聚合后的完整最终响应体, 同样按需拉取。
-	apiKeyID     int    // 发起请求的 API Key ID, 用于请求完成后的归属统计。
+	requestBody             string // 客户端原始请求体, 体积大故不进状态流, 由独立接口按需拉取。
+	responseBody            string // 聚合后的完整最终响应体, 同样按需拉取。
+	effectiveRequestBody    string // 实际发往上游的最终请求体, 体积大故不进状态流。
+	effectiveRequestHeaders string // 实际发往上游的请求头, 已脱敏后保存。
+	effectiveRequestURL     string // 实际发往上游的请求地址, 查询参数已脱敏。
+	upstreamResponseBody    string // 上游返回的原始响应体, 用于诊断协议转换问题。
+	apiKeyID                int    // 发起请求的 API Key ID, 用于请求完成后的归属统计。
 
 	requestCtx    context.Context    // 请求级上下文, 同时约束等待、当前轮次和后续重试。
 	requestCancel context.CancelFunc // 中止整个请求, 同时打断等待、当前轮次和后续重试。
@@ -124,6 +129,11 @@ func (r *RequestState) startRound(cancel context.CancelFunc, channelID int, chan
 	r.TargetModel = modelName
 	r.TargetProtocol = protocol
 	r.ReasoningEffort = r.ClientReasoningEffort
+	// 每轮重置上一轮的实际出站请求与原始响应, 避免重试后残留旧渠道的信息。
+	r.effectiveRequestBody = ""
+	r.effectiveRequestHeaders = ""
+	r.effectiveRequestURL = ""
+	r.upstreamResponseBody = ""
 	r.Sending = true
 	r.Error = ""
 	r.roundCancel = cancel
@@ -148,6 +158,28 @@ func (r *RequestState) setReasoningEffort(effort string) {
 	}
 	r.ReasoningEffort = normalized
 	publishRequestLocked(r)
+}
+
+// setEffectiveRequest 记录本轮最终发往上游的请求快照; 请求头与地址在入库前先脱敏。
+func (r *RequestState) setEffectiveRequest(body []byte, headers http.Header, requestURL string) {
+	bodyText := string(body)
+	headerText := serializeEffectiveHeaders(headers)
+	urlText := sanitizeEffectiveURL(requestURL)
+	mu.Lock()
+	defer mu.Unlock()
+
+	r.effectiveRequestBody = bodyText
+	r.effectiveRequestHeaders = headerText
+	r.effectiveRequestURL = urlText
+}
+
+// setUpstreamResponseBody 记录本轮上游返回的原始响应体或错误正文。
+func (r *RequestState) setUpstreamResponseBody(body []byte) {
+	text := string(body)
+	mu.Lock()
+	defer mu.Unlock()
+
+	r.upstreamResponseBody = text
 }
 
 // finishRound 记录本轮上游结果, errText 为空表示已取得可提交响应。
@@ -347,36 +379,40 @@ func (r *RequestState) toRequestLog() *model.RequestLog {
 		writeCachedTokens = r.Usage.PromptTokensDetails.WriteCachedTokens
 	}
 	return &model.RequestLog{
-		RequestID:             r.ID,
-		Status:                string(r.Status),
-		StartedAt:             r.StartedAt,
-		Duration:              r.Duration.Nanoseconds(),
-		FirstTokenDuration:    r.FirstTokenDuration.Nanoseconds(),
-		StreamDuration:        r.StreamDuration.Nanoseconds(),
-		ResponseDuration:      r.ResponseDuration.Nanoseconds(),
-		Model:                 r.Model,
-		ClientReasoningEffort: r.ClientReasoningEffort,
-		ReasoningEffort:       r.ReasoningEffort,
-		Protocol:              uint8(r.Protocol),
-		GroupID:               r.GroupID,
-		APIKeyID:              r.apiKeyID,
-		APIKeyName:            r.APIKeyName,
-		PromptTokens:          r.Usage.PromptTokens,
-		CompletionTokens:      r.Usage.CompletionTokens,
-		CachedTokens:          cachedTokens,
-		WriteCachedTokens:     writeCachedTokens,
-		Cost:                  r.Cost,
-		OutputChars:           r.OutputChars,
-		Round:                 r.Round,
-		ChannelID:             r.ChannelID,
-		ChannelName:           r.ChannelName,
-		KeyName:               r.KeyName,
-		TargetChannelKey:      r.TargetChannelKey,
-		TargetModel:           r.TargetModel,
-		TargetProtocol:        uint8(r.TargetProtocol),
-		Error:                 r.Error,
-		RequestBody:           model.TextBody(r.requestBody),
-		ResponseBody:          model.TextBody(r.responseBody),
+		RequestID:               r.ID,
+		Status:                  string(r.Status),
+		StartedAt:               r.StartedAt,
+		Duration:                r.Duration.Nanoseconds(),
+		FirstTokenDuration:      r.FirstTokenDuration.Nanoseconds(),
+		StreamDuration:          r.StreamDuration.Nanoseconds(),
+		ResponseDuration:        r.ResponseDuration.Nanoseconds(),
+		Model:                   r.Model,
+		ClientReasoningEffort:   r.ClientReasoningEffort,
+		ReasoningEffort:         r.ReasoningEffort,
+		Protocol:                uint8(r.Protocol),
+		GroupID:                 r.GroupID,
+		APIKeyID:                r.apiKeyID,
+		APIKeyName:              r.APIKeyName,
+		PromptTokens:            r.Usage.PromptTokens,
+		CompletionTokens:        r.Usage.CompletionTokens,
+		CachedTokens:            cachedTokens,
+		WriteCachedTokens:       writeCachedTokens,
+		Cost:                    r.Cost,
+		OutputChars:             r.OutputChars,
+		Round:                   r.Round,
+		ChannelID:               r.ChannelID,
+		ChannelName:             r.ChannelName,
+		KeyName:                 r.KeyName,
+		TargetChannelKey:        r.TargetChannelKey,
+		TargetModel:             r.TargetModel,
+		TargetProtocol:          uint8(r.TargetProtocol),
+		Error:                   r.Error,
+		RequestBody:             model.TextBody(r.requestBody),
+		ResponseBody:            model.TextBody(r.responseBody),
+		EffectiveRequestBody:    model.TextBody(r.effectiveRequestBody),
+		EffectiveRequestHeaders: model.TextBody(r.effectiveRequestHeaders),
+		EffectiveRequestURL:     r.effectiveRequestURL,
+		UpstreamResponseBody:    model.TextBody(r.upstreamResponseBody),
 	}
 }
 

@@ -56,8 +56,8 @@ func resolveUpstreamClient(channel model.Channel) (*http.Client, func(), error) 
 }
 
 // sendPassthrough 以同协议透传方式请求上游, 取得的响应无需转换即可回给客户端。
-func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, streaming bool, modelName string, onOutboundBody func([]byte)) (*upstreamResponse, error) {
-	request, err := buildPassthroughRequest(format, raw, channel, outbound, modelName, onOutboundBody)
+func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, streaming bool, modelName string, onOutboundRequest func(*httpclient.Request), capture *upstreamCapture) (*upstreamResponse, error) {
+	request, err := buildPassthroughRequest(format, raw, channel, outbound, modelName, onOutboundRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.
 	}
 	if streaming {
 		// 流式响应返回后仍在读上游连接, 归还入口随响应交给消费方; 取不到响应时就地归还。
-		result, err := sendPassthroughStream(ctx, format, request, httpClient)
+		result, err := sendPassthroughStream(ctx, format, request, httpClient, capture)
 		if err != nil {
 			if closeIdle != nil {
 				closeIdle()
@@ -86,6 +86,7 @@ func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.
 	if err != nil {
 		var failure *httpclient.Error
 		if errors.As(err, &failure) && len(failure.Body) > 0 {
+			capture.SetBytes(failure.Body)
 			return nil, fmt.Errorf("%w: %s", err, failure.Body)
 		}
 		return nil, err
@@ -93,16 +94,19 @@ func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.
 	// 同协议下响应可原样回给客户端, 仍需解析一次以取得用量并识别以 200 下发的失败终态。
 	parsed, err := outbound.TransformResponse(ctx, response)
 	if err != nil {
+		capture.SetBytes(response.Body)
 		return nil, fmt.Errorf("%w: %s", err, response.Body)
 	}
 	if err := validateResponse(format, parsed); err != nil {
+		capture.SetBytes(response.Body)
 		return nil, fmt.Errorf("%w: %s", err, response.Body)
 	}
+	capture.SetBytes(response.Body)
 	return &upstreamResponse{body: slices.Clone(response.Body), header: response.Headers.Clone(), usage: parsed.Usage}, nil
 }
 
 // sendPassthroughStream 发起同协议流式请求; 空启动事件暂存到输出开始或成功结束, 期间失败仍可重试。
-func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *httpclient.Request, client *http.Client) (*upstreamResponse, error) {
+func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *httpclient.Request, client *http.Client, capture *upstreamCapture) (*upstreamResponse, error) {
 	rawRequest, err := httpclient.BuildHttpRequest(ctx, request)
 	if err != nil {
 		return nil, err
@@ -122,6 +126,7 @@ func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *h
 		if readErr != nil {
 			return nil, readErr
 		}
+		capture.SetBytes(failure)
 		return nil, fmt.Errorf("upstream responded %s: %s", response.Status, failure)
 	}
 
@@ -134,6 +139,10 @@ func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *h
 		}
 		last, err := inspectStreamEvent(format, event)
 		if err != nil {
+			for _, bufferedEvent := range buffered {
+				capture.AppendEvent(bufferedEvent)
+			}
+			capture.AppendEvent(event)
 			events.Close()
 			return nil, fmt.Errorf("%w: %s", err, event.Data)
 		}
@@ -243,19 +252,23 @@ func sendPassthroughStream(ctx context.Context, format llm.APIFormat, request *h
 			err = llm.ErrStreamIncomplete
 		}
 	}
+	for _, bufferedEvent := range buffered {
+		capture.AppendEvent(bufferedEvent)
+	}
 	return nil, err
 }
 
 // conversionMiddleware 保存跨协议 pipeline 单次调用需要应用和取得的状态。
 type conversionMiddleware struct {
-	pipeline.DummyMiddleware               // 提供本次无需处理的其余 pipeline 中间件方法。
-	channel                  model.Channel // 本轮上游请求使用的渠道配置。
-	format                   llm.APIFormat // 上游渠道协议, 用于校验统一响应终态。
-	userAgent                string        // 客户端原始 User-Agent, 转换后的请求不保留它, 需在出站请求上重建。
-	rawBody                  []byte        // 上游非流式响应或错误的原始正文。
-	usage                    *llm.Usage    // 非流式统一响应中确认的用量。
-	committed                bool          // 流式结果已移交消费方, 停止预读拦截并由消费方归还连接。
-	onOutboundBody           func([]byte)  // 出站正文定稿后的回调, 用于把实际生效的思考等级同步回请求状态。
+	pipeline.DummyMiddleware                           // 提供本次无需处理的其余 pipeline 中间件方法。
+	channel                  model.Channel             // 本轮上游请求使用的渠道配置。
+	format                   llm.APIFormat             // 上游渠道协议, 用于校验统一响应终态。
+	userAgent                string                    // 客户端原始 User-Agent, 转换后的请求不保留它, 需在出站请求上重建。
+	rawBody                  []byte                    // 上游非流式响应或错误的原始正文。
+	usage                    *llm.Usage                // 非流式统一响应中确认的用量。
+	committed                bool                      // 流式结果已移交消费方, 停止预读拦截并由消费方归还连接。
+	onOutboundRequest        func(*httpclient.Request) // 出站请求定稿后的回调, 用于同步实际生效的请求快照。
+	capture                  *upstreamCapture          // 上游原始响应与错误正文的限长捕获。
 }
 
 // OnOutboundRawRequest 在转换后的上游请求上重建客户端 User-Agent, 并应用渠道参数和自定义 Header。
@@ -266,13 +279,9 @@ func (m *conversionMiddleware) OnOutboundRawRequest(_ context.Context, request *
 	if err := applyChannelConfig(m.channel, request); err != nil {
 		return nil, err
 	}
-	// 渠道参数覆盖可能改写思考等级, 出站正文定稿后交回请求状态记录实际生效值。
-	if m.onOutboundBody != nil {
-		body := request.Body
-		if len(body) == 0 {
-			body = request.JSONBody
-		}
-		m.onOutboundBody(body)
+	// 渠道参数覆盖与自定义 Header 落地后, 把最终出站请求交回请求状态记录实际生效的正文, 请求头与地址。
+	if m.onOutboundRequest != nil {
+		m.onOutboundRequest(request)
 	}
 	return request, nil
 }
@@ -282,22 +291,25 @@ func (m *conversionMiddleware) OnOutboundRawError(_ context.Context, err error) 
 	var failure *httpclient.Error
 	if errors.As(err, &failure) {
 		m.rawBody = slices.Clone(failure.Body)
+		m.capture.SetBytes(failure.Body)
 	}
 }
 
 // OnOutboundRawResponse 保留上游成功响应的原始正文, 供后续转换或终态校验失败时诊断。
 func (m *conversionMiddleware) OnOutboundRawResponse(_ context.Context, response *httpclient.Response) (*httpclient.Response, error) {
 	m.rawBody = slices.Clone(response.Body)
+	m.capture.SetBytes(response.Body)
 	return response, nil
 }
 
 // OnOutboundRawStream 在预读期间拦截 Responses 的失败终态, 避免其被转换成普通结束原因。
 func (m *conversionMiddleware) OnOutboundRawStream(_ context.Context, stream streams.Stream[*httpclient.StreamEvent]) (streams.Stream[*httpclient.StreamEvent], error) {
-	if m.format != llm.APIFormatOpenAIResponse {
-		return stream, nil
-	}
 	return streams.MapErr(stream, func(event *httpclient.StreamEvent) (*httpclient.StreamEvent, error) {
-		if m.committed || event == nil {
+		// 先按原始帧记录上游事件, 再执行 Responses 失败终态拦截, 保证报错事件本身也能落日志。
+		if event != nil {
+			m.capture.AppendEvent(event)
+		}
+		if m.format != llm.APIFormatOpenAIResponse || m.committed || event == nil {
 			return event, nil
 		}
 		switch responses.StreamEventType(gjson.GetBytes(event.Data, "type").String()) {
@@ -320,7 +332,7 @@ func (m *conversionMiddleware) OnOutboundLlmResponse(_ context.Context, response
 }
 
 // sendConverted 经 axonhub pipeline 把客户端请求转换成渠道协议后请求上游, 响应再转换回客户端协议。
-func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, streaming bool, onOutboundBody func([]byte)) (*upstreamResponse, error) {
+func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, streaming bool, onOutboundRequest func(*httpclient.Request), capture *upstreamCapture) (*upstreamResponse, error) {
 	var inbound transformer.Inbound
 	switch format {
 	case llm.APIFormatOpenAIResponse:
@@ -335,7 +347,7 @@ func sendConverted(ctx context.Context, format llm.APIFormat, raw *httpclient.Re
 	if err != nil {
 		return nil, err
 	}
-	middleware := &conversionMiddleware{channel: channel, format: outbound.APIFormat(), userAgent: raw.Headers.Get("User-Agent"), onOutboundBody: onOutboundBody}
+	middleware := &conversionMiddleware{channel: channel, format: outbound.APIFormat(), userAgent: raw.Headers.Get("User-Agent"), onOutboundRequest: onOutboundRequest, capture: capture}
 	// 流式响应要等消费方读完才能归还连接, 故只在提交流式结果那一处移交, 其余出口一律就地归还。
 	if closeIdle != nil {
 		defer func() {

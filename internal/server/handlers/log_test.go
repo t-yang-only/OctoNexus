@@ -1,9 +1,16 @@
 package handlers
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
+	dbpkg "github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,5 +45,61 @@ func TestParseLogQuery(t *testing.T) {
 	ctx.Request = httptest.NewRequest("GET", "/api/v1/log/list?channel_ids=1,abc", nil)
 	if _, err := parseLogQuery(ctx); err == nil {
 		t.Fatalf("invalid channel_ids should fail")
+	}
+}
+
+func TestDetailRequestLogIncludesFidelityFields(t *testing.T) {
+	setupSettingBackupHandlerDB(t)
+	row := model.RequestLog{
+		RequestID:               501,
+		Status:                  "success",
+		StartedAt:               time.Now(),
+		Model:                   "group-detail",
+		RequestBody:             model.TextBody(`{"client":"request"}`),
+		ResponseBody:            model.TextBody(`{"client":"response"}`),
+		EffectiveRequestBody:    model.TextBody(`{"effective":"request"}`),
+		EffectiveRequestHeaders: model.TextBody("Authorization: [REDACTED]\nX-Custom: value\n"),
+		EffectiveRequestURL:     "https://upstream.example/v1/chat?key=[REDACTED]&foo=bar",
+		UpstreamResponseBody:    model.TextBody(`{"raw":"upstream"}`),
+	}
+	if err := dbpkg.GetDB().Create(&row).Error; err != nil {
+		t.Fatalf("seed request log failed: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/log/detail/%d", row.ID), nil)
+	c.Params = gin.Params{{Key: "id", Value: strconv.FormatUint(row.ID, 10)}}
+	detailRequestLog(c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var envelope struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode detail envelope: %v", err)
+	}
+	want := map[string]string{
+		"request_body":              `{"client":"request"}`,
+		"response_body":             `{"client":"response"}`,
+		"effective_request_body":    `{"effective":"request"}`,
+		"effective_request_headers": "Authorization: [REDACTED]\nX-Custom: value\n",
+		"effective_request_url":     "https://upstream.example/v1/chat?key=[REDACTED]&foo=bar",
+		"upstream_response_body":    `{"raw":"upstream"}`,
+	}
+	for key, expected := range want {
+		raw, ok := envelope.Data[key]
+		if !ok {
+			t.Fatalf("detail response missing %q: %s", key, rec.Body.String())
+		}
+		var actual string
+		if err := json.Unmarshal(raw, &actual); err != nil {
+			t.Fatalf("decode detail field %q: %v", key, err)
+		}
+		if actual != expected {
+			t.Fatalf("detail field %q = %q, want %q", key, actual, expected)
+		}
 	}
 }

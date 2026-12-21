@@ -21,7 +21,7 @@ import (
 // 经 MergeInboundRequest 透传给上游, 其中认证类, 库自管类和逐跳类请求头会被丢弃以免覆盖渠道凭据。
 // 地址与认证取自出站转换器对一个占位请求的转换结果, 使透传与跨协议转换共用同一套地址拼接, 避免两处规则分歧;
 // openai 与 anthropic 出站转换器会校验模型名非空, 故占位请求必须带本轮真实的上游模型名。
-func buildPassthroughRequest(format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, modelName string, onOutboundBody func([]byte)) (*httpclient.Request, error) {
+func buildPassthroughRequest(format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, modelName string, onOutboundRequest func(*httpclient.Request)) (*httpclient.Request, error) {
 	probeText := "probe"
 	probe, err := outbound.TransformRequest(context.Background(), &llm.Request{
 		Model:    modelName,
@@ -55,13 +55,9 @@ func buildPassthroughRequest(format llm.APIFormat, raw *httpclient.Request, chan
 	if err := applyChannelConfig(channel, request); err != nil {
 		return nil, err
 	}
-	// 渠道参数覆盖可能改写思考等级, 出站正文定稿后交回请求状态记录实际生效值。
-	if onOutboundBody != nil {
-		body := request.Body
-		if len(body) == 0 {
-			body = request.JSONBody
-		}
-		onOutboundBody(body)
+	// 渠道参数覆盖与自定义 Header 落地后, 把最终出站请求交回请求状态记录实际生效的正文, 请求头与地址。
+	if onOutboundRequest != nil {
+		onOutboundRequest(request)
 	}
 	return request, nil
 }

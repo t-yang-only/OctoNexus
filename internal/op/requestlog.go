@@ -21,6 +21,7 @@ const (
 	requestLogBatchSize     = 200         // 单批写入行数, 兼顾写入效率与参数上限。
 	requestLogFlushInterval = time.Second // 最长攒批时间, 决定日志出现在列表中的延迟。
 	requestLogBodyLimit     = 512 * 1024  // 单个请求体或响应体的保留上限, 超出部分截断。
+	requestLogURLLimit      = 2048        // 实际出站地址的保留上限, 与数据库列宽保持一致。
 	defaultLogRetentionDays = 7           // 未配置时的默认保留天数。
 	defaultLogPageSize      = 30          // 未指定分页大小时的默认条数。
 	maxLogPageSize          = 200         // 单页最大条数, 防止一次拉取过多正文。
@@ -50,6 +51,10 @@ func RequestLogEnqueue(entry *model.RequestLog) {
 	}
 	entry.RequestBody = model.TextBody(compactLogBody(string(entry.RequestBody)))
 	entry.ResponseBody = model.TextBody(compactLogBody(string(entry.ResponseBody)))
+	entry.EffectiveRequestBody = model.TextBody(compactLogBody(string(entry.EffectiveRequestBody)))
+	entry.EffectiveRequestHeaders = model.TextBody(compactLogBody(string(entry.EffectiveRequestHeaders)))
+	entry.EffectiveRequestURL = truncateLogURL(entry.EffectiveRequestURL)
+	entry.UpstreamResponseBody = model.TextBody(compactLogBody(string(entry.UpstreamResponseBody)))
 	if requestLogQueue == nil {
 		// 未初始化时直接落库, 保证早期请求也有记录。
 		requestLogPersist([]*model.RequestLog{entry})
@@ -173,6 +178,19 @@ func truncateLogBody(body string) string {
 	return body[:cut] + "\n...(truncated)"
 }
 
+// truncateLogURL 按字节上限截断实际出站地址, 并回退到 UTF-8 字符边界避免切断多字节字符。
+func truncateLogURL(value string) string {
+	if len(value) <= requestLogURLLimit {
+		return value
+	}
+	const marker = "...(truncated)"
+	cut := requestLogURLLimit - len(marker)
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut] + marker
+}
+
 // escapeLike 转义 LIKE 的通配符, 使关键字按字面匹配。
 func escapeLike(value string) string {
 	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -216,7 +234,11 @@ func requestLogQuery(ctx context.Context, filter model.LogQuery, withBody bool, 
 		)
 	}
 	if !withBody {
-		conn = conn.Omit("request_body", "response_body")
+		// 列表只返回概览字段, 详情大字段一律不下发也不读取, 避免分页查询拖动大列。
+		conn = conn.Omit(
+			"request_body", "response_body",
+			"effective_request_body", "effective_request_headers", "effective_request_url", "upstream_response_body",
+		)
 	}
 	return conn
 }
@@ -268,9 +290,13 @@ func RequestLogDetail(ctx context.Context, id uint64) (*model.RequestLogDetail, 
 		return nil, err
 	}
 	return &model.RequestLogDetail{
-		RequestLog:   entry,
-		RequestBody:  entry.RequestBody,
-		ResponseBody: entry.ResponseBody,
+		RequestLog:              entry,
+		RequestBody:             entry.RequestBody,
+		ResponseBody:            entry.ResponseBody,
+		EffectiveRequestBody:    entry.EffectiveRequestBody,
+		EffectiveRequestHeaders: entry.EffectiveRequestHeaders,
+		EffectiveRequestURL:     entry.EffectiveRequestURL,
+		UpstreamResponseBody:    entry.UpstreamResponseBody,
 	}, nil
 }
 
@@ -521,9 +547,13 @@ func RequestLogClear(ctx context.Context) (int64, error) {
 		Model(&model.RequestLog{}).
 		Where("cleared = ?", false).
 		Updates(map[string]any{
-			"cleared":       true,
-			"request_body":  "",
-			"response_body": "",
+			"cleared":                   true,
+			"request_body":              "",
+			"response_body":             "",
+			"effective_request_body":    "",
+			"effective_request_headers": "",
+			"effective_request_url":     "",
+			"upstream_response_body":    "",
 		})
 	if result.Error != nil {
 		return 0, fmt.Errorf("clear request logs: %w", result.Error)
