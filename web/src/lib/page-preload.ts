@@ -3,6 +3,7 @@ import type { Page } from '@/stores/app';
 // pageImports 统一定义页面懒加载和导航预加载使用的模块入口。
 export const pageImports = {
     home: () => import('@/components/modules/home'),
+    status: () => import('@/components/modules/status'),
     monitor: () => import('@/components/modules/monitor'),
     channel: () => import('@/components/modules/channel'),
     group: () => import('@/components/modules/group'),

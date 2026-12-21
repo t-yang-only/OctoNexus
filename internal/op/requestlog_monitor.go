@@ -294,10 +294,8 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 	}
 	grouped := make(map[pairKey][]statusLogRow)
 	for _, row := range rows {
+		// 仅统计渠道实际被调用的上游模型(TargetModel); 未路由到具体上游模型的记录不生成伪模型卡片。
 		modelName := strings.TrimSpace(row.TargetModel)
-		if modelName == "" {
-			modelName = strings.TrimSpace(row.Model)
-		}
 		if modelName == "" {
 			continue
 		}
@@ -307,59 +305,79 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 
 	channelMeta := loadChannelMetaSnapshots(ctx)
 
-	mode := "pinned"
-	activeTargets := savedTargets
-	if len(activeTargets) == 0 {
-		mode = "auto"
-		type discovered struct {
-			key   pairKey
-			count int
-			last  time.Time
-		}
-		list := make([]discovered, 0, len(grouped))
-		for k, bucket := range grouped {
-			last := time.Time{}
-			if len(bucket) > 0 {
-				last = bucket[len(bucket)-1].StartedAt
-			}
-			list = append(list, discovered{key: k, count: len(bucket), last: last})
-		}
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].count != list[j].count {
-				return list[i].count > list[j].count
-			}
-			if !list[i].last.Equal(list[j].last) {
-				return list[i].last.After(list[j].last)
-			}
-			if list[i].key.channelID != list[j].key.channelID {
-				return list[i].key.channelID < list[j].key.channelID
-			}
-			return list[i].key.modelName < list[j].key.modelName
-		})
-		if len(list) > maxAutoDiscoveredStatusTargets {
-			list = list[:maxAutoDiscoveredStatusTargets]
-		}
-		activeTargets = make([]model.ChannelStatusTarget, 0, len(list))
-		for _, d := range list {
-			activeTargets = append(activeTargets, model.ChannelStatusTarget{
-				ChannelID: d.key.channelID,
-				ModelName: d.key.modelName,
-			})
-		}
+	type targetEntry struct {
+		target model.ChannelStatusTarget
+		pinned bool
 	}
 
-	items := make([]ChannelModelStatusCard, 0, len(activeTargets))
+	mode := "auto"
+	if len(savedTargets) > 0 {
+		mode = "pinned"
+	}
+
+	// 1. 已在监控管理中配置的「渠道 + 模型」始终展示（按配置顺序排在前面，即使暂无调用）。
+	seen := make(map[pairKey]struct{}, len(savedTargets))
+	entries := make([]targetEntry, 0, len(savedTargets)+len(grouped))
+	for _, target := range savedTargets {
+		key := pairKey{channelID: target.ChannelID, modelName: target.ModelName}
+		seen[key] = struct{}{}
+		entries = append(entries, targetEntry{target: target, pinned: true})
+	}
+
+	// 2. 其余在时间窗内实际发生过调用的「渠道 + 模型」自动追加展示；未调用且未配置的渠道模型一律不显示。
+	type discovered struct {
+		key   pairKey
+		count int
+		last  time.Time
+	}
+	extra := make([]discovered, 0, len(grouped))
+	for k, bucket := range grouped {
+		if _, exists := seen[k]; exists || len(bucket) == 0 {
+			continue
+		}
+		extra = append(extra, discovered{
+			key:   k,
+			count: len(bucket),
+			last:  bucket[len(bucket)-1].StartedAt,
+		})
+	}
+	sort.Slice(extra, func(i, j int) bool {
+		if extra[i].count != extra[j].count {
+			return extra[i].count > extra[j].count
+		}
+		if !extra[i].last.Equal(extra[j].last) {
+			return extra[i].last.After(extra[j].last)
+		}
+		if extra[i].key.channelID != extra[j].key.channelID {
+			return extra[i].key.channelID < extra[j].key.channelID
+		}
+		return extra[i].key.modelName < extra[j].key.modelName
+	})
+	if len(extra) > maxAutoDiscoveredStatusTargets {
+		extra = extra[:maxAutoDiscoveredStatusTargets]
+	}
+	for _, d := range extra {
+		entries = append(entries, targetEntry{
+			target: model.ChannelStatusTarget{
+				ChannelID: d.key.channelID,
+				ModelName: d.key.modelName,
+			},
+			pinned: false,
+		})
+	}
+
+	items := make([]ChannelModelStatusCard, 0, len(entries))
 	hasAnyData := false
 	anyOutage := false
 	anyDegraded := false
 	var overallTotal, overallSuccess int64
 
-	for _, target := range activeTargets {
-		key := pairKey{channelID: target.ChannelID, modelName: target.ModelName}
+	for _, entry := range entries {
+		key := pairKey{channelID: entry.target.ChannelID, modelName: entry.target.ModelName}
 		bucket := grouped[key]
-		meta := channelMeta[target.ChannelID]
+		meta := channelMeta[entry.target.ChannelID]
 
-		card := buildChannelModelStatusCard(target, bucket, meta, mode == "pinned", recentLimit)
+		card := buildChannelModelStatusCard(entry.target, bucket, meta, entry.pinned, recentLimit)
 		items = append(items, card)
 
 		if card.Requests > 0 {

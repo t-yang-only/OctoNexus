@@ -41,6 +41,7 @@
   },
   "navbar": {
     "home": "Home",
+    "status": "Channel Status",
     "monitor": "Monitor",
     "channel": "Channel",
     "group": "Group",
@@ -174,9 +175,9 @@
     },
     "channelStatus": {
       "title": "Channel Status",
-      "subtitle": "Passively tracks real requests by default (latency, TTFT, output speed, error rate); enable Manual Test only when you want active probes",
-      "modePinned": "{count} pinned",
-      "modeAuto": "Auto-discovered",
+      "subtitle": "Shows only channel-model pairs with actual requests or configured in Manage targets; passive by default unless Manual Test is enabled",
+      "modePinned": "{count} configured",
+      "activeCalledCount": "{count} called",
       "hiddenEmptyTargets": "{count} idle hidden",
       "period24h": "24h",
       "periodDays": "{days}d",

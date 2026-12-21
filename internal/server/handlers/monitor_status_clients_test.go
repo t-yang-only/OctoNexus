@@ -125,10 +125,11 @@ func TestMonitorChannelStatusAndClientsHandlers(t *testing.T) {
 		t.Fatalf("recent len = %d, want 3", len(card.Recent))
 	}
 
-	// 2. Pin specific channel+model targets with custom label.
+	// 2. Pin an uncalled target and verify union behavior: pinned target + actually called model both appear,
+	//    while uncalled & unpinned models never appear.
 	putBody, _ := json.Marshal(map[string]any{
 		"targets": []map[string]any{
-			{"channel_id": ch.ID, "model_name": "claude-sonnet-4-6", "label": "主力高速"},
+			{"channel_id": ch.ID, "model_name": "claude-opus-4-6", "label": "固定监控"},
 		},
 	})
 	wPut := httptest.NewRecorder()
@@ -150,8 +151,14 @@ func TestMonitorChannelStatusAndClientsHandlers(t *testing.T) {
 	if err := json.Unmarshal(wPinned.Body.Bytes(), &pinnedResp); err != nil {
 		t.Fatalf("unmarshal pinned status: %v", err)
 	}
-	if pinnedResp.Data.Mode != "pinned" || len(pinnedResp.Data.Items) != 1 || pinnedResp.Data.Items[0].Label != "主力高速" {
-		t.Fatalf("unexpected pinned result: %+v", pinnedResp.Data)
+	if pinnedResp.Data.Mode != "pinned" || len(pinnedResp.Data.Items) != 2 {
+		t.Fatalf("unexpected pinned union result: %+v", pinnedResp.Data)
+	}
+	if !pinnedResp.Data.Items[0].Pinned || pinnedResp.Data.Items[0].ModelName != "claude-opus-4-6" || pinnedResp.Data.Items[0].Label != "固定监控" {
+		t.Fatalf("expected pinned target first, got %+v", pinnedResp.Data.Items[0])
+	}
+	if pinnedResp.Data.Items[1].Pinned || pinnedResp.Data.Items[1].ModelName != "claude-sonnet-4-6" || pinnedResp.Data.Items[1].Requests != 3 {
+		t.Fatalf("expected called model second, got %+v", pinnedResp.Data.Items[1])
 	}
 
 	// 3. Client IP & Client Type analytics.

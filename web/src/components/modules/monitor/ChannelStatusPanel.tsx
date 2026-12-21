@@ -942,13 +942,10 @@ export function ChannelStatusPanel() {
     const saveTargets = useSaveChannelStatusTargets();
     const testModelMutation = useTestChannelModel();
 
-    // 默认（未开启手动测试）只显示有真实请求记录的卡片；开启手动测试后显示全部配置项以便手动探测。
-    const allItems = data?.items ?? [];
-    const visibleItems = useMemo(
-        () => (manualTestEnabled ? allItems : allItems.filter((item) => item.requests > 0)),
-        [allItems, manualTestEnabled],
-    );
-    const hiddenNoRequestCount = allItems.length - visibleItems.length;
+    // 后端已严格返回「监控管理已配置项 ∪ 实际产生调用的渠道模型」，未调用且未配置的渠道模型不会返回。
+    const visibleItems = data?.items ?? [];
+    const pinnedCount = visibleItems.filter((item) => item.pinned).length;
+    const activeAutoCount = visibleItems.filter((item) => !item.pinned).length;
 
     const overall = data?.overall_status ?? 'nodata';
     const overallPill = useMemo(() => {
@@ -1020,14 +1017,14 @@ export function ChannelStatusPanel() {
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                                 <h2 className="text-base font-semibold tracking-tight sm:text-lg">{t('title')}</h2>
-                                <Badge variant="outline" className="h-5 border-border/70 px-2 text-[10px] text-muted-foreground">
-                                    {data?.mode === 'pinned'
-                                        ? t('modePinned', { count: data.targets.length })
-                                        : t('modeAuto')}
-                                </Badge>
-                                {hiddenNoRequestCount > 0 && !manualTestEnabled && (
-                                    <Badge variant="outline" className="h-5 border-border/60 bg-muted/40 px-2 text-[10px] text-muted-foreground">
-                                        {t('hiddenEmptyTargets', { count: hiddenNoRequestCount })}
+                                {pinnedCount > 0 && (
+                                    <Badge variant="outline" className="h-5 border-primary/30 bg-primary/10 px-2 text-[10px] text-primary">
+                                        {t('modePinned', { count: pinnedCount })}
+                                    </Badge>
+                                )}
+                                {activeAutoCount > 0 && (
+                                    <Badge variant="outline" className="h-5 border-border/70 px-2 text-[10px] text-muted-foreground">
+                                        {t('activeCalledCount', { count: activeAutoCount })}
                                     </Badge>
                                 )}
                             </div>
@@ -1140,27 +1137,13 @@ export function ChannelStatusPanel() {
                         <Radio aria-hidden="true" className="size-6" />
                     </span>
                     <div className="space-y-1">
-                        <p className="text-sm font-medium text-foreground">
-                            {hiddenNoRequestCount > 0 ? t('noRequestsYetTitle') : t('emptyTitle')}
-                        </p>
-                        <p className="max-w-md text-xs text-muted-foreground">
-                            {hiddenNoRequestCount > 0
-                                ? t('noRequestsYetDesc', { count: hiddenNoRequestCount })
-                                : t('emptyDesc')}
-                        </p>
+                        <p className="text-sm font-medium text-foreground">{t('emptyTitle')}</p>
+                        <p className="max-w-md text-xs text-muted-foreground">{t('emptyDesc')}</p>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                        {hiddenNoRequestCount > 0 && (
-                            <Button type="button" variant="outline" size="sm" onClick={() => setManualTestEnabled(true)} className="rounded-xl">
-                                <FlaskConical aria-hidden="true" className="size-3.5" />
-                                {t('manualTest.enableToView')}
-                            </Button>
-                        )}
-                        <Button type="button" size="sm" onClick={() => setManageOpen(true)} className="rounded-xl">
-                            <Plus aria-hidden="true" className="size-3.5" />
-                            {t('manageTargets')}
-                        </Button>
-                    </div>
+                    <Button type="button" size="sm" onClick={() => setManageOpen(true)} className="rounded-xl">
+                        <Plus aria-hidden="true" className="size-3.5" />
+                        {t('manageTargets')}
+                    </Button>
                 </div>
             ) : (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">

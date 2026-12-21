@@ -6,7 +6,6 @@ import {
     Globe,
     KeyRound,
     Loader2,
-    Radio,
     RefreshCw,
     Timer,
 } from 'lucide-react';
@@ -20,7 +19,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { ChannelStatusPanel } from './ChannelStatusPanel';
 import { ClientAnalyticsPanel } from './ClientAnalyticsPanel';
 import { LogSummaryTab } from './LogSummaryTab';
 import { SummaryCards } from './SummaryCards';
@@ -28,12 +26,12 @@ import { TokenDetailTable } from './TokenDetailTable';
 import { TokenTrendChart } from './TokenTrendChart';
 import { formatMonitorClock, toFiniteNumber } from './utils';
 
-type MonitorSection = 'status' | 'summary' | 'tokens' | 'clients';
+type MonitorSection = 'summary' | 'tokens' | 'clients';
 
 const PERIOD_OPTIONS: TokenMonitorDays[] = [7, 14, 30];
 
 function isMonitorSection(value: string): value is MonitorSection {
-    return value === 'status' || value === 'summary' || value === 'tokens' || value === 'clients';
+    return value === 'summary' || value === 'tokens' || value === 'clients';
 }
 
 function isDimension(value: string): value is TokenMonitorDimension {
@@ -192,10 +190,10 @@ function TokenMonitorPanel() {
     );
 }
 
-// Monitor 是监控中心入口，整合渠道状态、调用汇总、Token 监控与 IP/客户端统计四大视图。
+// Monitor 是监控分析页，整合调用汇总、Token 监控与 IP/客户端统计；渠道监控已独立为单独页面。
 export function Monitor() {
     const t = useTranslations('monitor');
-    const [section, setSection] = useState<MonitorSection>('status');
+    const [section, setSection] = useState<MonitorSection>('summary');
 
     return (
         <div className="@container h-full min-h-0 overflow-y-auto overscroll-contain rounded-t-3xl pb-24 md:pb-4">
@@ -208,10 +206,6 @@ export function Monitor() {
                         }}
                     >
                         <TabsList className="h-10 rounded-2xl p-1">
-                            <TabsTrigger value="status" className="gap-1.5 rounded-xl px-3 text-xs sm:text-sm">
-                                <Radio aria-hidden="true" className="size-3.5" />
-                                {t('tabs.status')}
-                            </TabsTrigger>
                             <TabsTrigger value="summary" className="gap-1.5 rounded-xl px-3 text-xs sm:text-sm">
                                 <Timer aria-hidden="true" className="size-3.5" />
                                 {t('tabs.summary')}
@@ -228,7 +222,6 @@ export function Monitor() {
                     </Tabs>
                 </div>
 
-                {section === 'status' && <ChannelStatusPanel />}
                 {section === 'summary' && <LogSummaryTab />}
                 {section === 'tokens' && <TokenMonitorPanel />}
                 {section === 'clients' && <ClientAnalyticsPanel />}

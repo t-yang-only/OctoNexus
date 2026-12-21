@@ -41,6 +41,7 @@
   },
   "navbar": {
     "home": "主頁",
+    "status": "渠道監控",
     "monitor": "監控",
     "channel": "供應源",
     "group": "分組",
@@ -173,10 +174,10 @@
       "clients": "IP 與用戶端"
     },
     "channelStatus": {
-      "title": "渠道狀態",
-      "subtitle": "預設僅依真實請求統計延遲、首字耗時、輸出速度與錯誤率；需要主動探測時可手動開啟測試",
-      "modePinned": "已固定 {count} 項",
-      "modeAuto": "自動發現活躍項",
+      "title": "渠道監控",
+      "subtitle": "僅展示實際發生呼叫的渠道模型與在「管理監控項」中設定的目標；預設不主動測試，需探測時可手動開啟測試",
+      "modePinned": "已設定 {count} 項",
+      "activeCalledCount": "已呼叫 {count} 項",
       "hiddenEmptyTargets": "已隱藏 {count} 項無請求",
       "period24h": "24小時",
       "periodDays": "{days} 天",

@@ -20,6 +20,7 @@ import { pageImports } from '@/lib/page-preload';
 
 // 页面和顶栏操作共用 pageImports 中的懒加载模块。
 const Home = lazy(() => pageImports.home().then((module) => ({ default: module.Home })));
+const ChannelStatusPage = lazy(() => pageImports.status().then((module) => ({ default: module.ChannelStatusPage })));
 const Monitor = lazy(() => pageImports.monitor().then((module) => ({ default: module.Monitor })));
 const Channel = lazy(() => pageImports.channel().then((module) => ({ default: module.Channel })));
 const Group = lazy(() => pageImports.group().then((module) => ({ default: module.Group })));
@@ -148,6 +149,7 @@ export function AppContainer() {
                             className="absolute inset-0 min-h-0 overflow-hidden"
                         >
                             {visibleItem === 'home' && <Home />}
+                            {visibleItem === 'status' && <ChannelStatusPage />}
                             {visibleItem === 'monitor' && <Monitor />}
                             {visibleItem === 'channel' && <Channel />}
                             {visibleItem === 'group' && <Group />}

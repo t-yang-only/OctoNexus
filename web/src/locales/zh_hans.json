@@ -41,6 +41,7 @@
   },
   "navbar": {
     "home": "主页",
+    "status": "渠道监控",
     "monitor": "监控",
     "channel": "渠道",
     "group": "分组",
@@ -173,10 +174,10 @@
       "clients": "IP 与客户端"
     },
     "channelStatus": {
-      "title": "渠道状态",
-      "subtitle": "默认仅按真实请求统计延迟、首字耗时、输出速度与错误率；需要主动探测时可手动开启测试",
-      "modePinned": "已固定 {count} 项",
-      "modeAuto": "自动发现活跃项",
+      "title": "渠道监控",
+      "subtitle": "仅展示实际发生调用的渠道模型与在「管理监控项」中配置的目标；默认不主动测试，需探测时可手动开启测试",
+      "modePinned": "已配置 {count} 项",
+      "activeCalledCount": "已调用 {count} 项",
       "hiddenEmptyTargets": "已隐藏 {count} 项无请求",
       "period24h": "24小时",
       "periodDays": "{days} 天",
