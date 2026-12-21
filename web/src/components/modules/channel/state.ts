@@ -1,4 +1,9 @@
-import type { ChannelDetail } from '@/api/channel';
+import type { ChannelDetail, ChannelModelMeta } from '@/api/channel';
+import {
+    formatScheduleClock,
+    normalizeScheduleDays,
+    parseScheduleClock,
+} from './schedule';
 
 // ChannelFormState 是渠道表单的全部可编辑内容。
 // 全按名称组织而不存主键: 后端凭据与模型都按名称匹配增删改, 而新建渠道和新加模型时主键尚不存在。
@@ -22,6 +27,14 @@ export type ChannelFormState = {
     channel_proxy: string;
     param_override: string;
     match_regex: string;
+    schedule_enabled: boolean;
+    schedule_start: string;
+    schedule_end: string;
+    schedule_days: number[];
+    schedule_timezone: string;
+    model_meta: Record<string, ChannelModelMeta>;
+    // 记录读取时原本是否带元数据：即便用户清空全部条目，提交时也要显式发送空对象以覆盖旧值。
+    model_meta_loaded: boolean;
 };
 
 // grantKey 生成授权在状态里的键; 分隔符取 \0, 模型名与凭据名都不会含它。
@@ -49,9 +62,22 @@ export const emptyFormState: ChannelFormState = {
     channel_proxy: '',
     param_override: '',
     match_regex: '',
+    schedule_enabled: false,
+    schedule_start: '',
+    schedule_end: '',
+    schedule_days: [],
+    schedule_timezone: '',
+    model_meta: {},
+    model_meta_loaded: false,
 };
 
 // fromChannel 把渠道完整配置还原为表单状态; 授权读写都按名称, 直接建索引即可。
+// 时间字段规范化为 `<input type="time">` 接受的 HH:MM；无法解析时保留原值，由表单校验提示修正。
+function toClockInput(value: string | undefined): string {
+    const minutes = parseScheduleClock(value ?? '');
+    return minutes === null ? (value ?? '') : formatScheduleClock(minutes);
+}
+
 export function fromChannel(channel: ChannelDetail): ChannelFormState {
     return {
         name: channel.name,
@@ -73,7 +99,39 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         channel_proxy: channel.channel_proxy,
         param_override: channel.param_override,
         match_regex: channel.match_regex,
+        schedule_enabled: channel.schedule_enabled ?? false,
+        schedule_start: toClockInput(channel.schedule_start),
+        schedule_end: toClockInput(channel.schedule_end),
+        schedule_days: normalizeScheduleDays(channel.schedule_days ?? []),
+        schedule_timezone: channel.schedule_timezone ?? '',
+        model_meta: cloneModelMeta(channel.model_meta),
+        model_meta_loaded: Object.keys(channel.model_meta ?? {}).length > 0,
     };
+}
+
+// cloneModelMeta 深拷贝模型的元数据表，避免表单编辑直接改动查询缓存中的对象。
+export function cloneModelMeta(meta?: Record<string, ChannelModelMeta>): Record<string, ChannelModelMeta> {
+    if (!meta) return {};
+    return Object.fromEntries(
+        Object.entries(meta).map(([name, entry]) => [name, {
+            max_context_tokens: entry.max_context_tokens ?? 0,
+            max_output_tokens: entry.max_output_tokens ?? 0,
+            capabilities: [...(entry.capabilities ?? [])],
+        }]),
+    );
+}
+
+// normalizeCapabilities 与后端一致：去空白、转小写、丢弃空项并保序去重。
+export function normalizeCapabilities(capabilities: string[]): string[] {
+    const seen = new Set<string>();
+    const normalized: string[] = [];
+    for (const raw of capabilities) {
+        const capability = raw.trim().toLowerCase();
+        if (!capability || seen.has(capability)) continue;
+        seen.add(capability);
+        normalized.push(capability);
+    }
+    return normalized;
 }
 
 // toChannelConfig 生成渠道自身的配置字段, 提交与探测共用。
@@ -96,6 +154,11 @@ export function toChannelConfig(state: ChannelFormState) {
         channel_proxy: state.channel_proxy.trim(),
         param_override: state.param_override.trim(),
         match_regex: state.match_regex.trim(),
+        schedule_enabled: state.schedule_enabled,
+        schedule_start: state.schedule_start.trim(),
+        schedule_end: state.schedule_end.trim(),
+        schedule_days: normalizeScheduleDays(state.schedule_days),
+        schedule_timezone: state.schedule_timezone.trim(),
     };
 }
 
@@ -103,7 +166,7 @@ export function toChannelConfig(state: ChannelFormState) {
 // 读写同构, 提交即全量: 无需与原渠道逐字段比对, 表单本就一次给出完整配置。
 // 协议位为空的条目不是授权, 在此丢弃。
 export function toChannelDetail(state: ChannelFormState, id: number): ChannelDetail {
-    return {
+    const detail: ChannelDetail = {
         ...toChannelConfig(state),
         id,
         keys: state.keys.map(({ name, key, enabled }) => ({ name: name.trim(), key: key.trim(), enabled })),
@@ -115,4 +178,23 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
                 return { model_name, key_name, protocols };
             }),
     };
+
+    // 元数据只保留仍存在于模型集合里的条目；零值条目会清空该模型的元数据。
+    // 从未带过元数据且用户也未填写时不发送该字段，避免旧客户端语义下误清空；
+    // 读取时原本有元数据则始终发送对象（即使已清空全部条目），以允许用户主动清除。
+    const modelSet = new Set(state.models);
+    const modelMeta: Record<string, ChannelModelMeta> = {};
+    for (const [modelName, entry] of Object.entries(state.model_meta)) {
+        if (!modelSet.has(modelName)) continue;
+        modelMeta[modelName] = {
+            max_context_tokens: Math.max(0, Math.trunc(entry.max_context_tokens || 0)),
+            max_output_tokens: Math.max(0, Math.trunc(entry.max_output_tokens || 0)),
+            capabilities: normalizeCapabilities(entry.capabilities),
+        };
+    }
+    if (Object.keys(modelMeta).length > 0 || state.model_meta_loaded) {
+        detail.model_meta = modelMeta;
+    }
+
+    return detail;
 }

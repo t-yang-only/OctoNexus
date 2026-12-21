@@ -48,7 +48,18 @@ export type ChannelGrantCandidate = {
     model_name: string;
     key_name: string;
     protocols: number; // Protocol 位掩码。
+    max_context_tokens?: number; // 授权引用模型的最大上下文窗口 token 数；0 表示未配置。
+    max_output_tokens?: number; // 授权引用模型的最大输出 token 数；0 表示未配置。
+    capabilities?: string[]; // 授权引用模型的能力标记集合；未配置时省略。
     available: boolean;
+};
+
+// ChannelModelMeta 是单个渠道模型的上下文窗口、输出上限与能力标记。
+// 零值表示未配置；后端写入时会把能力标记去空白、转小写并去重，上限 32 项、每项 64 字符。
+export type ChannelModelMeta = {
+    max_context_tokens: number;
+    max_output_tokens: number;
+    capabilities: string[];
 };
 
 /**
@@ -78,12 +89,24 @@ export type ChannelDetail = {
     channel_proxy: string;
     match_regex: string;
     auto_group?: number;
+    // 定时可用窗口：总开关 enabled 仍是主开关，窗口只在其打开时进一步限制可用性。
+    schedule_enabled: boolean;
+    schedule_start: string; // HH:MM。
+    schedule_end: string; // HH:MM；与开始相同表示全天。
+    schedule_days: number[]; // 0 = 周日 .. 6 = 周六；空数组表示每天。
+    schedule_timezone: string; // IANA 时区名；空串表示服务器本地时区。
+    // 按模型名索引的元数据：读取时只返回确实配置了元数据的模型；提交时省略或 null 保留已有元数据，
+    // 提交对象（含空对象）则以提交为准，未列出的模型与零值条目都会清空该模型的元数据。
+    model_meta?: Record<string, ChannelModelMeta>;
 };
 
 // ChannelModelStats 是单个渠道模型的累计统计，自带名称。
 export type ChannelModelStats = StatsMetrics & {
     model_id: number;
     model_name: string;
+    max_context_tokens?: number; // 最大上下文窗口 token 数；0 表示未配置。
+    max_output_tokens?: number; // 最大输出 token 数；0 表示未配置。
+    capabilities?: string[]; // 能力标记集合；未配置时省略。
 };
 
 // ChannelStats 是单个渠道及其模型的累计统计，自带名称与启停状态。
@@ -93,6 +116,14 @@ export type ChannelStats = StatsMetrics & {
     channel_id: number;
     channel_name: string;
     enabled: boolean;
+    schedule_enabled: boolean;
+    schedule_start: string;
+    schedule_end: string;
+    schedule_days: number[];
+    schedule_timezone: string;
+    in_schedule: boolean; // 当前时刻是否处于定时窗口内，不考虑总开关。
+    effective_enabled: boolean; // 当前时刻实际是否可用：总开关启用且处于定时窗口内。
+    next_schedule_change_at: number | null; // 下一次定时窗口开闭切换时间，Unix 毫秒；未启用或配置非法时为 null。
     models: ChannelModelStats[];
 };
 
@@ -100,6 +131,9 @@ export type ChannelStats = StatsMetrics & {
 export type ChannelModelStatsFormatted = {
     model_id: number;
     model_name: string;
+    max_context_tokens?: number;
+    max_output_tokens?: number;
+    capabilities?: string[];
     formatted: StatsMetricsFormatted;
 };
 
@@ -110,8 +144,53 @@ export type ChannelStatsFormatted = {
     channel_id: number;
     channel_name: string;
     enabled: boolean;
+    schedule_enabled: boolean;
+    schedule_start: string;
+    schedule_end: string;
+    schedule_days: number[];
+    schedule_timezone: string;
+    in_schedule: boolean;
+    effective_enabled: boolean;
+    next_schedule_change_at: number | null;
     models: ChannelModelStatsFormatted[];
     formatted: StatsMetricsFormatted;
+};
+
+// ChannelBalance 是渠道下单个凭据的余额查询结果，不含凭据明文。
+export type ChannelBalance = {
+    key_id: number;
+    key_name: string;
+    enabled: boolean; // 凭据是否启用；禁用的凭据不发网络请求。
+    supported: boolean; // 当前渠道服务商是否支持余额查询。
+    provider: string; // 识别出的服务商标识；不支持时为空。
+    currency: string; // 余额币种。
+    balance: number; // 当前余额。
+    used: number; // 已使用金额；上游未提供时为 0。
+    total: number; // 总额度；上游未区分总额与余额时等于余额。
+    message: string; // 未查询或查询失败的原因；成功时为空。
+    checked_at: number; // 结果生成时间，Unix 秒。
+};
+
+// ChannelTestRequest 是对单个渠道模型发起最小上游探测的请求。
+// key_name 留空时由后端自动选择第一个启用凭据，protocol 为 0 时自动选择授权内协议。
+export type ChannelTestRequest = {
+    channel_id: number;
+    model: string;
+    key_name?: string;
+    protocol?: number;
+};
+
+// ChannelTestResult 是模型探测结果；上游失败也以 ok=false 返回，校验错误则走 ApiError。
+export type ChannelTestResult = {
+    ok: boolean;
+    channel_id: number;
+    model: string;
+    key_name: string;
+    protocol: number; // 本次探测使用的 Protocol 位。
+    status_code: number; // 上游 HTTP 状态码；未取得响应时为 0。
+    latency_ms: number;
+    message: string; // 失败原因；成功时为空字符串。
+    checked_at: string; // 探测完成时间，UTC RFC3339。
 };
 
 // FetchModelRequest 按指定凭据试拉上游模型列表。
@@ -151,9 +230,20 @@ const channelStatsFormattedQueryOptions = queryOptions({
         channel_id: item.channel_id,
         channel_name: item.channel_name,
         enabled: item.enabled,
+        schedule_enabled: item.schedule_enabled ?? false,
+        schedule_start: item.schedule_start ?? '',
+        schedule_end: item.schedule_end ?? '',
+        schedule_days: item.schedule_days ?? [],
+        schedule_timezone: item.schedule_timezone ?? '',
+        in_schedule: item.in_schedule ?? true,
+        effective_enabled: item.effective_enabled ?? item.enabled,
+        next_schedule_change_at: item.next_schedule_change_at ?? null,
         models: item.models.map((channelModel) => ({
             model_id: channelModel.model_id,
             model_name: channelModel.model_name,
+            max_context_tokens: channelModel.max_context_tokens,
+            max_output_tokens: channelModel.max_output_tokens,
+            capabilities: channelModel.capabilities,
             formatted: formatStatsMetrics(channelModel),
         })),
         formatted: formatStatsMetrics(item),
@@ -180,6 +270,32 @@ export function useChannelDetail(id?: number) {
         queryFn: () => apiRequest<ChannelDetail>(`/api/v1/channel/detail/${id}`),
         enabled: id !== undefined,
         refetchOnMount: 'always',
+    });
+}
+
+/**
+ * 获取渠道下各凭据的服务商余额，id 为空或未启用时不发请求。
+ * 余额查询会访问上游网络，仅在凭据页打开且服务商受支持时启用；刷新由调用方手动触发 refetch。
+ */
+export function useChannelBalances(channelId: number | undefined, enabled = true) {
+    const id = channelId ?? 0;
+    return useQuery({
+        queryKey: ['channels', 'balance', channelId],
+        queryFn: () => apiRequest<ChannelBalance[]>(`/api/v1/channel/balance?channel_id=${id}`),
+        enabled: enabled && channelId !== undefined && channelId > 0,
+        staleTime: 60 * 1000,
+        refetchOnWindowFocus: false,
+    });
+}
+
+/**
+ * 对已保存渠道的单个模型发起一次最小上游探测。
+ * 上游失败以 ok=false 的结果返回；参数或配置校验错误抛出 ApiError（HTTP 400/404）。
+ */
+export function useTestChannelModel() {
+    return useMutation({
+        mutationFn: (data: ChannelTestRequest) =>
+            apiRequest<ChannelTestResult>('/api/v1/channel/test', { method: 'POST', body: data }),
     });
 }
 
