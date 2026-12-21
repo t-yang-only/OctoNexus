@@ -29,9 +29,12 @@ import { toast } from 'sonner';
 import { Protocol, useChannelStats, useTestChannelModel, type ChannelTestResult } from '@/api/channel';
 import {
     useChannelStatusMonitor,
+    useDeleteChannelStatusItem,
+    useSaveChannelStatusMode,
     useSaveChannelStatusTargets,
     type ChannelHealthState,
     type ChannelModelStatusCard,
+    type ChannelStatusDiscoveryMode,
     type ChannelStatusRecentRecord,
     type ChannelStatusTarget,
     type StatusMonitorDays,
@@ -276,14 +279,14 @@ function StatusCard({
     manualTestEnabled,
     testEntry,
     onRunTest,
-    onQuickRemove,
+    onSelect,
 }: {
     card: ChannelModelStatusCard;
     days: StatusMonitorDays;
     manualTestEnabled: boolean;
     testEntry?: ManualTestEntry;
     onRunTest: (card: ChannelModelStatusCard) => void;
-    onQuickRemove?: (card: ChannelModelStatusCard) => void;
+    onSelect: (card: ChannelModelStatusCard) => void;
 }) {
     const t = useTranslations('monitor.channelStatus');
     const { Icon, className: iconClassName } = getModelIcon(card.model_name);
@@ -294,7 +297,18 @@ function StatusCard({
     const costFmt = formatMoney(card.cost).formatted;
 
     return (
-        <article className="glass-card-interactive group relative flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-4 text-card-foreground sm:p-5">
+        <article
+            role="button"
+            tabIndex={0}
+            onClick={() => onSelect(card)}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelect(card);
+                }
+            }}
+            className="glass-card-interactive group relative flex cursor-pointer flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-4 text-left text-card-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 sm:p-5"
+        >
             {/* 头部：图标 + 渠道名 + 协议/模型 + 健康状态 */}
             <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-3">
@@ -336,7 +350,7 @@ function StatusCard({
                     </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     {manualTestEnabled && (
                         <Button
                             type="button"
@@ -358,16 +372,6 @@ function StatusCard({
                         <span aria-hidden="true" className={cn('size-1.5 rounded-full', health.dot)} />
                         {health.label}
                     </span>
-                    {card.pinned && onQuickRemove && (
-                        <button
-                            type="button"
-                            onClick={() => onQuickRemove(card)}
-                            title={t('removeTarget')}
-                            className="flex size-6 items-center justify-center rounded-lg text-muted-foreground/60 opacity-0 transition-all hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
-                        >
-                            <X aria-hidden="true" className="size-3.5" />
-                        </button>
-                    )}
                 </div>
             </div>
 
@@ -506,7 +510,9 @@ function StatusCard({
             </div>
 
             {/* 近 60 次状态竖条 */}
-            <HistoryStrip recent={card.recent} avgLatencyMs={card.avg_latency_ms} />
+            <div onClick={(e) => e.stopPropagation()}>
+                <HistoryStrip recent={card.recent} avgLatencyMs={card.avg_latency_ms} />
+            </div>
 
             {card.last_error && card.health !== 'operational' && (
                 <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-rose-600 dark:text-rose-300">
@@ -929,23 +935,351 @@ function ManageTargetsDialog({
     );
 }
 
-// ChannelStatusPanel 默认仅被动展示有真实请求的渠道+模型状态；手动开启测试后才显示无请求项与主动探测控件。
+function StatusDetailModal({
+    card,
+    days,
+    discoveryMode,
+    testEntry,
+    deleting,
+    pinning,
+    onClose,
+    onRunTest,
+    onPin,
+    onDelete,
+}: {
+    card: ChannelModelStatusCard | null;
+    days: StatusMonitorDays;
+    discoveryMode: ChannelStatusDiscoveryMode;
+    testEntry?: ManualTestEntry;
+    deleting: boolean;
+    pinning: boolean;
+    onClose: () => void;
+    onRunTest: (card: ChannelModelStatusCard) => void;
+    onPin: (card: ChannelModelStatusCard) => Promise<void>;
+    onDelete: (card: ChannelModelStatusCard) => Promise<void>;
+}) {
+    const t = useTranslations('monitor.channelStatus');
+
+    useEffect(() => {
+        if (!card) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !deleting && !pinning) onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [card, deleting, pinning, onClose]);
+
+    if (typeof document === 'undefined') return null;
+
+    const recentDesc = card ? [...card.recent].reverse() : [];
+
+    return createPortal(
+        <AnimatePresence>
+            {card ? (
+                <>
+                    <motion.div
+                        key="status-detail-backdrop"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.15 }}
+                        className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs"
+                        onClick={() => {
+                            if (!deleting && !pinning) onClose();
+                        }}
+                    />
+                    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+                        <motion.div
+                            key="status-detail-modal"
+                            role="dialog"
+                            aria-modal="true"
+                            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                            transition={{ duration: 0.18 }}
+                            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-card p-5 text-card-foreground shadow-2xl sm:p-6"
+                        >
+                            {(() => {
+                                const { Icon, className: iconClassName } = getModelIcon(card.model_name);
+                                const health = healthMeta(card.health, t);
+                                const protos = protocolBadges(card.protocols);
+                                const hasData = card.requests > 0;
+                                const inFmt = formatCount(card.input_tokens).formatted;
+                                const outFmt = formatCount(card.output_tokens).formatted;
+                                const cacheFmt = formatCount(card.cached_tokens).formatted;
+                                const costFmt = formatMoney(card.cost).formatted;
+
+                                return (
+                                    <>
+                                        {/* 头部 */}
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="flex min-w-0 items-start gap-3">
+                                                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border/60 bg-background/60 dark:bg-white/[0.04]">
+                                                    <Icon aria-hidden="true" className={iconClassName} width={22} height={22} />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <h3 className="truncate text-base font-semibold tracking-tight">
+                                                            {card.channel_name}
+                                                        </h3>
+                                                        <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium', health.pill)}>
+                                                            <span aria-hidden="true" className={cn('size-1.5 rounded-full', health.dot)} />
+                                                            {health.label}
+                                                        </span>
+                                                        <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                                                            {card.pinned ? t('detail.sourceManual') : t('detail.sourceAuto')}
+                                                        </Badge>
+                                                        {!card.channel_enabled && (
+                                                            <Badge variant="outline" className="h-5 px-1.5 text-[10px] text-muted-foreground">
+                                                                {t('disabled')}
+                                                            </Badge>
+                                                        )}
+                                                    </div>
+                                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                                                        {protos.map((p) => (
+                                                            <span key={p.label} className={cn('inline-flex items-center rounded-md border px-1.5 py-0 text-[10px] font-medium', p.className)}>
+                                                                {p.label}
+                                                            </span>
+                                                        ))}
+                                                        <span className="break-all font-mono text-xs text-muted-foreground">{card.model_name}</span>
+                                                        {card.label && (
+                                                            <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{card.label}</Badge>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                disabled={deleting || pinning}
+                                                onClick={onClose}
+                                                aria-label={t('manage.cancel')}
+                                                className="flex size-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                                            >
+                                                <X aria-hidden="true" className="size-4" />
+                                            </button>
+                                        </div>
+
+                                        {/* 滚动正文 */}
+                                        <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5">
+                                            {/* 探测结果（若刚执行过） */}
+                                            {testEntry && (testEntry.loading || testEntry.result || testEntry.error) && (
+                                                <div className={cn(
+                                                    'flex flex-col gap-1 rounded-2xl border px-3.5 py-2.5 text-xs',
+                                                    testEntry.loading
+                                                        ? 'border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-300'
+                                                        : testEntry.result?.ok
+                                                            ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                                                            : 'border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-300',
+                                                )}>
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="inline-flex items-center gap-1.5 font-medium">
+                                                            {testEntry.loading ? <Loader2 className="size-3.5 animate-spin" /> : testEntry.result?.ok ? <CheckCircle2 className="size-3.5" /> : <XCircle className="size-3.5" />}
+                                                            {testEntry.loading ? t('manualTest.testing') : testEntry.result?.ok ? t('manualTest.passed') : t('manualTest.failed')}
+                                                        </span>
+                                                        {testEntry.result && (
+                                                            <span className="font-mono text-[11px] tabular-nums">
+                                                                {testEntry.result.status_code > 0 ? `HTTP ${testEntry.result.status_code} · ` : ''}
+                                                                {formatLatencyMs(testEntry.result.latency_ms)}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {(testEntry.error || testEntry.result?.message) && !testEntry.loading && (
+                                                        <p className="break-words text-[11px] opacity-90">{testEntry.error || testEntry.result?.message}</p>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* 完整指标网格 */}
+                                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                                                <div className="rounded-2xl border border-border/60 bg-background/50 p-3 dark:bg-white/[0.025]">
+                                                    <div className="text-[11px] text-muted-foreground">
+                                                        {t('availabilityLabel', { days: days === 1 ? t('period24h') : t('periodDays', { days }) })}
+                                                    </div>
+                                                    <div className={cn('mt-1 text-lg font-bold tabular-nums', availabilityColorClass(card.availability, hasData))}>
+                                                        {hasData ? `${card.availability.toFixed(2)}%` : '--'}
+                                                    </div>
+                                                    <div className="text-[10px] tabular-nums text-muted-foreground">
+                                                        {t('detail.callBreakdown', { ok: card.success, err: card.failed + card.canceled })}
+                                                    </div>
+                                                </div>
+                                                <div className="rounded-2xl border border-border/60 bg-background/50 p-3 dark:bg-white/[0.025]">
+                                                    <div className="text-[11px] text-muted-foreground">{t('latency')}</div>
+                                                    <div className="mt-1 text-lg font-bold tabular-nums">{formatLatencyMs(card.avg_latency_ms)}</div>
+                                                    <div className="text-[10px] tabular-nums text-muted-foreground">
+                                                        P50 {formatLatencyMs(card.p50_latency_ms)} · P95 {formatLatencyMs(card.p95_latency_ms)}
+                                                    </div>
+                                                </div>
+                                                <div className="rounded-2xl border border-border/60 bg-background/50 p-3 dark:bg-white/[0.025]">
+                                                    <div className="text-[11px] text-muted-foreground">{t('ttft')} / {t('speed')}</div>
+                                                    <div className="mt-1 text-lg font-bold tabular-nums">{formatLatencyMs(card.avg_ttft_ms)}</div>
+                                                    <div className="text-[10px] tabular-nums text-muted-foreground">
+                                                        {card.avg_tps > 0 ? `${card.avg_tps.toFixed(1)} t/s` : '--'} · P95 {formatLatencyMs(card.p95_ttft_ms)}
+                                                    </div>
+                                                </div>
+                                                <div className="rounded-2xl border border-border/60 bg-background/50 p-3 dark:bg-white/[0.025]">
+                                                    <div className="text-[11px] text-muted-foreground">{t('tokens')} / {t('detail.cost')}</div>
+                                                    <div className="mt-1 text-lg font-bold tabular-nums">{costFmt.unit}{costFmt.value}</div>
+                                                    <div className="truncate text-[10px] tabular-nums text-muted-foreground">
+                                                        ↑{inFmt.value}{inFmt.unit} ↓{outFmt.value}{outFmt.unit} ⚡{cacheFmt.value}{cacheFmt.unit}
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* 完整最近错误 */}
+                                            {card.last_error && (
+                                                <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300">
+                                                    <div className="mb-1 text-[11px] font-medium opacity-80">{t('detail.lastError')}</div>
+                                                    <p className="break-all font-mono text-[11px] leading-relaxed">{card.last_error}</p>
+                                                </div>
+                                            )}
+
+                                            {/* 最近请求列表 */}
+                                            <div className="space-y-2">
+                                                <div className="flex items-center justify-between text-xs">
+                                                    <span className="font-medium text-foreground">
+                                                        {t('recentRecords', { count: recentDesc.length, max: HISTORY_SLOTS })}
+                                                    </span>
+                                                    {card.last_request_at > 0 && (
+                                                        <span className="font-mono text-[10px] text-muted-foreground">
+                                                            {formatRecordTime(new Date(card.last_request_at * 1000).toISOString())}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {recentDesc.length === 0 ? (
+                                                    <div className="rounded-2xl border border-dashed border-border/70 py-6 text-center text-xs text-muted-foreground">
+                                                        {t('health.nodata')}
+                                                    </div>
+                                                ) : (
+                                                    <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                                                        {recentDesc.map((rec) => (
+                                                            <div
+                                                                key={rec.id}
+                                                                className="rounded-xl border border-border/60 bg-background/50 px-3 py-2 text-xs dark:bg-white/[0.02]"
+                                                            >
+                                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <span className={cn(
+                                                                            'font-semibold',
+                                                                            rec.status === 'success'
+                                                                                ? 'text-emerald-500 dark:text-emerald-400'
+                                                                                : rec.status === 'canceled'
+                                                                                    ? 'text-amber-500 dark:text-amber-400'
+                                                                                    : 'text-rose-500 dark:text-rose-400',
+                                                                        )}>
+                                                                            {rec.status === 'success'
+                                                                                ? t('recordStatus.success')
+                                                                                : rec.status === 'canceled'
+                                                                                    ? t('recordStatus.canceled')
+                                                                                    : t('recordStatus.failed')}
+                                                                        </span>
+                                                                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                                                                            {formatRecordTime(rec.started_at)}
+                                                                        </span>
+                                                                        {(rec.client_type || rec.client_ip) && (
+                                                                            <span className="truncate text-[10px] text-muted-foreground">
+                                                                                {[rec.client_type, rec.client_ip].filter(Boolean).join(' · ')}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <div className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                                                                        <span>{formatLatencyMs(rec.latency_ms)}</span>
+                                                                        {rec.ttft_ms > 0 && <span>TTFT {formatLatencyMs(rec.ttft_ms)}</span>}
+                                                                        {rec.tps > 0 && <span>{rec.tps.toFixed(1)} t/s</span>}
+                                                                        {rec.tokens > 0 && <span>{rec.tokens.toLocaleString()} tok</span>}
+                                                                    </div>
+                                                                </div>
+                                                                {rec.error && (
+                                                                    <p className="mt-1 break-all font-mono text-[10px] text-rose-500 dark:text-rose-400">
+                                                                        {rec.error}
+                                                                    </p>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* 底部操作栏 */}
+                                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-4">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    disabled={Boolean(testEntry?.loading)}
+                                                    onClick={() => onRunTest(card)}
+                                                    className="h-8 rounded-xl px-3 text-xs"
+                                                >
+                                                    {testEntry?.loading ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3" />}
+                                                    {t('manualTest.runOne')}
+                                                </Button>
+                                                {!card.pinned && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={pinning || deleting}
+                                                        onClick={() => void onPin(card)}
+                                                        className="h-8 rounded-xl px-3 text-xs"
+                                                    >
+                                                        {pinning ? <Loader2 className="size-3.5 animate-spin" /> : <Pin className="size-3.5" />}
+                                                        {t('detail.pinToManual')}
+                                                    </Button>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <Button
+                                                    type="button"
+                                                    variant="destructive"
+                                                    size="sm"
+                                                    disabled={deleting || pinning}
+                                                    onClick={() => void onDelete(card)}
+                                                    className="h-8 rounded-xl px-3 text-xs"
+                                                    title={discoveryMode === 'auto' ? t('detail.deleteAutoHint') : undefined}
+                                                >
+                                                    {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                                    {t('detail.deleteMonitor')}
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    </>
+                                );
+                            })()}
+                        </motion.div>
+                    </div>
+                </>
+            ) : null}
+        </AnimatePresence>,
+        document.body,
+    );
+}
+
+// ChannelStatusPanel 默认自动模式（有调用自动建立监控），支持切换为纯手动模式，点击卡片可展开详情与删除监控。
 export function ChannelStatusPanel() {
     const t = useTranslations('monitor.channelStatus');
     const [days, setDays] = useState<StatusMonitorDays>(7);
     const [manualTestEnabled, setManualTestEnabled] = useState(false);
     const [manageOpen, setManageOpen] = useState(false);
+    const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
     const [testResults, setTestResults] = useState<Record<string, ManualTestEntry>>({});
     const [testingAll, setTestingAll] = useState(false);
 
     const { data, isPending, isFetching, isError, error, refetch } = useChannelStatusMonitor(days, true);
     const saveTargets = useSaveChannelStatusTargets();
+    const saveMode = useSaveChannelStatusMode();
+    const deleteItem = useDeleteChannelStatusItem();
     const testModelMutation = useTestChannelModel();
 
-    // 后端已严格返回「监控管理已配置项 ∪ 实际产生调用的渠道模型」，未调用且未配置的渠道模型不会返回。
+    const discoveryMode: ChannelStatusDiscoveryMode = data?.discovery_mode === 'manual' ? 'manual' : 'auto';
     const visibleItems = data?.items ?? [];
     const pinnedCount = visibleItems.filter((item) => item.pinned).length;
     const activeAutoCount = visibleItems.filter((item) => !item.pinned).length;
+
+    const selectedCard = useMemo(
+        () => (selectedCardKey ? visibleItems.find((item) => targetCardKey(item.channel_id, item.model_name) === selectedCardKey) ?? null : null),
+        [selectedCardKey, visibleItems],
+    );
 
     const overall = data?.overall_status ?? 'nodata';
     const overallPill = useMemo(() => {
@@ -971,11 +1305,37 @@ export function ChannelStatusPanel() {
         }
     };
 
-    const handleQuickRemove = async (card: ChannelModelStatusCard) => {
-        const next = (data?.targets ?? []).filter(
-            (item) => !(item.channel_id === card.channel_id && item.model_name === card.model_name),
-        );
-        await handleSaveTargets(next);
+    const handleModeChange = async (nextMode: ChannelStatusDiscoveryMode) => {
+        if (nextMode === discoveryMode || saveMode.isPending) return;
+        try {
+            await saveMode.mutateAsync(nextMode);
+            toast.success(nextMode === 'manual' ? t('modeSwitchedManual') : t('modeSwitchedAuto'));
+        } catch (cause) {
+            toast.error(t('manage.saveFailed'), { description: cause instanceof Error ? cause.message : undefined });
+        }
+    };
+
+    const handlePinCard = async (card: ChannelModelStatusCard) => {
+        const current = data?.targets ?? [];
+        if (current.some((item) => item.channel_id === card.channel_id && item.model_name === card.model_name)) {
+            return;
+        }
+        try {
+            await saveTargets.mutateAsync([...current, { channel_id: card.channel_id, model_name: card.model_name }]);
+            toast.success(t('detail.pinnedToast'));
+        } catch (cause) {
+            toast.error(t('manage.saveFailed'), { description: cause instanceof Error ? cause.message : undefined });
+        }
+    };
+
+    const handleDeleteCard = async (card: ChannelModelStatusCard) => {
+        try {
+            await deleteItem.mutateAsync({ channel_id: card.channel_id, model_name: card.model_name });
+            setSelectedCardKey(null);
+            toast.success(discoveryMode === 'auto' ? t('detail.deletedAutoToast') : t('detail.deletedManualToast'));
+        } catch (cause) {
+            toast.error(t('detail.deleteFailed'), { description: cause instanceof Error ? cause.message : undefined });
+        }
     };
 
     const runSingleTest = async (card: ChannelModelStatusCard) => {
@@ -1028,11 +1388,31 @@ export function ChannelStatusPanel() {
                                     </Badge>
                                 )}
                             </div>
-                            <p className="mt-0.5 text-xs text-muted-foreground">{t('subtitle')}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                {discoveryMode === 'manual' ? t('subtitleManual') : t('subtitle')}
+                            </p>
                         </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        <Tabs
+                            value={discoveryMode}
+                            onValueChange={(value) => {
+                                if (value === 'auto' || value === 'manual') {
+                                    void handleModeChange(value);
+                                }
+                            }}
+                        >
+                            <TabsList>
+                                <TabsTrigger value="auto" disabled={saveMode.isPending} className="px-2.5 text-xs">
+                                    {t('discoveryMode.auto')}
+                                </TabsTrigger>
+                                <TabsTrigger value="manual" disabled={saveMode.isPending} className="px-2.5 text-xs">
+                                    {t('discoveryMode.manual')}
+                                </TabsTrigger>
+                            </TabsList>
+                        </Tabs>
+
                         <Tabs
                             value={String(days)}
                             onValueChange={(value) => {
@@ -1157,12 +1537,25 @@ export function ChannelStatusPanel() {
                                 manualTestEnabled={manualTestEnabled}
                                 testEntry={testResults[key]}
                                 onRunTest={(c) => void runSingleTest(c)}
-                                onQuickRemove={card.pinned ? (c) => void handleQuickRemove(c) : undefined}
+                                onSelect={(c) => setSelectedCardKey(targetCardKey(c.channel_id, c.model_name))}
                             />
                         );
                     })}
                 </div>
             )}
+
+            <StatusDetailModal
+                card={selectedCard}
+                days={days}
+                discoveryMode={discoveryMode}
+                testEntry={selectedCard ? testResults[targetCardKey(selectedCard.channel_id, selectedCard.model_name)] : undefined}
+                deleting={deleteItem.isPending}
+                pinning={saveTargets.isPending}
+                onClose={() => setSelectedCardKey(null)}
+                onRunTest={(c) => void runSingleTest(c)}
+                onPin={handlePinCard}
+                onDelete={handleDeleteCard}
+            />
 
             <ManageTargetsDialog
                 open={manageOpen}

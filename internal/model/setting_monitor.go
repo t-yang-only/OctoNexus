@@ -8,13 +8,19 @@ import (
 
 // Token 与状态监控相关设置键, 单独成文件以独立于主设置定义。
 const (
-	SettingKeyStatsMonitorBackfilled      SettingKey = "stats_monitor_backfilled"       // Token 监控日聚合是否已回填历史日志
-	SettingKeyMonitorChannelStatusTargets SettingKey = "monitor_channel_status_targets" // 渠道状态页固定展示的渠道+模型目标列表(JSON)
+	SettingKeyStatsMonitorBackfilled        SettingKey = "stats_monitor_backfilled"         // Token 监控日聚合是否已回填历史日志
+	SettingKeyMonitorChannelStatusTargets   SettingKey = "monitor_channel_status_targets"   // 渠道状态页固定展示的渠道+模型目标列表(JSON)
+	SettingKeyMonitorChannelStatusMode      SettingKey = "monitor_channel_status_mode"      // 渠道监控模式: auto(有调用自动建立) | manual(仅手动配置)
+	SettingKeyMonitorChannelStatusDismissed SettingKey = "monitor_channel_status_dismissed" // 已手动删除的自动监控项及其删除时间戳(JSON map)
 )
 
 const (
-	maxMonitorStatusTargets = 100
-	maxMonitorStatusLabel   = 48
+	MonitorChannelStatusModeAuto   = "auto"
+	MonitorChannelStatusModeManual = "manual"
+
+	maxMonitorStatusTargets   = 100
+	maxMonitorStatusDismissed = 500
+	maxMonitorStatusLabel     = 48
 )
 
 // ChannelStatusTarget 表示监控页固定追踪的一组「渠道 + 上游模型」目标。
@@ -87,11 +93,46 @@ func MarshalMonitorChannelStatusTargets(items []ChannelStatusTarget) (string, er
 	return string(encoded), nil
 }
 
+// NormalizeMonitorChannelStatusMode 规范化渠道监控模式（默认 auto）。
+func NormalizeMonitorChannelStatusMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", MonitorChannelStatusModeAuto:
+		return MonitorChannelStatusModeAuto, nil
+	case MonitorChannelStatusModeManual:
+		return MonitorChannelStatusModeManual, nil
+	default:
+		return "", fmt.Errorf("monitor_channel_status_mode must be auto or manual")
+	}
+}
+
+// ParseMonitorChannelStatusDismissed 解析已删除自动监控项的时间戳映射（key 为 "<channel_id>:<model_name>"）。
+func ParseMonitorChannelStatusDismissed(raw string) (map[string]int64, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return map[string]int64{}, nil
+	}
+	var parsed map[string]int64
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return nil, fmt.Errorf("monitor_channel_status_dismissed must be a valid JSON object: %w", err)
+	}
+	result := make(map[string]int64, len(parsed))
+	for k, ts := range parsed {
+		cleanKey := strings.TrimSpace(k)
+		if cleanKey == "" || ts <= 0 {
+			continue
+		}
+		result[cleanKey] = ts
+	}
+	return result, nil
+}
+
 // DefaultMonitorSettings 返回监控相关的默认设置, 由主设置列表合并。
 func DefaultMonitorSettings() []Setting {
 	return []Setting{
 		{Key: SettingKeyStatsMonitorBackfilled, Value: "false"},
 		{Key: SettingKeyMonitorChannelStatusTargets, Value: "[]"},
+		{Key: SettingKeyMonitorChannelStatusMode, Value: MonitorChannelStatusModeAuto},
+		{Key: SettingKeyMonitorChannelStatusDismissed, Value: "{}"},
 	}
 }
 
@@ -105,6 +146,12 @@ func ValidateMonitorSetting(setting Setting) error {
 		return nil
 	case SettingKeyMonitorChannelStatusTargets:
 		_, err := ParseMonitorChannelStatusTargets(setting.Value)
+		return err
+	case SettingKeyMonitorChannelStatusMode:
+		_, err := NormalizeMonitorChannelStatusMode(setting.Value)
+		return err
+	case SettingKeyMonitorChannelStatusDismissed:
+		_, err := ParseMonitorChannelStatusDismissed(setting.Value)
 		return err
 	default:
 		return nil

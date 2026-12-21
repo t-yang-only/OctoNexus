@@ -90,6 +90,8 @@ func TestMonitorChannelStatusAndClientsHandlers(t *testing.T) {
 	engine := gin.New()
 	engine.GET("/api/v1/monitor/channel-status", getMonitorChannelStatus)
 	engine.PUT("/api/v1/monitor/channel-status/targets", putMonitorChannelStatusTargets)
+	engine.PUT("/api/v1/monitor/channel-status/mode", putMonitorChannelStatusMode)
+	engine.POST("/api/v1/monitor/channel-status/delete", postMonitorChannelStatusDelete)
 	engine.GET("/api/v1/monitor/clients", getMonitorClients)
 
 	// 1. Auto-discovery mode when no targets saved yet.
@@ -181,5 +183,81 @@ func TestMonitorChannelStatusAndClientsHandlers(t *testing.T) {
 	}
 	if len(clientsResp.Data.ByClientIP) != 2 || clientsResp.Data.ByClientIP[0].ClientIP != "203.0.113.10" {
 		t.Fatalf("unexpected by_client_ip: %+v", clientsResp.Data.ByClientIP)
+	}
+
+	// 4. Switch to manual mode: only pinned target appears, auto-discovered model is excluded.
+	modeBody, _ := json.Marshal(map[string]any{"mode": "manual"})
+	wMode := httptest.NewRecorder()
+	reqMode := httptest.NewRequest(http.MethodPut, "/api/v1/monitor/channel-status/mode", bytes.NewReader(modeBody))
+	reqMode.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(wMode, reqMode)
+	if wMode.Code != http.StatusOK {
+		t.Fatalf("PUT mode status = %d, body = %s", wMode.Code, wMode.Body.String())
+	}
+	wManual := httptest.NewRecorder()
+	engine.ServeHTTP(wManual, httptest.NewRequest(http.MethodGet, "/api/v1/monitor/channel-status?days=7", nil))
+	var manualResp struct {
+		Data op.ChannelStatusMonitorResult `json:"data"`
+	}
+	if err := json.Unmarshal(wManual.Body.Bytes(), &manualResp); err != nil {
+		t.Fatalf("unmarshal manual status: %v", err)
+	}
+	if manualResp.Data.DiscoveryMode != "manual" || len(manualResp.Data.Items) != 1 || manualResp.Data.Items[0].ModelName != "claude-opus-4-6" {
+		t.Fatalf("expected only pinned target in manual mode, got %+v", manualResp.Data)
+	}
+
+	// 5. Switch back to auto mode, delete auto-discovered item, confirm hidden until a newer request arrives.
+	modeAutoBody, _ := json.Marshal(map[string]any{"mode": "auto"})
+	wAuto := httptest.NewRecorder()
+	reqAuto := httptest.NewRequest(http.MethodPut, "/api/v1/monitor/channel-status/mode", bytes.NewReader(modeAutoBody))
+	reqAuto.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(wAuto, reqAuto)
+	if wAuto.Code != http.StatusOK {
+		t.Fatalf("PUT auto mode status = %d", wAuto.Code)
+	}
+
+	delBody, _ := json.Marshal(map[string]any{"channel_id": ch.ID, "model_name": "claude-sonnet-4-6"})
+	wDel := httptest.NewRecorder()
+	reqDel := httptest.NewRequest(http.MethodPost, "/api/v1/monitor/channel-status/delete", bytes.NewReader(delBody))
+	reqDel.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(wDel, reqDel)
+	if wDel.Code != http.StatusOK {
+		t.Fatalf("POST delete item status = %d, body = %s", wDel.Code, wDel.Body.String())
+	}
+
+	wAfterDel := httptest.NewRecorder()
+	engine.ServeHTTP(wAfterDel, httptest.NewRequest(http.MethodGet, "/api/v1/monitor/channel-status?days=7", nil))
+	var afterDelResp struct {
+		Data op.ChannelStatusMonitorResult `json:"data"`
+	}
+	_ = json.Unmarshal(wAfterDel.Body.Bytes(), &afterDelResp)
+	if len(afterDelResp.Data.Items) != 1 || afterDelResp.Data.Items[0].ModelName != "claude-opus-4-6" {
+		t.Fatalf("expected deleted auto item hidden, got %+v", afterDelResp.Data.Items)
+	}
+
+	// Simulate a fresh request arriving after dismissal -> auto re-established!
+	freshLog := model.RequestLog{
+		RequestID:      4,
+		Status:         "success",
+		StartedAt:      time.Now().Add(2 * time.Second),
+		Duration:       int64(500 * time.Millisecond),
+		Model:          "claude-sonnet",
+		TargetModel:    "claude-sonnet-4-6",
+		TargetProtocol: uint8(model.ProtocolAnthropicMessage),
+		ChannelID:      ch.ID,
+		ChannelName:    ch.Name,
+		APIKeyName:     "dev-key",
+	}
+	if err := conn.Create(&freshLog).Error; err != nil {
+		t.Fatalf("create fresh request log: %v", err)
+	}
+	wReappear := httptest.NewRecorder()
+	engine.ServeHTTP(wReappear, httptest.NewRequest(http.MethodGet, "/api/v1/monitor/channel-status?days=7", nil))
+	var reappearResp struct {
+		Data op.ChannelStatusMonitorResult `json:"data"`
+	}
+	_ = json.Unmarshal(wReappear.Body.Bytes(), &reappearResp)
+	if len(reappearResp.Data.Items) != 2 || reappearResp.Data.Items[1].Requests != 1 {
+		t.Fatalf("expected auto item to re-establish with 1 fresh call, got %+v", reappearResp.Data.Items)
 	}
 }

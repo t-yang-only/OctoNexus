@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -70,7 +71,8 @@ type ChannelModelStatusCard struct {
 // ChannelStatusMonitorResult 是 GET /api/v1/monitor/channel-status 的响应负载。
 type ChannelStatusMonitorResult struct {
 	Days          int                         `json:"days"`
-	Mode          string                      `json:"mode"`           // pinned | auto
+	Mode          string                      `json:"mode"`           // pinned | auto（兼容字段）
+	DiscoveryMode string                      `json:"discovery_mode"` // auto(有调用自动建立) | manual(仅手动配置)
 	OverallStatus string                      `json:"overall_status"` // operational | degraded | outage | nodata
 	GeneratedAt   int64                       `json:"generated_at"`
 	Targets       []model.ChannelStatusTarget `json:"targets"`
@@ -146,18 +148,94 @@ type ClientAnalyticsResult struct {
 	ByClientIP   []ClientIPStat         `json:"by_client_ip"`
 }
 
+func channelStatusPairKey(channelID int, modelName string) string {
+	return fmt.Sprintf("%d:%s", channelID, strings.TrimSpace(modelName))
+}
+
+func upsertMonitorSetting(ctx context.Context, key model.SettingKey, value string) error {
+	if err := SettingSetString(key, value); err != nil {
+		conn := db.GetDB().WithContext(ctx)
+		setting := model.Setting{Key: key, Value: value}
+		if saveErr := conn.Save(&setting).Error; saveErr != nil {
+			return fmt.Errorf("save %s: %w", key, saveErr)
+		}
+		settingCache.Set(key, value)
+	}
+	return nil
+}
+
+func readMonitorSetting(ctx context.Context, key model.SettingKey) string {
+	if raw, err := SettingGetString(key); err == nil {
+		return raw
+	}
+	var row model.Setting
+	if dbErr := db.GetDB().WithContext(ctx).Where("key = ?", key).First(&row).Error; dbErr == nil {
+		return row.Value
+	}
+	return ""
+}
+
+// MonitorChannelStatusModeGet 读取渠道监控发现模式（auto / manual，默认 auto）。
+func MonitorChannelStatusModeGet(ctx context.Context) string {
+	raw := readMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusMode)
+	mode, err := model.NormalizeMonitorChannelStatusMode(raw)
+	if err != nil {
+		return model.MonitorChannelStatusModeAuto
+	}
+	return mode
+}
+
+// MonitorChannelStatusModeSave 校验并持久化渠道监控发现模式（auto / manual）。
+func MonitorChannelStatusModeSave(ctx context.Context, rawMode string) (string, error) {
+	mode, err := model.NormalizeMonitorChannelStatusMode(rawMode)
+	if err != nil {
+		return "", err
+	}
+	if err := upsertMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusMode, mode); err != nil {
+		return "", err
+	}
+	return mode, nil
+}
+
+// MonitorChannelStatusDismissedGet 读取已手动删除的自动监控项时间戳映射。
+func MonitorChannelStatusDismissedGet(ctx context.Context) map[string]int64 {
+	raw := readMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusDismissed)
+	m, err := model.ParseMonitorChannelStatusDismissed(raw)
+	if err != nil {
+		return map[string]int64{}
+	}
+	return m
+}
+
+func saveMonitorChannelStatusDismissed(ctx context.Context, m map[string]int64) error {
+	// 防止长期累积超限，超出上限时保留最新的记录。
+	const maxDismissed = 500
+	if len(m) > maxDismissed {
+		type kv struct {
+			k  string
+			ts int64
+		}
+		list := make([]kv, 0, len(m))
+		for k, ts := range m {
+			list = append(list, kv{k: k, ts: ts})
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].ts > list[j].ts })
+		trimmed := make(map[string]int64, maxDismissed)
+		for _, item := range list[:maxDismissed] {
+			trimmed[item.k] = item.ts
+		}
+		m = trimmed
+	}
+	encoded, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return upsertMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusDismissed, string(encoded))
+}
+
 // MonitorChannelStatusTargetsGet 读取持久化的渠道状态监控目标列表。
 func MonitorChannelStatusTargetsGet(ctx context.Context) ([]model.ChannelStatusTarget, error) {
-	raw, err := SettingGetString(model.SettingKeyMonitorChannelStatusTargets)
-	if err != nil {
-		// 测试环境或尚未刷新设置缓存时回落直接读库。
-		var row model.Setting
-		if dbErr := db.GetDB().WithContext(ctx).Where("key = ?", model.SettingKeyMonitorChannelStatusTargets).First(&row).Error; dbErr == nil {
-			raw = row.Value
-		} else {
-			return []model.ChannelStatusTarget{}, nil
-		}
-	}
+	raw := readMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusTargets)
 	targets, err := model.ParseMonitorChannelStatusTargets(raw)
 	if err != nil {
 		return []model.ChannelStatusTarget{}, nil
@@ -165,7 +243,7 @@ func MonitorChannelStatusTargetsGet(ctx context.Context) ([]model.ChannelStatusT
 	return targets, nil
 }
 
-// MonitorChannelStatusTargetsSave 校验并持久化渠道状态监控目标列表。
+// MonitorChannelStatusTargetsSave 校验并持久化渠道状态监控目标列表；新固定的项会同步移除删除标记。
 func MonitorChannelStatusTargetsSave(ctx context.Context, items []model.ChannelStatusTarget) ([]model.ChannelStatusTarget, error) {
 	normalized, err := model.NormalizeMonitorChannelStatusTargets(items)
 	if err != nil {
@@ -175,16 +253,61 @@ func MonitorChannelStatusTargetsSave(ctx context.Context, items []model.ChannelS
 	if err != nil {
 		return nil, err
 	}
-	if err := SettingSetString(model.SettingKeyMonitorChannelStatusTargets, encoded); err != nil {
-		// 若键尚未写入设置表(例如旧测试库), 执行 upsert 并同步缓存。
-		conn := db.GetDB().WithContext(ctx)
-		setting := model.Setting{Key: model.SettingKeyMonitorChannelStatusTargets, Value: encoded}
-		if saveErr := conn.Save(&setting).Error; saveErr != nil {
-			return nil, fmt.Errorf("save monitor channel status targets: %w", saveErr)
+	if err := upsertMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusTargets, encoded); err != nil {
+		return nil, err
+	}
+	if len(normalized) > 0 {
+		dismissed := MonitorChannelStatusDismissedGet(ctx)
+		changed := false
+		for _, t := range normalized {
+			pk := channelStatusPairKey(t.ChannelID, t.ModelName)
+			if _, ok := dismissed[pk]; ok {
+				delete(dismissed, pk)
+				changed = true
+			}
 		}
-		settingCache.Set(model.SettingKeyMonitorChannelStatusTargets, encoded)
+		if changed {
+			_ = saveMonitorChannelStatusDismissed(ctx, dismissed)
+		}
 	}
 	return normalized, nil
+}
+
+// MonitorChannelStatusItemDelete 删除单个渠道模型监控项：
+// 若存在于手动目标列表中则移除；同时记录删除时间戳，使自动发现项立即隐藏（后续在自动模式下若产生新调用会自动重新建立监控）。
+func MonitorChannelStatusItemDelete(ctx context.Context, channelID int, modelName string) ([]model.ChannelStatusTarget, error) {
+	modelName = strings.TrimSpace(modelName)
+	if channelID <= 0 || modelName == "" {
+		return nil, fmt.Errorf("channel_id and model_name are required")
+	}
+	savedTargets, err := MonitorChannelStatusTargetsGet(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]model.ChannelStatusTarget, 0, len(savedTargets))
+	removedPinned := false
+	for _, t := range savedTargets {
+		if t.ChannelID == channelID && t.ModelName == modelName {
+			removedPinned = true
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	if removedPinned {
+		encoded, err := model.MarshalMonitorChannelStatusTargets(filtered)
+		if err != nil {
+			return nil, err
+		}
+		if err := upsertMonitorSetting(ctx, model.SettingKeyMonitorChannelStatusTargets, encoded); err != nil {
+			return nil, err
+		}
+	}
+	dismissed := MonitorChannelStatusDismissedGet(ctx)
+	dismissed[channelStatusPairKey(channelID, modelName)] = time.Now().Unix()
+	if err := saveMonitorChannelStatusDismissed(ctx, dismissed); err != nil {
+		return nil, err
+	}
+	return filtered, nil
 }
 
 // statusLogRow 是监控聚合查询读取的轻量投影, 避免加载任何大体积正文列。
@@ -277,6 +400,8 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 	if err != nil {
 		return nil, err
 	}
+	discoveryMode := MonitorChannelStatusModeGet(ctx)
+	dismissed := MonitorChannelStatusDismissedGet(ctx)
 
 	var rows []statusLogRow
 	if err := db.GetDB().WithContext(ctx).
@@ -311,7 +436,7 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 	}
 
 	mode := "auto"
-	if len(savedTargets) > 0 {
+	if discoveryMode == model.MonitorChannelStatusModeManual || len(savedTargets) > 0 {
 		mode = "pinned"
 	}
 
@@ -324,46 +449,65 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 		entries = append(entries, targetEntry{target: target, pinned: true})
 	}
 
-	// 2. 其余在时间窗内实际发生过调用的「渠道 + 模型」自动追加展示；未调用且未配置的渠道模型一律不显示。
-	type discovered struct {
-		key   pairKey
-		count int
-		last  time.Time
-	}
-	extra := make([]discovered, 0, len(grouped))
-	for k, bucket := range grouped {
-		if _, exists := seen[k]; exists || len(bucket) == 0 {
-			continue
+	// 2. 自动模式下，自动追加在时间窗内实际发生过调用的「渠道 + 模型」；
+	// 若曾被手动删除且之后无新调用则保持隐藏，之后产生新调用会自动重新建立监控（仅统计删除后的新记录）。
+	// 手动模式下跳过自动发现，仅展示手动配置的监控项。
+	autoBuckets := make(map[pairKey][]statusLogRow)
+	if discoveryMode == model.MonitorChannelStatusModeAuto {
+		type discovered struct {
+			key   pairKey
+			count int
+			last  time.Time
 		}
-		extra = append(extra, discovered{
-			key:   k,
-			count: len(bucket),
-			last:  bucket[len(bucket)-1].StartedAt,
+		extra := make([]discovered, 0, len(grouped))
+		for k, bucket := range grouped {
+			if _, exists := seen[k]; exists || len(bucket) == 0 {
+				continue
+			}
+			effectiveBucket := bucket
+			if dismissedAt := dismissed[channelStatusPairKey(k.channelID, k.modelName)]; dismissedAt > 0 {
+				filtered := make([]statusLogRow, 0, len(bucket))
+				for _, row := range bucket {
+					if row.StartedAt.Unix() > dismissedAt {
+						filtered = append(filtered, row)
+					}
+				}
+				if len(filtered) == 0 {
+					continue
+				}
+				effectiveBucket = filtered
+			}
+			autoBuckets[k] = effectiveBucket
+			extra = append(extra, discovered{
+				key:   k,
+				count: len(effectiveBucket),
+				last:  effectiveBucket[len(effectiveBucket)-1].StartedAt,
+			})
+		}
+		sort.Slice(extra, func(i, j int) bool {
+			if extra[i].count != extra[j].count {
+				return extra[i].count > extra[j].count
+			}
+			if !extra[i].last.Equal(extra[j].last) {
+				return extra[i].last.After(extra[j].last)
+			}
+			if extra[i].key.channelID != extra[j].key.channelID {
+				return extra[i].key.channelID < extra[j].key.channelID
+			}
+			return extra[i].key.modelName < extra[j].key.modelName
 		})
-	}
-	sort.Slice(extra, func(i, j int) bool {
-		if extra[i].count != extra[j].count {
-			return extra[i].count > extra[j].count
+		if len(extra) > maxAutoDiscoveredStatusTargets {
+			extra = extra[:maxAutoDiscoveredStatusTargets]
 		}
-		if !extra[i].last.Equal(extra[j].last) {
-			return extra[i].last.After(extra[j].last)
+		for _, d := range extra {
+			entries = append(entries, targetEntry{
+				target: model.ChannelStatusTarget{
+					ChannelID: d.key.channelID,
+					ModelName: d.key.modelName,
+				},
+				pinned: false,
+			})
 		}
-		if extra[i].key.channelID != extra[j].key.channelID {
-			return extra[i].key.channelID < extra[j].key.channelID
-		}
-		return extra[i].key.modelName < extra[j].key.modelName
-	})
-	if len(extra) > maxAutoDiscoveredStatusTargets {
-		extra = extra[:maxAutoDiscoveredStatusTargets]
-	}
-	for _, d := range extra {
-		entries = append(entries, targetEntry{
-			target: model.ChannelStatusTarget{
-				ChannelID: d.key.channelID,
-				ModelName: d.key.modelName,
-			},
-			pinned: false,
-		})
 	}
 
 	items := make([]ChannelModelStatusCard, 0, len(entries))
@@ -375,6 +519,11 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 	for _, entry := range entries {
 		key := pairKey{channelID: entry.target.ChannelID, modelName: entry.target.ModelName}
 		bucket := grouped[key]
+		if !entry.pinned {
+			if filtered, ok := autoBuckets[key]; ok {
+				bucket = filtered
+			}
+		}
 		meta := channelMeta[entry.target.ChannelID]
 
 		card := buildChannelModelStatusCard(entry.target, bucket, meta, entry.pinned, recentLimit)
@@ -412,6 +561,7 @@ func RequestLogChannelModelStatus(ctx context.Context, days int, recentLimit int
 	return &ChannelStatusMonitorResult{
 		Days:          days,
 		Mode:          mode,
+		DiscoveryMode: discoveryMode,
 		OverallStatus: overallStatus,
 		GeneratedAt:   now.Unix(),
 		Targets:       savedTargets,

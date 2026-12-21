@@ -92,6 +92,7 @@ export interface ChannelStatusRecentRecord {
 }
 
 export type ChannelHealthState = 'operational' | 'degraded' | 'outage' | 'nodata';
+export type ChannelStatusDiscoveryMode = 'auto' | 'manual';
 
 // ChannelModelStatusCard 描述单个「渠道 + 模型」在时间窗内的完整健康度、速度与错误率统计。
 export interface ChannelModelStatusCard {
@@ -129,6 +130,7 @@ export interface ChannelModelStatusCard {
 export interface ChannelStatusMonitorResponse {
     days: number;
     mode: 'pinned' | 'auto';
+    discovery_mode?: ChannelStatusDiscoveryMode;
     overall_status: ChannelHealthState;
     generated_at: number;
     targets: ChannelStatusTarget[];
@@ -254,6 +256,36 @@ export function useSaveChannelStatusTargets() {
             apiRequest<{ targets: ChannelStatusTarget[] }>('/api/v1/monitor/channel-status/targets', {
                 method: 'PUT',
                 body: { targets },
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['monitor', 'channel-status'] });
+        },
+    });
+}
+
+// useSaveChannelStatusMode 切换渠道监控的自动/手动模式。
+export function useSaveChannelStatusMode() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (mode: ChannelStatusDiscoveryMode) =>
+            apiRequest<{ discovery_mode: ChannelStatusDiscoveryMode }>('/api/v1/monitor/channel-status/mode', {
+                method: 'PUT',
+                body: { mode },
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['monitor', 'channel-status'] });
+        },
+    });
+}
+
+// useDeleteChannelStatusItem 删除单个渠道模型监控项（固定项移除，自动项隐藏直至新调用再次触发）。
+export function useDeleteChannelStatusItem() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: { channel_id: number; model_name: string }) =>
+            apiRequest<{ targets: ChannelStatusTarget[] }>('/api/v1/monitor/channel-status/delete', {
+                method: 'POST',
+                body: payload,
             }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['monitor', 'channel-status'] });

@@ -41,6 +41,14 @@ func init() {
 				Handle(putMonitorChannelStatusTargets),
 		).
 		AddRoute(
+			router.NewRoute("/channel-status/mode", http.MethodPut).
+				Handle(putMonitorChannelStatusMode),
+		).
+		AddRoute(
+			router.NewRoute("/channel-status/delete", http.MethodPost).
+				Handle(postMonitorChannelStatusDelete),
+		).
+		AddRoute(
 			router.NewRoute("/clients", http.MethodGet).
 				Handle(getMonitorClients),
 		)
@@ -516,6 +524,43 @@ func putMonitorChannelStatusTargets(c *gin.Context) {
 		return
 	}
 	resp.Success(c, gin.H{"targets": saved})
+}
+
+type putMonitorChannelStatusModeReq struct {
+	Mode string `json:"mode"`
+}
+
+func putMonitorChannelStatusMode(c *gin.Context) {
+	var body putMonitorChannelStatusModeReq
+	if err := c.ShouldBindJSON(&body); err != nil {
+		resp.Error(c, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+	saved, err := op.MonitorChannelStatusModeSave(c.Request.Context(), body.Mode)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, gin.H{"discovery_mode": saved})
+}
+
+type postMonitorChannelStatusDeleteReq struct {
+	ChannelID int    `json:"channel_id"`
+	ModelName string `json:"model_name"`
+}
+
+func postMonitorChannelStatusDelete(c *gin.Context) {
+	var body postMonitorChannelStatusDeleteReq
+	if err := c.ShouldBindJSON(&body); err != nil {
+		resp.Error(c, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+	targets, err := op.MonitorChannelStatusItemDelete(c.Request.Context(), body.ChannelID, body.ModelName)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, gin.H{"targets": targets})
 }
 
 func getMonitorClients(c *gin.Context) {
