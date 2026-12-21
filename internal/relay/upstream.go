@@ -20,6 +20,7 @@ import (
 	"github.com/looplj/axonhub/llm/transformer/openai"
 	"github.com/looplj/axonhub/llm/transformer/openai/responses"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // upstreamResponse 是已验证但尚未写给客户端的上游成功响应; events 为 nil 表示非流式响应。
@@ -273,6 +274,7 @@ type conversionMiddleware struct {
 
 // OnOutboundRawRequest 在转换后的上游请求上重建客户端 User-Agent, 并应用渠道参数和自定义 Header。
 func (m *conversionMiddleware) OnOutboundRawRequest(_ context.Context, request *httpclient.Request) (*httpclient.Request, error) {
+	normalizeDeveloperRole(m.format, request)
 	if m.userAgent != "" {
 		request.Headers.Set("User-Agent", m.userAgent)
 	}
@@ -284,6 +286,39 @@ func (m *conversionMiddleware) OnOutboundRawRequest(_ context.Context, request *
 		m.onOutboundRequest(request)
 	}
 	return request, nil
+}
+
+// normalizeDeveloperRole 把转换后 chat completions 请求中的 developer 角色归一化为 system。
+// developer 是 OpenAI Responses 协议对 system 的替代角色, 部分 OpenAI 兼容上游不接受它而直接报错;
+// 归一化只在 chat completions 出站请求上执行, 对透传请求与非 chat 协议保持原样。
+func normalizeDeveloperRole(format llm.APIFormat, request *httpclient.Request) {
+	if format != llm.APIFormatOpenAIChatCompletion || request == nil {
+		return
+	}
+	messages := gjson.GetBytes(request.Body, "messages")
+	if !messages.IsArray() {
+		return
+	}
+	body := request.Body
+	changed := false
+	for i, message := range messages.Array() {
+		if message.Get("role").String() != "developer" {
+			continue
+		}
+		next, err := sjson.SetBytes(body, fmt.Sprintf("messages.%d.role", i), "system")
+		if err != nil {
+			return
+		}
+		body = next
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	request.Body = body
+	if len(request.JSONBody) > 0 {
+		request.JSONBody = slices.Clone(body)
+	}
 }
 
 // OnOutboundRawError 保留上游错误状态码携带的原始正文。
