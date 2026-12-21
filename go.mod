@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/charmbracelet/log v1.0.0
+	github.com/coder/websocket v1.8.14
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/gin-contrib/cors v1.7.11
 	github.com/gin-contrib/sse v1.2.1

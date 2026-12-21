@@ -20,6 +20,11 @@ func init() {
 			router.NewRoute("/responses", http.MethodPost).
 				Handle(relay.Forward(llm.APIFormatOpenAIResponse)),
 		).
+		// Responses WebSocket 入站复用同一 API Key 鉴权组, 握手成功后按消息复用 POST 的转发管线。
+		AddRoute(
+			router.NewRoute("/responses", http.MethodGet).
+				Handle(relay.HandleWSResponse),
+		).
 		AddRoute(
 			router.NewRoute("/messages", http.MethodPost).
 				Handle(relay.Forward(llm.APIFormatAnthropicMessage)),

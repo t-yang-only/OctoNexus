@@ -40,6 +40,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
+		// WS 入站在提交前遇到上游失败时尽快把错误交还客户端, 不按 HTTP 的重试间隔无限等待。
+		wsFailFast := c.GetBool(wsFailFastContextKey)
 		// 完整读取客户端请求, 正文先登记到请求状态, 后续每轮直接改写为当前目标请求。
 		raw, err := httpclient.ReadHTTPRequest(c.Request)
 		if err != nil {
@@ -89,6 +91,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		}
 		failedItemID := 0 // 当前累计连续失败次数的成员 ID。
 		failures := 0     // 该成员包含首次请求的连续失败次数。
+		lastRoundErr := error(nil)
 
 		for {
 			if ctx.Err() != nil {
@@ -109,6 +112,14 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 没有目标时等待重新选择, 期间人工切换渠道, 补齐成员或成员冷却到期即可让请求继续。
 			item := pickGroupItem(group)
 			if item.ID == 0 {
+				if wsFailFast {
+					if lastRoundErr == nil {
+						lastRoundErr = errors.New("no available channel")
+					}
+					request.markFailed(lastRoundErr, "", nil)
+					rejectWSUpstreamError(c, inbound, lastRoundErr)
+					return
+				}
 				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
 					return
 				}
@@ -119,6 +130,11 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// ChannelGrantGet 一次校验齐这几种情况, 取到的授权必然可直接转发, 无需再逐项检查。
 			grant, err := op.ChannelGrantGet(item.ChannelGrantID)
 			if err != nil {
+				if wsFailFast {
+					request.markFailed(err, "", nil)
+					rejectWSUpstreamError(c, inbound, err)
+					return
+				}
 				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
 					return
 				}
@@ -130,6 +146,11 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 成员指向的渠道已被删除时同样等待, 该成员可能很快被改回可用渠道。
 			channel, err := op.ChannelGet(channelModel.ChannelID)
 			if err != nil {
+				if wsFailFast {
+					request.markFailed(err, "", nil)
+					rejectWSUpstreamError(c, inbound, err)
+					return
+				}
 				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
 					return
 				}
@@ -204,6 +225,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 
 			if err != nil {
+				lastRoundErr = err
 				// 记录本轮上游调用已经结束及其失败原因。
 				request.finishRound(err.Error())
 				// 父上下文结束说明客户端已经取消, 归还探测占用并以取消终态结束请求。
@@ -232,7 +254,18 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					failures = 1
 				}
 				// 达到总尝试次数时成员进入冷却并立即重新选路, 否则等待后重试。
-				if recordRouteFailure(group, item.ID, failures) {
+				cooled := recordRouteFailure(group, item.ID, failures)
+				if wsFailFast {
+					// 故障转移分组先快速尝试重试/下一成员, 全部不可用时由 item.ID==0 出口报错;
+					// 手动分组没有可切换成员, 首次失败即结束。
+					if group.Mode != model.GroupModeManual {
+						continue
+					}
+					request.markFailed(err, "", nil)
+					rejectWSUpstreamError(c, inbound, err)
+					return
+				}
+				if cooled {
 					continue
 				}
 				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
