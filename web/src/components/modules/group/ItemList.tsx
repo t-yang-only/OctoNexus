@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Layers, GripVertical, X, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import { Layers, FolderTree, GripVertical, X, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import {
     DragDropContext,
     Draggable,
@@ -15,18 +15,14 @@ import { IconButton } from '@/components/common/IconButton';
 import { useTranslations } from 'use-intl';
 import type { Group } from '@/api/group';
 import { MemberStatus } from './MemberStatus';
+import { ModelMetaBadges } from './ModelMeta';
+import type { SelectedMember } from './utils';
 
-export interface SelectedMember {
-    id: string;
-    channel_grant_id: number;
-    name: string;
-    enabled: boolean;
-    channel_id: number;
-    channel_name: string;
-    key_name: string;
-    protocols: number;
-    item_id?: number;
-}
+export type {
+    SelectedMember,
+    SelectedGrantMember,
+    SelectedChildGroupMember,
+} from './utils';
 
 function reorderList<T>(list: T[], startIndex: number, endIndex: number): T[] {
     const result = [...list];
@@ -73,7 +69,10 @@ function MemberItem({
     dnd: MemberItemDnd;
 }) {
     const t = useTranslations('group');
-    const { Icon, className: iconClassName } = getModelIcon(member.name);
+    const isChildGroup = member.kind === 'child_group';
+    const modelIcon = isChildGroup ? null : getModelIcon(member.name);
+    const Icon = modelIcon?.Icon ?? FolderTree;
+    const iconClassName = modelIcon?.className ?? 'text-primary';
     const [confirmDelete, setConfirmDelete] = useState(false);
     const isDisabled = member.enabled === false;
 
@@ -141,9 +140,28 @@ function MemberItem({
                             {member.name}
                         </TooltipContent>
                     </Tooltip>
-                    <span className="text-[10px] text-muted-foreground truncate leading-tight">
-                        {member.key_name ? `${member.channel_name} · ${member.key_name}` : member.channel_name}
-                    </span>
+                    {isChildGroup ? (
+                        <span className="flex min-w-0 items-center gap-1 leading-tight">
+                            <span
+                                title={t('form.childGroupHint')}
+                                className="shrink-0 rounded border border-primary/30 bg-primary/10 px-1 text-[9px] font-medium leading-4 text-primary"
+                            >
+                                {t('form.childGroup')}
+                            </span>
+                        </span>
+                    ) : (
+                        <span className="text-[10px] text-muted-foreground truncate leading-tight">
+                            {member.key_name ? `${member.channel_name} · ${member.key_name}` : member.channel_name}
+                        </span>
+                    )}
+                    {member.kind === 'grant' && (
+                        <ModelMetaBadges
+                            maxContextTokens={member.max_context_tokens}
+                            maxOutputTokens={member.max_output_tokens}
+                            capabilities={member.capabilities}
+                            className="mt-0.5"
+                        />
+                    )}
                 </div>
 
                 {group && <MemberStatus group={group} itemId={member.item_id} now={now} active={isActive} activeClassName="p-1" />}

@@ -1,5 +1,6 @@
 import { SettingAppearance } from './Appearance';
 import { SettingSystem } from './System';
+import { SettingRoutePolicy } from './RoutePolicy';
 import { SettingAPIKey } from './APIKey';
 import { SettingLLMPrice } from './LLMPrice';
 import { SettingAccount } from './Account';
@@ -17,6 +18,7 @@ export function Setting() {
                 <SettingAppearance />
                 <SettingAccount />
                 <SettingSystem />
+                <SettingRoutePolicy />
                 <SettingLog />
                 <SettingSyncTasks />
                 <SettingLLMPrice />

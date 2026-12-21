@@ -4,8 +4,15 @@ import { apiRequest } from './client';
 import { queryClient } from './client';
 import { groupListQueryOptions } from './queries';
 
-// GroupMode 表示分组的手动或故障转移路由模式。
-export type GroupMode = 'manual' | 'failover';
+// GroupMode 表示分组的路由模式：手动、故障转移或负载均衡。
+export type GroupMode = 'manual' | 'failover' | 'load_balance';
+
+// GroupRoutePolicyMode 表示分组路由策略的来源：自定义使用分组自身配置，继承使用全局默认并叠加渠道覆盖。
+export const GroupRoutePolicyMode = {
+    Custom: 'custom',
+    Inherit: 'inherit',
+} as const;
+export type GroupRoutePolicyMode = (typeof GroupRoutePolicyMode)[keyof typeof GroupRoutePolicyMode];
 
 // AutoGroupType 与后端 model.AutoGroupType 一致：0 关闭, 1 模糊, 2 精确, 3 正则。
 export const AutoGroupType = {
@@ -24,20 +31,88 @@ export interface GroupRelayConfig {
     member_stream_first_event_timeout_seconds: number;
     member_cooldown_seconds: number;
     member_affinity_seconds: number;
+    max_total_attempts: number;
 }
 
-// GroupItem 是分组内一条可路由的成员，对应一条渠道授权。
+// MAX_GROUP_TOTAL_ATTEMPTS 是单次请求总尝试次数上限，与后端 model.MaxGroupTotalAttempts 一致。
+export const MAX_GROUP_TOTAL_ATTEMPTS = 1000;
+
+// DEFAULT_GROUP_RELAY_CONFIG 与后端 model.DefaultGroupRelayConfig 保持一致。
+export const DEFAULT_GROUP_RELAY_CONFIG: GroupRelayConfig = {
+    member_max_attempts: 2,
+    member_retry_interval_seconds: 3,
+    member_non_stream_response_timeout_seconds: 120,
+    member_stream_first_event_timeout_seconds: 30,
+    member_cooldown_seconds: 60,
+    member_affinity_seconds: 300,
+    max_total_attempts: 8,
+};
+
+// GROUP_RELAY_CONFIG_FIELDS 描述各策略字段的取值范围，供分组编辑与全局路由策略设置共用。
+export interface GroupRelayConfigField {
+    key: keyof GroupRelayConfig;
+    min: number;
+    max?: number;
+}
+
+export const GROUP_RELAY_CONFIG_FIELDS: GroupRelayConfigField[] = [
+    { key: 'member_max_attempts', min: 1 },
+    { key: 'member_retry_interval_seconds', min: 1 },
+    { key: 'member_non_stream_response_timeout_seconds', min: 1 },
+    { key: 'member_stream_first_event_timeout_seconds', min: 1 },
+    { key: 'member_cooldown_seconds', min: 1 },
+    { key: 'member_affinity_seconds', min: 0 },
+    { key: 'max_total_attempts', min: 1, max: MAX_GROUP_TOTAL_ATTEMPTS },
+];
+
+const relayConfigMinima: Record<keyof GroupRelayConfig, number> = {
+    member_max_attempts: 1,
+    member_retry_interval_seconds: 1,
+    member_non_stream_response_timeout_seconds: 1,
+    member_stream_first_event_timeout_seconds: 1,
+    member_cooldown_seconds: 1,
+    member_affinity_seconds: 0,
+    max_total_attempts: 1,
+};
+
+// normalizeGroupRelayConfig 用默认值补齐缺失或越界字段，与后端 NormalizeGroupRelayConfig 相同口径。
+export function normalizeGroupRelayConfig(config?: Partial<GroupRelayConfig>): GroupRelayConfig {
+    const pick = (key: keyof GroupRelayConfig): number => {
+        const value = config?.[key];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < relayConfigMinima[key]) {
+            return DEFAULT_GROUP_RELAY_CONFIG[key];
+        }
+        const integer = Math.trunc(value);
+        return key === 'max_total_attempts' ? Math.min(integer, MAX_GROUP_TOTAL_ATTEMPTS) : integer;
+    };
+    return {
+        member_max_attempts: pick('member_max_attempts'),
+        member_retry_interval_seconds: pick('member_retry_interval_seconds'),
+        member_non_stream_response_timeout_seconds: pick('member_non_stream_response_timeout_seconds'),
+        member_stream_first_event_timeout_seconds: pick('member_stream_first_event_timeout_seconds'),
+        member_cooldown_seconds: pick('member_cooldown_seconds'),
+        member_affinity_seconds: pick('member_affinity_seconds'),
+        max_total_attempts: pick('max_total_attempts'),
+    };
+}
+
+// GroupItem 是分组内一条可路由的成员：直接引用渠道授权，或引用另一个分组作为子分组。
 // 名称、所属渠道与可用性由后端补齐：授权是 (模型, 凭据) 的组合，界面只需展示与排序，无需再按主键回查。
 export interface GroupItem {
     id: number;
     group_id: number;
-    channel_grant_id: number;
+    channel_grant_id: number; // 子分组成员固定为 0。
+    child_group_id?: number; // 引用的子分组 ID；直接引用渠道授权时为空。
+    child_group_name?: string; // 子分组名称；仅子分组引用时补齐。
     priority: number;
     channel_id: number;
     channel_name: string;
     model_name: string;
     key_name: string;
     protocols: number; // 该授权支持的 Protocol 位掩码。
+    max_context_tokens?: number; // 授权引用模型的最大上下文窗口 token 数；未配置时省略。
+    max_output_tokens?: number; // 授权引用模型的最大输出 token 数；未配置时省略。
+    capabilities?: string[]; // 授权引用模型的能力标记集合；未配置时省略。
     available: boolean; // 为假表示该成员当前无法转发，但仍会列出以便移除。
 }
 
@@ -58,13 +133,15 @@ export interface Group {
     match_regex?: string;
     mode: GroupMode;
     relay_config: GroupRelayConfig;
+    route_policy_mode?: GroupRoutePolicyMode; // 路由策略来源，读取时后端保证为 custom 或 inherit。
     items: GroupItem[]; // 恒为数组，后端读取侧承诺不为 null。
     runtime: GroupRuntime; // 随分组一并返回；当前成员一律读 runtime.current_item_id。
 }
 
-// GroupItemInput 是提交的成员，按渠道授权主键引用；提交顺序即优先级顺序。
+// GroupItemInput 是提交的成员，按渠道授权主键或子分组主键二选一引用；提交顺序即优先级顺序。
 export interface GroupItemInput {
-    channel_grant_id: number;
+    channel_grant_id?: number;
+    child_group_id?: number;
 }
 
 // GroupCreateRequest 是创建分组的请求。
@@ -73,6 +150,7 @@ export interface GroupCreateRequest {
     match_regex?: string;
     mode: GroupMode;
     relay_config: GroupRelayConfig;
+    route_policy_mode?: GroupRoutePolicyMode;
     items: GroupItemInput[];
 }
 
@@ -83,6 +161,7 @@ export interface GroupUpdateRequest {
     match_regex?: string;
     mode?: GroupMode;
     relay_config?: GroupRelayConfig;
+    route_policy_mode?: GroupRoutePolicyMode;
     items?: GroupItemInput[];
     active_item_id?: number; // 手动模式指定的当前成员，0 表示取消选择。
 }

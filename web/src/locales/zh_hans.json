@@ -408,6 +408,51 @@
         "success": "已触发全部站点签到",
         "failed": "签到全部站点失败"
       }
+    },
+    "routePolicy": {
+      "title": "全局路由策略",
+      "description": "适用于路由策略来源为“继承”的分组：生效策略先取这些全局默认值，再由渠道级路由策略按字段逐项覆盖；来源为“自定义”的分组使用自身路由配置，不受此设置影响。",
+      "loading": "加载路由策略中...",
+      "loadFailed": "加载路由策略设置失败",
+      "retry": "重试",
+      "save": "保存",
+      "saving": "保存中...",
+      "reset": "恢复默认",
+      "saved": "路由策略已保存",
+      "saveFailed": "保存路由策略失败",
+      "invalid": "请先修正无效字段再保存",
+      "rangeInvalid": "请输入不小于 {min} 的整数",
+      "rangeInvalidMax": "请输入 {min} 到 {max} 之间的整数",
+      "fields": {
+        "memberMaxAttempts": {
+          "label": "单成员最多尝试次数",
+          "hint": "单个成员包含首次请求的总尝试次数（最小 1）"
+        },
+        "memberRetryInterval": {
+          "label": "重试间隔（秒）",
+          "hint": "同一成员相邻两次尝试的等待时间（最小 1）"
+        },
+        "memberNonStreamTimeout": {
+          "label": "非流式超时（秒）",
+          "hint": "等待完整非流式响应的最长时间（最小 1）"
+        },
+        "memberStreamTimeout": {
+          "label": "流式首事件超时（秒）",
+          "hint": "等待首个有效流事件的最长时间（最小 1）"
+        },
+        "memberCooldown": {
+          "label": "冷却时间（秒）",
+          "hint": "成员重试耗尽后暂停使用的时间（最小 1）"
+        },
+        "memberAffinity": {
+          "label": "故障切换亲和时间（秒）",
+          "hint": "故障切换成功后继续保持备用成员的时间，0 表示不保持"
+        },
+        "maxTotalAttempts": {
+          "label": "总尝试次数上限",
+          "hint": "单次客户端请求跨越所有成员与失败轮次的总尝试上限（1–1000）"
+        }
+      }
     }
   },
   "group": {
@@ -426,7 +471,8 @@
       "activate": "设为活动项",
       "cooling": "冷却 {seconds}s",
       "affinity": "亲和 {seconds}s",
-      "matchRegex": "自动分组正则"
+      "matchRegex": "自动分组正则",
+      "inheritPolicyHint": "路由策略继承自全局默认与渠道覆盖"
     },
     "detail": {
       "actions": {
@@ -438,9 +484,15 @@
     "form": {
       "name": "分组名称",
       "mode": "路由模式",
-      "modeHint": "手动固定选中成员；故障转移按成员顺序并在失败时切换",
+      "modeHint": "手动固定选中成员；故障转移按成员顺序并在失败时切换；负载均衡在健康成员间轮询分配",
       "manual": "手动",
       "failover": "故障转移",
+      "loadBalance": "负载均衡",
+      "modeDesc": {
+        "manual": "始终使用手动选中的成员。",
+        "failover": "按成员顺序路由，失败时重试并切换，跳过冷却中的成员。",
+        "load_balance": "在健康成员间轮询分配，跳过冷却中的成员，出错时自动故障转移。"
+      },
       "members": "成员",
       "relay": "路由策略",
       "retryCount": "总尝试次数",
@@ -455,6 +507,23 @@
       "cooldownHint": "成员重试耗尽后暂停使用的时间",
       "affinity": "故障切换亲和时间（秒）",
       "affinityHint": "备用成员首次请求成功后继续使用该成员的时间",
+      "maxTotalAttempts": "总尝试次数上限",
+      "maxTotalAttemptsHint": "单次客户端请求跨越所有成员与失败轮次的总尝试次数上限（1–1000）",
+      "routePolicyMode": "路由策略来源",
+      "routePolicyModeHint": "自定义使用分组自身的路由配置；继承则使用全局默认值并叠加渠道级覆盖",
+      "policyCustom": "自定义",
+      "policyInherit": "继承全局",
+      "policyCustomDesc": "自定义模式使用下方路由字段，忽略全局与渠道级路由策略。",
+      "policyInheritDesc": "继承模式会忽略下方自定义字段：生效策略先取全局路由策略默认值，再由所选渠道的路由策略按字段逐项覆盖。",
+      "inheritBanner": "下方自定义路由字段已禁用：当前分组继承全局路由策略，并叠加渠道级覆盖。",
+      "inheritChain": "全局默认 → 渠道路由策略覆盖 → 生效策略",
+      "minInvalid": "请输入不小于 {min} 的整数",
+      "rangeInvalid": "请输入 {min} 到 {max} 之间的整数",
+      "childGroups": "子分组",
+      "childGroup": "子分组",
+      "childGroupHint": "子分组会按优先级展开为其中可用的成员渠道（最大嵌套深度 8）。",
+      "noChildGroups": "暂无可添加的子分组",
+      "childGroupCycle": "会造成分组循环引用",
       "items": "成员顺序",
       "addItem": "添加模型",
       "autoAdd": "自动添加",
@@ -462,6 +531,24 @@
       "matchRegex": "匹配正则",
       "matchRegexHint": "填写后，自动分组始终优先用该正则（ECMAScript）匹配模型名称，不再退回模糊/精确模式；已有成员保持不变。",
       "matchRegexInvalid": "正则表达式无效"
+    },
+    "meta": {
+      "context": "上下文窗口",
+      "output": "最大输出",
+      "contextTooltip": "上下文窗口：{tokens} tokens",
+      "contextTooltipWithOutput": "上下文窗口：{tokens} tokens · 最大输出：{output} tokens",
+      "capability": {
+        "reasoning": "推理",
+        "vision": "视觉",
+        "video": "视频",
+        "tools": "工具调用",
+        "image": "图像",
+        "audio": "音频",
+        "file": "文件",
+        "web": "联网搜索",
+        "code": "代码",
+        "json": "结构化输出"
+      }
     },
     "autoGroup": {
       "trigger": "自动分组",

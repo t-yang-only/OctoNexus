@@ -48,6 +48,9 @@ export type ChannelGrantCandidate = {
     model_name: string;
     key_name: string;
     protocols: number; // Protocol 位掩码。
+    max_context_tokens?: number; // 授权引用模型的最大上下文窗口 token 数；未配置时省略。
+    max_output_tokens?: number; // 授权引用模型的最大输出 token 数；未配置时省略。
+    capabilities?: string[]; // 授权引用模型的能力标记集合；未配置时省略。
     available: boolean;
 };
 

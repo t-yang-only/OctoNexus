@@ -18,6 +18,7 @@ export const SettingKey = {
     LogRetentionDays: 'log_retention_days',
     SiteSyncInterval: 'site_sync_interval',
     SiteCheckinInterval: 'site_checkin_interval',
+    RoutePolicyDefaults: 'route_policy_defaults',
 } as const;
 
 /**
