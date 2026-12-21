@@ -67,7 +67,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 
 		// 客户端请求的模型名称即分组名称; 分组不存在说明模型名错误, 等待也不会出现该分组。
 		// 分组主键随请求状态一并登记, 界面由此可直接按主键取分组而不必按名称回查。
-		group, err := op.GroupGetByName(metadata.Model)
+		group, err := op.GroupGetByNameForRelay(metadata.Model)
 		if err != nil {
 			rejectRequest(c, inbound, errors.New("model not found"))
 			return
@@ -97,7 +97,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 
 			// 分组配置和成员随时可改, 故每轮重新读取; 分组被删除时等待它重新出现。
-			group, err = op.GroupGetByName(metadata.Model)
+			group, err = op.GroupGetByNameForRelay(metadata.Model)
 			if err != nil {
 				if !request.wait(ctx, model.DefaultGroupRelayConfig().MemberRetryIntervalSeconds) {
 					return

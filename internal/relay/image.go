@@ -149,7 +149,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			}
 		}
 
-		group, err := op.GroupGetByName(clientReq.groupName)
+		group, err := op.GroupGetByNameForRelay(clientReq.groupName)
 		if err != nil {
 			writeImageAPIError(c, &imageAPIError{status: http.StatusNotFound, code: "model_not_found", message: "model not found"})
 			return
@@ -171,7 +171,7 @@ func ForwardImage(kind string) gin.HandlerFunc {
 			}
 
 			// 分组配置和成员随时可改, 故每轮重新读取。
-			group, err = op.GroupGetByName(clientReq.groupName)
+			group, err = op.GroupGetByNameForRelay(clientReq.groupName)
 			if err != nil {
 				err = errors.New("model not found")
 				request.markFailed(err, "", nil)

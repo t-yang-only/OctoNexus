@@ -708,7 +708,8 @@ func normalizedPath(value, fallback string) (string, error) {
 	return value, nil
 }
 
-// clearActiveItems 清理引用待删除授权的分组当前项。
+// clearActiveItems 清理引用待删除授权的分组成员及其当前项。
+// 分组成员允许子分组引用把 channel_grant_id 存为 0, 故不再声明数据库外键级联, 改由此处显式删除;
 // grants 既可以是授权主键切片, 也可以是筛选授权主键的子查询, 由调用方按删除的是授权, 模型还是凭据给出。
 func clearActiveItems(tx *gorm.DB, grants any) error {
 	itemIDs := tx.Model(&model.GroupItem{}).Select("id").Where("channel_grant_id IN (?)", grants)
@@ -716,6 +717,9 @@ func clearActiveItems(tx *gorm.DB, grants any) error {
 		Where("active_item_id IN (?)", itemIDs).
 		Update("active_item_id", 0).Error; err != nil {
 		return fmt.Errorf("failed to clear active items: %w", err)
+	}
+	if err := tx.Where("channel_grant_id IN (?)", grants).Delete(&model.GroupItem{}).Error; err != nil {
+		return fmt.Errorf("failed to delete group items: %w", err)
 	}
 	return nil
 }
