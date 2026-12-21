@@ -826,7 +826,20 @@
       "modelTestError": "检测请求失败",
       "modelTestHttp": "HTTP {status} · {latency} ms",
       "modelTestNoResponse": "无响应 · {latency} ms",
-      "modelTestSavedOnly": "请先保存渠道再检测"
+      "modelTestSavedOnly": "请先保存渠道再检测",
+      "routePolicyTitle": "渠道级路由策略覆盖",
+      "routePolicyHint": "可选，仅对使用“继承全局/渠道”模式的分组生效；留空则使用全局默认策略。",
+      "routePolicyInherit": "继承全局",
+      "routePolicyInvalid": "每项必须是范围内的整数（1–1000，亲和秒数 ≥ 0）。",
+      "routePolicyField": {
+        "member_max_attempts": "单成员尝试次数",
+        "member_retry_interval_seconds": "重试间隔（秒）",
+        "member_non_stream_response_timeout_seconds": "非流式超时（秒）",
+        "member_stream_first_event_timeout_seconds": "流式首事件超时（秒）",
+        "member_cooldown_seconds": "冷却时间（秒）",
+        "member_affinity_seconds": "亲和时间（秒）",
+        "max_total_attempts": "单请求总尝试上限"
+      }
     },
     "balance": {
       "title": "服务商余额",

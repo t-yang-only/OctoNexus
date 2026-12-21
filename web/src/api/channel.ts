@@ -38,6 +38,17 @@ export type ChannelGrant = {
     protocols: number; // Protocol 位掩码。
 };
 
+// ChannelRoutePolicy 是渠道级路由策略覆盖；未填写字段继承全局默认，仅在分组路由策略为 inherit 时生效。
+export type ChannelRoutePolicy = {
+    member_max_attempts?: number;
+    member_retry_interval_seconds?: number;
+    member_non_stream_response_timeout_seconds?: number;
+    member_stream_first_event_timeout_seconds?: number;
+    member_cooldown_seconds?: number;
+    member_affinity_seconds?: number;
+    max_total_attempts?: number;
+};
+
 // ChannelGrantCandidate 是分组页可选取的一条授权，字段与 GroupItem 的展示字段一一对应。
 // 分组页由此不必拉整份渠道列表：那里带着统计、路径、代理与凭据明文，与选取成员无关。
 // available 与分组成员同一口径，均由后端定稿，前后端不会各判一套。
@@ -98,6 +109,8 @@ export type ChannelDetail = {
     // 按模型名索引的元数据：读取时只返回确实配置了元数据的模型；提交时省略或 null 保留已有元数据，
     // 提交对象（含空对象）则以提交为准，未列出的模型与零值条目都会清空该模型的元数据。
     model_meta?: Record<string, ChannelModelMeta>;
+    // 渠道级路由策略覆盖；未填字段沿用全局默认，仅对 inherit 模式的分组生效。
+    route_policy?: ChannelRoutePolicy;
 };
 
 // ChannelModelStats 是单个渠道模型的累计统计，自带名称。

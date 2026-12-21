@@ -826,7 +826,20 @@
       "modelTestError": "Model test request failed",
       "modelTestHttp": "HTTP {status} · {latency} ms",
       "modelTestNoResponse": "No response · {latency} ms",
-      "modelTestSavedOnly": "Save the channel before testing"
+      "modelTestSavedOnly": "Save the channel before testing",
+      "routePolicyTitle": "Channel routing policy override",
+      "routePolicyHint": "Optional per-channel overrides. Applied only to groups using inherit mode; leave blank to use global defaults.",
+      "routePolicyInherit": "Inherit global",
+      "routePolicyInvalid": "Each value must be a valid integer within range (1–1000, affinity ≥ 0).",
+      "routePolicyField": {
+        "member_max_attempts": "Attempts per member",
+        "member_retry_interval_seconds": "Retry interval (s)",
+        "member_non_stream_response_timeout_seconds": "Non-stream timeout (s)",
+        "member_stream_first_event_timeout_seconds": "Stream first-event timeout (s)",
+        "member_cooldown_seconds": "Cooldown (s)",
+        "member_affinity_seconds": "Affinity (s)",
+        "max_total_attempts": "Total attempts limit"
+      }
     },
     "balance": {
       "title": "Provider balance",

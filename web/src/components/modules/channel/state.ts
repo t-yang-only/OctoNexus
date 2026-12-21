@@ -4,6 +4,12 @@ import {
     normalizeScheduleDays,
     parseScheduleClock,
 } from './schedule';
+import {
+    emptyRoutePolicyForm,
+    routePolicyFromChannel,
+    routePolicyToPayload,
+    type RoutePolicyFormState,
+} from './route-policy';
 
 // ChannelFormState 是渠道表单的全部可编辑内容。
 // 全按名称组织而不存主键: 后端凭据与模型都按名称匹配增删改, 而新建渠道和新加模型时主键尚不存在。
@@ -35,6 +41,7 @@ export type ChannelFormState = {
     model_meta: Record<string, ChannelModelMeta>;
     // 记录读取时原本是否带元数据：即便用户清空全部条目，提交时也要显式发送空对象以覆盖旧值。
     model_meta_loaded: boolean;
+    route_policy: RoutePolicyFormState;
 };
 
 // grantKey 生成授权在状态里的键; 分隔符取 \0, 模型名与凭据名都不会含它。
@@ -69,6 +76,7 @@ export const emptyFormState: ChannelFormState = {
     schedule_timezone: '',
     model_meta: {},
     model_meta_loaded: false,
+    route_policy: { ...emptyRoutePolicyForm },
 };
 
 // fromChannel 把渠道完整配置还原为表单状态; 授权读写都按名称, 直接建索引即可。
@@ -106,6 +114,7 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         schedule_timezone: channel.schedule_timezone ?? '',
         model_meta: cloneModelMeta(channel.model_meta),
         model_meta_loaded: Object.keys(channel.model_meta ?? {}).length > 0,
+        route_policy: routePolicyFromChannel(channel.route_policy),
     };
 }
 
@@ -159,6 +168,7 @@ export function toChannelConfig(state: ChannelFormState) {
         schedule_end: state.schedule_end.trim(),
         schedule_days: normalizeScheduleDays(state.schedule_days),
         schedule_timezone: state.schedule_timezone.trim(),
+        route_policy: routePolicyToPayload(state.route_policy) ?? {},
     };
 }
 

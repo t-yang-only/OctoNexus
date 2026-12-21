@@ -31,6 +31,10 @@ import {
     normalizeScheduleDays,
     parseScheduleClock,
 } from './schedule';
+import {
+    ROUTE_POLICY_FIELDS,
+    validateRoutePolicyForm,
+} from './route-policy';
 
 type StepID = 'preset' | 'connection' | 'schedule' | 'keys' | 'grants' | 'advanced';
 
@@ -124,6 +128,7 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
 
     // 后端会拒的项在此先挡: 名称与地址非空, 路径以 / 开头, 定时窗口合法,
     // 至少一份填了 Key 的凭据, 至少一个模型。
+    const routePolicyError = validateRoutePolicyForm(state.route_policy);
     const canSubmit = state.name.trim() !== ''
         && state.base_url.trim() !== ''
         && [
@@ -136,6 +141,7 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
         ]
             .every((path) => path === '' || path.startsWith('/'))
         && scheduleError === null
+        && routePolicyError === null
         && state.keys.length > 0
         && state.keys.every((k) => k.key.trim() !== '')
         && state.models.length > 0;
@@ -416,6 +422,39 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
                                     onChange={(e) => setState({ ...state, param_override: e.target.value })}
                                     className="min-h-24 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 />
+                            </div>
+
+                            <div className="space-y-3 rounded-xl border border-border px-3 py-3">
+                                <div className="space-y-1">
+                                    <Label>{t('routePolicyTitle')}</Label>
+                                    <p className="text-xs text-muted-foreground">{t('routePolicyHint')}</p>
+                                </div>
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    {ROUTE_POLICY_FIELDS.map((field) => (
+                                        <div key={field} className="space-y-1">
+                                            <Label htmlFor={`${idPrefix}-route-${field}`} className="text-xs">
+                                                {t(`routePolicyField.${field}`)}
+                                            </Label>
+                                            <Input
+                                                id={`${idPrefix}-route-${field}`}
+                                                type="number"
+                                                min={field === 'member_affinity_seconds' ? 0 : 1}
+                                                max={field === 'max_total_attempts' ? 1000 : undefined}
+                                                value={state.route_policy[field]}
+                                                placeholder={t('routePolicyInherit')}
+                                                aria-invalid={routePolicyError === field}
+                                                onChange={(e) => setState({
+                                                    ...state,
+                                                    route_policy: { ...state.route_policy, [field]: e.target.value },
+                                                })}
+                                                className="rounded-xl"
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+                                {routePolicyError && (
+                                    <p className="text-xs text-destructive">{t('routePolicyInvalid')}</p>
+                                )}
                             </div>
 
                             <div className="space-y-2">

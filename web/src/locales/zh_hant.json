@@ -826,7 +826,20 @@
       "modelTestError": "檢測請求失敗",
       "modelTestHttp": "HTTP {status} · {latency} ms",
       "modelTestNoResponse": "無回應 · {latency} ms",
-      "modelTestSavedOnly": "請先儲存通道再檢測"
+      "modelTestSavedOnly": "請先儲存通道再檢測",
+      "routePolicyTitle": "渠道級路由策略覆蓋",
+      "routePolicyHint": "可選，僅對使用「繼承全域/渠道」模式的分組生效；留空則使用全域預設策略。",
+      "routePolicyInherit": "繼承全域",
+      "routePolicyInvalid": "每項必須是範圍內的整數（1–1000，親和秒數 ≥ 0）。",
+      "routePolicyField": {
+        "member_max_attempts": "單成員嘗試次數",
+        "member_retry_interval_seconds": "重試間隔（秒）",
+        "member_non_stream_response_timeout_seconds": "非串流逾時（秒）",
+        "member_stream_first_event_timeout_seconds": "串流首事件逾時（秒）",
+        "member_cooldown_seconds": "冷卻時間（秒）",
+        "member_affinity_seconds": "親和時間（秒）",
+        "max_total_attempts": "單請求總嘗試上限"
+      }
     },
     "balance": {
       "title": "服務商餘額",
