@@ -324,6 +324,7 @@ func convertLegacyDBDump(raw *legacyDBDump) (*model.DBDump, error) {
 			ChannelProxy:              derefString(ch.ChannelProxy),
 			CustomHeader:              append([]model.CustomHeader(nil), ch.CustomHeader...),
 			ParamOverride:             derefString(ch.ParamOverride),
+			WSMode:                    model.ChannelWSModeAuto,
 			MatchRegex:                derefString(ch.MatchRegex),
 		}
 		if newChannel.CustomHeader == nil {

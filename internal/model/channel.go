@@ -1,5 +1,10 @@
 package model
 
+import (
+	"fmt"
+	"strings"
+)
+
 // 渠道支持的上游线协议, 以位掩码存储, 一条渠道授权可同时支持多个协议。
 type Protocol uint8
 
@@ -23,6 +28,25 @@ const (
 	DialectGeneric Dialect = "generic" // 标准协议, 不做任何厂商特化。
 )
 
+// 上游 Responses WebSocket 传输模式。
+const (
+	ChannelWSModeAuto = "auto" // 默认: 尝试 WS, 失败回退 HTTP SSE。
+	ChannelWSModeOff  = "off"  // 仅使用 HTTP SSE。
+)
+
+// NormalizeChannelWSMode 规范化并校验渠道的上游 WebSocket 模式, 留空按默认 auto 处理。
+func NormalizeChannelWSMode(mode string) (string, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(mode))
+	switch trimmed {
+	case "", ChannelWSModeAuto:
+		return ChannelWSModeAuto, nil
+	case ChannelWSModeOff:
+		return ChannelWSModeOff, nil
+	default:
+		return "", fmt.Errorf("invalid ws mode: %s", strings.TrimSpace(mode))
+	}
+}
+
 // 渠道的可编辑配置; 落库时平铺成 channels 的各列, 出入 JSON 时平铺成渠道读写接口的各字段。
 // 单独成结构体是为了让库内实体, 读取副本与提交请求共用同一份定义: 这些字段在三处的形状本就一致,
 // 各写一遍只会让加字段时漏改其中一处。
@@ -43,6 +67,7 @@ type ChannelConfig struct {
 	ChannelProxy              string         `json:"channel_proxy"`                                                                                          // 渠道专用代理地址; 留空表示不用渠道专用代理。
 	CustomHeader              []CustomHeader `json:"custom_header" gorm:"serializer:json"`                                                                   // 追加到上游请求的 Header。
 	ParamOverride             string         `json:"param_override"`                                                                                         // 请求参数覆盖配置; 留空表示不覆盖。
+	WSMode                    string         `json:"ws_mode" gorm:"type:varchar(16);not null;default:'auto'"`                                                // 上游 Responses WebSocket 传输模式; auto 优先 WS 失败回退 HTTP, off 仅 HTTP。
 	MatchRegex                string         `json:"match_regex"`                                                                                            // 拉取模型列表时的过滤表达式; 留空表示不过滤。
 	AutoGroup                 AutoGroupType  `json:"auto_group" gorm:"default:0"`                                                                            // 自动分组模式; 0 表示不自动分组。
 	ScheduleEnabled           bool           `json:"schedule_enabled" gorm:"default:false"`                                                                  // 是否启用定时可用窗口; 关闭时仅由 Enabled 决定可用性。

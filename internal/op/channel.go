@@ -136,6 +136,7 @@ func ChannelUpdate(detail *model.ChannelDetail, ctx context.Context) (*model.Cha
 				"openai_chat_completion_path", "openai_response_path", "anthropic_message_path",
 				"openai_image_generation_path", "openai_image_edit_path", "openai_image_variation_path",
 				"proxy", "channel_proxy", "custom_header", "param_override", "match_regex", "auto_group",
+				"ws_mode",
 				"schedule_enabled", "schedule_start", "schedule_end", "schedule_days", "schedule_timezone",
 				"route_policy").
 			Updates(&model.Channel{ChannelConfig: detail.ChannelConfig}).Error; err != nil {
@@ -207,6 +208,9 @@ func normalizeChannelConfig(config model.ChannelConfig) (model.ChannelConfig, er
 	config.ChannelProxy = strings.TrimSpace(config.ChannelProxy)
 	config.ParamOverride = strings.TrimSpace(config.ParamOverride)
 	config.MatchRegex = strings.TrimSpace(config.MatchRegex)
+	if config.WSMode, err = model.NormalizeChannelWSMode(config.WSMode); err != nil {
+		return config, err
+	}
 	if !config.AutoGroup.Valid() {
 		return config, fmt.Errorf("invalid auto group type")
 	}

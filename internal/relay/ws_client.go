@@ -48,6 +48,7 @@ type wsSession struct {
 	apiKeyID        int
 	supportedModels []string
 	headers         http.Header
+	rawQuery        string // 握手 URL 的查询参数, 沿用 HTTP 透传规则合并到上游请求。
 	remoteAddr      string
 	forward         gin.HandlerFunc
 }
@@ -80,6 +81,7 @@ func HandleWSResponse(c *gin.Context) {
 		apiKeyID:        c.GetInt("api_key_id"),
 		supportedModels: models,
 		headers:         c.Request.Header.Clone(),
+		rawQuery:        c.Request.URL.RawQuery,
 		remoteAddr:      c.Request.RemoteAddr,
 		forward:         Forward(llm.APIFormatOpenAIResponse),
 	}
@@ -242,6 +244,8 @@ func (s *wsSession) runTurn(ctx context.Context, msg wsCreateMessage) {
 	delete(msg.fields, "type")
 	delete(msg.fields, "generate")
 	msg.fields["stream"] = json.RawMessage("true")
+	// 标记本回合来自 WS 入站, 同协议 Responses 上游可自动尝试 WS 传输。
+	ctx = withWSUpstreamTurn(ctx)
 	body, err := json.Marshal(msg.fields)
 	if err != nil {
 		_ = s.sender.writeEvent(ctx, wsErrorEvent(http.StatusInternalServerError, "server_error", "Failed to build request"))
@@ -289,6 +293,9 @@ func (s *wsSession) buildForwardRequest(ctx context.Context, body []byte) (*http
 	headers.Set("Accept", "text/event-stream")
 	req.Header = headers
 	req.RemoteAddr = s.remoteAddr
+	if s.rawQuery != "" {
+		req.URL.RawQuery = s.rawQuery
+	}
 	return req, nil
 }
 
@@ -318,6 +325,7 @@ func wsStringField(fields map[string]json.RawMessage, name string) (string, bool
 // rejectWSUpstreamError 把 WS 回合提交前的上游失败以客户端协议错误响应写出, 随后由 wsResponseWriter.finalize
 // 转成 WS error 事件; 若错误携带统一错误详情则保留其 code/message/type。
 func rejectWSUpstreamError(c *gin.Context, inbound transformer.Inbound, err error) {
+	err = normalizePreviousResponseError(err)
 	status := http.StatusBadGateway
 	detail := llm.ErrorDetail{Message: err.Error()}
 	var responseErr *llm.ResponseError

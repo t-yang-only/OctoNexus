@@ -89,6 +89,15 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		defer func() {
 			heldSlot.Release()
 		}()
+		// Responses 请求携带已知 previous_response_id 时用本地存档重建完整请求体并移除续传字段,
+		// 使无状态上游与渠道/传输故障转移都能直接接续对话; 未知 ID 保持原样透传。
+		replayPlan := responsesReplayPlan{}
+		if format == llm.APIFormatOpenAIResponse {
+			replayPlan = prepareResponsesReplayPlan(c.GetInt("api_key_id"), group.ID, metadata.Model, raw.Body)
+			if replayPlan.Replayed {
+				raw.Body = replayPlan.Body
+			}
+		}
 		// 视频内容只走同协议透传: 跨协议转换会丢弃视频片段, 故请求含视频时跳过只能转换的成员。
 		hasVideoContent := requestContainsVideo(format, raw.Body)
 		// 渠道参数覆盖与自定义 Header 在构造出站请求时应用, 届时把最终出站请求快照同步到请求状态;
@@ -106,6 +115,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		failuresByItem := make(map[int]int) // 各成员在本请求内的失败次数; 负载均衡下成员交错尝试也能累计到各自上限。
 		totalAttempts := 0                  // 本请求已消耗的上游尝试与失败轮次总数。
 		lastErr := error(nil)               // 最近一次失败原因, 用于达到总尝试上限后回给客户端。
+		var roundRequestBody []byte         // 本轮实际发出(已完成模型改写)的客户端协议请求体, 成功后用于写入会话存档。
 
 		for {
 			if ctx.Err() != nil {
@@ -275,6 +285,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 					return
 				}
 			}
+			roundRequestBody = slices.Clone(raw.Body)
 
 			// 在渠道授权支持的协议内选出本轮上游协议, 按该协议的路径与授权绑定的凭据构造出站转换器。
 			// 先于登记本轮目标: 选中的协议是本轮目标的一部分, 需与渠道和模型一并推给界面。
@@ -330,6 +341,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 
 			if err != nil {
+				err = normalizePreviousResponseError(err)
 				// 记录本轮上游调用返回的原始错误正文, 失败重试后仍保留最后一次尝试的内容。
 				request.setUpstreamResponseBody(capture.Bytes())
 				lastErr = err
@@ -427,6 +439,12 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				_ = op.ChannelStatsUpdate(channel.ID, metrics)
 				_ = op.ChannelModelStatsUpdate(channelModel.ID, metrics)
 				_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
+				if replayPlan.CanStore {
+					responseID, outputItems := parseResponsesReplayResponseBody(result.body)
+					if responseID != "" {
+						storeResponsesReplayTurn(replayPlan, c.GetInt("api_key_id"), group.ID, metadata.Model, roundRequestBody, responseID, outputItems)
+					}
+				}
 				request.markCommitted(false)
 				n, err := c.Writer.Write(result.body)
 				if err == nil && n != len(result.body) {
@@ -451,6 +469,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			}
 			var encoded bytes.Buffer
 			var chunks []*httpclient.StreamEvent
+			collector := &responsesOutputCollector{}
+			replayStored := false
 			// 同协议透传的客户端事件即上游原始事件, 由转发循环按原始帧累积; 跨协议由中间件在读取原始流时累积。
 			capturePassthroughEvents := passthrough
 			event := result.first
@@ -459,6 +479,16 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			for {
 				if event != nil {
 					chunks = append(chunks, event)
+					collector.observe(event.Data)
+					// 终态事件写回客户端前先落存档, 保证客户端立即发起下一轮续传时一定能命中本地历史。
+					if last && err == nil && replayPlan.CanStore && !replayStored {
+						responseID := collector.responseIDValue()
+						outputItems := collector.outputItems()
+						if responseID != "" {
+							storeResponsesReplayTurn(replayPlan, c.GetInt("api_key_id"), group.ID, metadata.Model, roundRequestBody, responseID, outputItems)
+							replayStored = true
+						}
+					}
 					if capturePassthroughEvents {
 						capture.AppendEvent(event)
 					}
@@ -529,6 +559,20 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				}
 				return
 			}
+			if replayPlan.CanStore && !replayStored {
+				responseID := collector.responseIDValue()
+				outputItems := collector.outputItems()
+				if responseID == "" {
+					bodyID, bodyOutput := parseResponsesReplayResponseBody(responseBody)
+					responseID = bodyID
+					if len(outputItems) == 0 {
+						outputItems = bodyOutput
+					}
+				}
+				if responseID != "" {
+					storeResponsesReplayTurn(replayPlan, c.GetInt("api_key_id"), group.ID, metadata.Model, roundRequestBody, responseID, outputItems)
+				}
+			}
 			request.markSucceeded(string(responseBody), result.usage)
 			return
 		}
@@ -559,6 +603,11 @@ func upstreamFailureStatus(err error) int {
 	if err == nil {
 		return http.StatusServiceUnavailable
 	}
+	var responseErr *llm.ResponseError
+	if errors.As(err, &responseErr) && responseErr != nil && responseErr.StatusCode >= http.StatusBadRequest &&
+		responseErr.Detail.Code == "previous_response_not_found" {
+		return responseErr.StatusCode
+	}
 	message := strings.ToLower(err.Error())
 	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(message, "timeout") {
 		return http.StatusGatewayTimeout
@@ -578,15 +627,27 @@ func failForwardRequest(c *gin.Context, inbound transformer.Inbound, request *Re
 	if err == nil {
 		err = errors.New("upstream request failed")
 	}
+	err = normalizePreviousResponseError(err)
 	request.markFailed(err, "", nil)
 	errorType := "upstream_error"
 	if format == llm.APIFormatAnthropicMessage {
 		// Anthropic 错误信封顶层 type 固定为 error, 由入站转换器原样带入。
 		errorType = "error"
 	}
+	detail := llm.ErrorDetail{Message: err.Error(), Type: errorType}
+	var responseErr *llm.ResponseError
+	if errors.As(err, &responseErr) && responseErr != nil && responseErr.Detail.Code == "previous_response_not_found" {
+		if responseErr.StatusCode >= http.StatusBadRequest {
+			status = responseErr.StatusCode
+		}
+		detail = responseErr.Detail
+		if detail.Message == "" {
+			detail.Message = err.Error()
+		}
+	}
 	response := inbound.TransformError(c.Request.Context(), &llm.ResponseError{
 		StatusCode: status,
-		Detail:     llm.ErrorDetail{Message: err.Error(), Type: errorType},
+		Detail:     detail,
 	})
 	c.Data(response.StatusCode, "application/json", response.Body)
 	c.Abort()

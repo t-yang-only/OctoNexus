@@ -83,6 +83,7 @@ func seedBackupRoundtripFixture(t *testing.T) {
 			ChannelProxy:              "socks5h://proxy.example.com:1080",
 			CustomHeader:              []model.CustomHeader{{HeaderKey: "X-Test", HeaderValue: "v1"}},
 			ParamOverride:             `{"temperature":0.5}`,
+			WSMode:                    model.ChannelWSModeOff,
 			MatchRegex:                `^gpt-`,
 			AutoGroup:                 model.AutoGroupTypeExact,
 			ScheduleEnabled:           true,
@@ -426,6 +427,7 @@ func TestDBExportImportV6Roundtrip(t *testing.T) {
 		channel.MatchRegex != `^gpt-` || channel.OpenAIImageGenerationPath != "/custom/images/generations" ||
 		channel.OpenAIImageEditPath != "/custom/images/edits" || channel.OpenAIImageVariationPath != "/custom/images/variations" ||
 		channel.ParamOverride != `{"temperature":0.5}` || channel.ChannelProxy != "socks5h://proxy.example.com:1080" ||
+		channel.WSMode != model.ChannelWSModeOff ||
 		len(channel.CustomHeader) != 1 || channel.CustomHeader[0].HeaderKey != "X-Test" ||
 		!channel.ScheduleEnabled || channel.ScheduleStart != "09:00" || channel.ScheduleEnd != "17:00" ||
 		channel.ScheduleTimezone != "Asia/Shanghai" || len(channel.ScheduleDays) != 2 ||

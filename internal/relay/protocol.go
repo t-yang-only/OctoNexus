@@ -115,10 +115,22 @@ func inspectStreamEvent(format llm.APIFormat, event *httpclient.StreamEvent) (bo
 		case responses.StreamEventTypeResponseCancelled:
 			return true, &llm.ResponseError{Detail: llm.ErrorDetail{Message: "response cancelled", Type: "response_cancelled"}}
 		case responses.StreamEventTypeError:
-			if parsed.Message == "" {
-				parsed.Message = "responses stream error"
+			detail := llm.ErrorDetail{Code: parsed.Code, Message: parsed.Message, Type: "stream_error"}
+			if parsed.Error != nil {
+				if detail.Code == "" {
+					detail.Code = parsed.Error.Code
+				}
+				if detail.Message == "" {
+					detail.Message = parsed.Error.Message
+				}
+				if parsed.Error.Type != "" {
+					detail.Type = parsed.Error.Type
+				}
 			}
-			return true, &llm.ResponseError{Detail: llm.ErrorDetail{Code: parsed.Code, Message: parsed.Message, Type: "stream_error"}}
+			if detail.Message == "" {
+				detail.Message = "responses stream error"
+			}
+			return true, &llm.ResponseError{Detail: detail}
 		default:
 			return false, nil
 		}

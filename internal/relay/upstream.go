@@ -66,6 +66,26 @@ func sendPassthrough(ctx context.Context, format llm.APIFormat, raw *httpclient.
 	if err != nil {
 		return nil, err
 	}
+	// WS 入站回合命中同协议 Responses 渠道且渠道未关闭 WS 时优先尝试上游 WS;
+	// 握手失败或首个有效输出前连接异常时回退到下方 HTTP SSE 路径。
+	if streaming && format == llm.APIFormatOpenAIResponse && wsUpstreamTurnEnabled(ctx) &&
+		channelWSModeAllowsUpstream(channel) && wsUpstreamAvailable(channel.ID) {
+		result, fallback, wsErr := sendPassthroughUpstreamWS(ctx, request, httpClient, channel, onOutboundRequest)
+		if !fallback {
+			if wsErr != nil {
+				if closeIdle != nil {
+					closeIdle()
+				}
+				return nil, wsErr
+			}
+			result.closeIdle = closeIdle
+			return result, nil
+		}
+		// 回退 HTTP 时恢复实际出站请求快照为 HTTP 地址与请求体。
+		if onOutboundRequest != nil {
+			onOutboundRequest(request)
+		}
+	}
 	if streaming {
 		// 流式响应返回后仍在读上游连接, 归还入口随响应交给消费方; 取不到响应时就地归还。
 		result, err := sendPassthroughStream(ctx, format, request, httpClient, capture)
