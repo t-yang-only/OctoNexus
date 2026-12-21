@@ -21,6 +21,9 @@
 >   渠道定时可用窗口与预设厂商余额查询
 > - 模型最大上下文/输出与能力标记、分组内展示以及单模型可用性检测（`/api/v1/channel/test`）
 > - 请求日志记录实际出站请求（含脱敏 Header）与上游原始响应；支持 OpenAI Responses WebSocket 入口与旧版 v0.9–v0.12 备份导入
+> - 上游 Responses WebSocket 传输（不可用时自动回退 HTTP SSE）与本地响应回放存储
+> - OpenAI Chat / Responses / Anthropic 三大协议跨协议视频保留转换与自动协议兼容兜底
+> - 渠道 Key 级并发上限（按分组顺位溢出）与按分组 / Key 的每日 Token 监控面板
 
 ## ❤️赞助商
 

@@ -22,6 +22,9 @@
 > - Model context/output metadata, capability badges and per-model upstream probe (`/api/v1/channel/test`)
 > - Effective outbound request + redacted headers and raw upstream response capture in request logs
 > - OpenAI Responses WebSocket ingress (`GET /v1/responses`) and legacy v0.9–v0.12 backup import
+> - Upstream Responses WebSocket transport (with automatic HTTP SSE fallback) and a local response replay store
+> - Cross-protocol video preservation across OpenAI Chat / Responses / Anthropic, with automatic protocol compatibility fallback
+> - Per-channel-key concurrency limits with group-priority overflow and a detailed daily Token monitoring dashboard by group and key
 
 ## ❤️ Sponsors
 
