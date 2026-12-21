@@ -926,7 +926,9 @@
         "member_cooldown_seconds": "Cooldown (s)",
         "member_affinity_seconds": "Affinity (s)",
         "max_total_attempts": "Total attempts limit"
-      }
+      },
+      "keyMaxConcurrency": "Max concurrency (0 = unlimited)",
+      "keyMaxConcurrencyPlaceholder": "Unlimited"
     },
     "balance": {
       "title": "Provider balance",

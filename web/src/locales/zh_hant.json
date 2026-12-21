@@ -926,7 +926,9 @@
         "member_cooldown_seconds": "冷卻時間（秒）",
         "member_affinity_seconds": "親和時間（秒）",
         "max_total_attempts": "單請求總嘗試上限"
-      }
+      },
+      "keyMaxConcurrency": "併發上限（0 為不限）",
+      "keyMaxConcurrencyPlaceholder": "不限"
     },
     "balance": {
       "title": "服務商餘額",

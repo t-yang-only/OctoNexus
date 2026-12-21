@@ -926,7 +926,9 @@
         "member_cooldown_seconds": "冷却时间（秒）",
         "member_affinity_seconds": "亲和时间（秒）",
         "max_total_attempts": "单请求总尝试上限"
-      }
+      },
+      "keyMaxConcurrency": "并发上限（0 为不限）",
+      "keyMaxConcurrencyPlaceholder": "不限"
     },
     "balance": {
       "title": "服务商余额",

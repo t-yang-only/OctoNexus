@@ -26,6 +26,7 @@ export type ChannelKey = {
     name: string;
     key: string;
     enabled: boolean;
+    max_concurrency?: number; // 单 Key 并发上限；0 表示不限。
 };
 
 // ChannelGrant 是渠道内的一条上游授权：指定模型使用指定凭据时支持的协议集合，也是转发的最小单位。

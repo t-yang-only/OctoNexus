@@ -23,7 +23,7 @@ export function FormKeys({ state, setState, channelId }: {
     const t = useTranslations('channel.form');
     const { probe, pendingKey } = useModelProbe();
     const [editing, setEditing] = useState<number | null>(null);
-    const [draft, setDraft] = useState({ name: '', key: '' });
+    const [draft, setDraft] = useState({ name: '', key: '', max_concurrency: '0' });
 
     const renameGrants = (from: string, to: string) => {
         const grants = new Map(state.grants);
@@ -43,7 +43,9 @@ export function FormKeys({ state, setState, channelId }: {
         const previous = state.keys[index].name;
         setState({
             ...state,
-            keys: state.keys.map((k, i) => (i === index ? { ...k, name, key: draft.key.trim() } : k)),
+            keys: state.keys.map((k, i) => (i === index
+                ? { ...k, name, key: draft.key.trim(), max_concurrency: Math.max(0, Math.trunc(Number(draft.max_concurrency) || 0)) }
+                : k)),
             grants: name === previous ? state.grants : renameGrants(previous, name),
         });
         setEditing(null);
@@ -63,8 +65,8 @@ export function FormKeys({ state, setState, channelId }: {
         // 名称在渠道内唯一, 递增取一个未占用的默认名。
         let n = state.keys.length + 1;
         while (state.keys.some((k) => k.name === `key-${n}`)) n += 1;
-        setState({ ...state, keys: [...state.keys, { name: `key-${n}`, key: '', enabled: true }] });
-        setDraft({ name: `key-${n}`, key: '' });
+        setState({ ...state, keys: [...state.keys, { name: `key-${n}`, key: '', enabled: true, max_concurrency: 0 }] });
+        setDraft({ name: `key-${n}`, key: '', max_concurrency: '0' });
         setEditing(state.keys.length);
     };
 
@@ -91,7 +93,16 @@ export function FormKeys({ state, setState, channelId }: {
                             value={draft.key}
                             onChange={(e) => setDraft({ ...draft, key: e.target.value })}
                             placeholder={t('apiKey')}
-                            className="rounded-lg h-9 flex-1"
+                            className="rounded-lg h-9 flex-1 min-w-28"
+                        />
+                        <Input
+                            type="number"
+                            min={0}
+                            value={draft.max_concurrency}
+                            onChange={(e) => setDraft({ ...draft, max_concurrency: e.target.value })}
+                            placeholder={t('keyMaxConcurrencyPlaceholder')}
+                            title={t('keyMaxConcurrency')}
+                            className="rounded-lg h-9 w-24"
                         />
                         <IconButton
                             onClick={() => commit(index)}
@@ -112,6 +123,12 @@ export function FormKeys({ state, setState, channelId }: {
                         <span className="text-xs text-muted-foreground tabular-nums">
                             {grantCount(channelKey.name)}
                         </span>
+                        <span
+                            className="text-xs text-muted-foreground tabular-nums w-14 text-right"
+                            title={t('keyMaxConcurrency')}
+                        >
+                            {channelKey.max_concurrency > 0 ? `×${channelKey.max_concurrency}` : '∞'}
+                        </span>
                         <Switch
                             checked={channelKey.enabled}
                             onCheckedChange={(checked) => setState({
@@ -129,7 +146,14 @@ export function FormKeys({ state, setState, channelId }: {
                             <RefreshCw className={`size-4 ${pendingKey === channelKey.name ? 'animate-spin' : ''}`} />
                         </IconButton>
                         <IconButton
-                            onClick={() => { setDraft({ name: channelKey.name, key: channelKey.key }); setEditing(index); }}
+                            onClick={() => {
+                                setDraft({
+                                    name: channelKey.name,
+                                    key: channelKey.key,
+                                    max_concurrency: String(channelKey.max_concurrency ?? 0),
+                                });
+                                setEditing(index);
+                            }}
                             className="size-8"
                             tip={t('edit')}
                         >

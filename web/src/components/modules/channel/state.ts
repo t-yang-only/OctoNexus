@@ -26,7 +26,7 @@ export type ChannelFormState = {
     openai_image_edit_path: string;
     openai_image_variation_path: string;
     auto_group: number;
-    keys: { name: string; key: string; enabled: boolean }[];
+    keys: { name: string; key: string; enabled: boolean; max_concurrency: number }[];
     models: string[];
     grants: Map<string, number>; // 键为 grantKey(模型名, 凭据名), 值为 Protocol 位掩码。
     custom_header: ChannelDetail['custom_header'];
@@ -100,7 +100,12 @@ export function fromChannel(channel: ChannelDetail): ChannelFormState {
         openai_image_edit_path: channel.openai_image_edit_path || '/v1/images/edits',
         openai_image_variation_path: channel.openai_image_variation_path || '/v1/images/variations',
         auto_group: channel.auto_group ?? 0,
-        keys: channel.keys.map(({ name, key, enabled }) => ({ name, key, enabled })),
+        keys: channel.keys.map(({ name, key, enabled, max_concurrency }) => ({
+            name,
+            key,
+            enabled,
+            max_concurrency: max_concurrency ?? 0,
+        })),
         models: [...channel.models],
         grants: new Map(channel.grants.map((g) => [grantKey(g.model_name, g.key_name), g.protocols])),
         custom_header: channel.custom_header,
@@ -179,7 +184,12 @@ export function toChannelDetail(state: ChannelFormState, id: number): ChannelDet
     const detail: ChannelDetail = {
         ...toChannelConfig(state),
         id,
-        keys: state.keys.map(({ name, key, enabled }) => ({ name: name.trim(), key: key.trim(), enabled })),
+        keys: state.keys.map(({ name, key, enabled, max_concurrency }) => ({
+            name: name.trim(),
+            key: key.trim(),
+            enabled,
+            max_concurrency: Math.max(0, Math.trunc(Number(max_concurrency) || 0)),
+        })),
         models: [...state.models],
         grants: [...state.grants]
             .filter(([, protocols]) => protocols !== 0)
