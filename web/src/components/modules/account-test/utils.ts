@@ -1,5 +1,8 @@
-import type { ChannelTestResult } from '@/api/channel';
-import type { AccountTestTarget, FingerprintResult } from '@/api/account-test';
+import type {
+    AccountTestTarget,
+    CapabilityResult,
+    FingerprintResult,
+} from '@/api/account-test';
 import type { useTranslations } from 'use-intl';
 
 export type TFunction = ReturnType<typeof useTranslations>;
@@ -13,7 +16,7 @@ export type RunItem = {
     target: AccountTestTarget;
     status: RunStatus;
     result?: FingerprintResult;
-    capability?: ChannelTestResult;
+    capabilityRun?: CapabilityResult;
     error?: string;
     startedAt?: number;
     finishedAt?: number;
@@ -164,4 +167,53 @@ export function errorMessage(error: unknown): string {
     if (error instanceof Error && error.message) return error.message;
     if (typeof error === 'string' && error) return error;
     return 'Request failed';
+}
+
+export const CAPABILITY_SUITE_ORDER = ['IFEval', 'SimpleBench', 'LiveBench', 'Cockpit', 'Manual'] as const;
+
+export function capabilitySuiteTone(suite: string): string {
+    switch (suite) {
+        case 'IFEval':
+            return 'border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-300';
+        case 'SimpleBench':
+            return 'border-violet-500/25 bg-violet-500/10 text-violet-600 dark:text-violet-300';
+        case 'LiveBench':
+            return 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300';
+        case 'Cockpit':
+            return 'border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-300';
+        default:
+            return 'border-border/70 bg-muted/40 text-muted-foreground';
+    }
+}
+
+export function capabilityVerdictTone(verdict?: string): VerdictTone {
+    switch (verdict) {
+        case 'excellent':
+            return 'ok';
+        case 'good':
+            return 'ok';
+        case 'average':
+            return 'warn';
+        case 'weak':
+            return 'warn';
+        case 'poor':
+            return 'danger';
+        default:
+            return 'neutral';
+    }
+}
+
+export function capabilityScoreTone(status?: string): VerdictTone {
+    switch (status) {
+        case 'passed':
+            return 'ok';
+        case 'partial':
+            return 'warn';
+        case 'failed':
+        case 'invalid':
+        case 'tooLong':
+            return 'danger';
+        default:
+            return 'neutral';
+    }
 }

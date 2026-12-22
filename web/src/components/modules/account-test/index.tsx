@@ -3,131 +3,52 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
     AlertTriangle,
     CheckCircle2,
-    Clock3,
     Fingerprint,
     History,
     ListChecks,
-    Loader2,
     Plus,
-    RefreshCw,
+    Sparkles,
     Square,
-    XCircle,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { toast } from 'sonner';
 import {
     accountTestTargetsQueryOptions,
+    capabilityCatalogQueryOptions,
+    capabilityHistoryQueryOptions,
+    clearCapabilityHistory,
     clearFingerprintHistory,
+    deleteCapabilityHistoryBatch,
     deleteFingerprintHistoryBatch,
     fingerprintHistoryQueryOptions,
     fingerprintStatusQueryOptions,
     refreshFingerprintData,
-    runCapabilityProbe,
+    runCapabilityBenchmark,
     runFingerprintTarget,
     type AccountTestTarget,
+    type CapabilityHistory,
+    type CapabilityHistoryBatch,
     type FingerprintHistory,
     type HistoryBatch,
 } from '@/api/account-test';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { cn } from '@/lib/utils';
-import { FailedCard, FingerprintCard, RunningCard } from './FingerprintCard';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CapabilityCard } from './CapabilityCard';
+import { CapabilityHistoryView } from './CapabilityHistoryView';
+import { FingerprintCard } from './FingerprintCard';
 import { HistoryView } from './HistoryView';
 import { SetupView } from './SetupView';
 import {
     accountKey,
     errorMessage,
-    formatLatency,
-    protocolBadges,
+    formatPercent,
     targetKey,
     type RunItem,
     type TestMode,
 } from './utils';
 
 type View = 'setup' | 'results' | 'history';
-
-function CapabilityCard({
-    item,
-    onRetry,
-    retrying,
-}: {
-    item: RunItem;
-    onRetry?: () => void;
-    retrying?: boolean;
-}) {
-    const t = useTranslations('accountTest');
-    if (!item.capability) {
-        return <FailedCard item={item} t={t} onRetry={onRetry} retrying={retrying} />;
-    }
-    const result = item.capability;
-    const ok = result.ok;
-    const protocol = protocolBadges(result.protocol)[0]?.label ?? `#${result.protocol}`;
-    return (
-        <div className="rounded-3xl border border-border/70 bg-card/80 p-4 text-card-foreground shadow-2xs sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold">{item.target.channel_name}</span>
-                        <Badge variant="outline" className="border-border/70 bg-muted/40 text-[11px] font-normal">
-                            {result.key_name || item.target.key_name}
-                        </Badge>
-                    </div>
-                    <p className="mt-1 truncate text-xs text-muted-foreground">{result.model || item.target.model}</p>
-                </div>
-                <span
-                    className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium',
-                        ok
-                            ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
-                            : 'border-rose-500/30 bg-rose-500/12 text-rose-600 dark:text-rose-300',
-                    )}
-                >
-                    {ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
-                    {ok ? t('capability.ok') : t('capability.failed')}
-                </span>
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-2xl border border-border/60 bg-background/35 px-3 py-2">
-                    <div className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground">
-                        <Clock3 className="size-3" />
-                        {t('capability.latency')}
-                    </div>
-                    <div className="mt-0.5 text-sm font-semibold tabular-nums">{formatLatency(result.latency_ms)}</div>
-                </div>
-                <div className="rounded-2xl border border-border/60 bg-background/35 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{t('capability.statusCode')}</div>
-                    <div className="mt-0.5 text-sm font-semibold tabular-nums">{result.status_code || '—'}</div>
-                </div>
-                <div className="rounded-2xl border border-border/60 bg-background/35 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{t('capability.protocol')}</div>
-                    <div className="mt-0.5 text-sm font-semibold">{protocol}</div>
-                </div>
-                <div className="rounded-2xl border border-border/60 bg-background/35 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{t('capability.checkedAt')}</div>
-                    <div className="mt-0.5 text-xs font-medium tabular-nums">
-                        {result.checked_at
-                            ? new Date(result.checked_at).toLocaleTimeString(undefined, { hour12: false })
-                            : '—'}
-                    </div>
-                </div>
-            </div>
-            {result.message ? (
-                <p className="mt-3 break-words rounded-2xl bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                    {result.message}
-                </p>
-            ) : null}
-            {onRetry ? (
-                <div className="mt-3">
-                    <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-                        {retrying ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                        {t('card.retry')}
-                    </Button>
-                </div>
-            ) : null}
-        </div>
-    );
-}
 
 function createBatchId(): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -142,20 +63,29 @@ export function AccountTest() {
     const [view, setView] = useState<View>('setup');
     const [mode, setMode] = useState<TestMode>('fingerprint');
     const [runMode, setRunMode] = useState<TestMode>('fingerprint');
+    const [historyMode, setHistoryMode] = useState<TestMode>('fingerprint');
     const [selectedModel, setSelectedModel] = useState('');
     const [effort, setEffort] = useState('default');
     const [concurrency, setConcurrency] = useState('3');
     const [selectedAccounts, setSelectedAccounts] = useState<Set<string>>(new Set());
+    const [selectedCases, setSelectedCases] = useState<Set<string>>(new Set());
+    const [customPrompt, setCustomPrompt] = useState('');
     const [runItems, setRunItems] = useState<RunItem[]>([]);
     const [running, setRunning] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const abortRef = useRef<AbortController | null>(null);
+    const catalogInitialized = useRef(false);
 
     const targetsQuery = useQuery(accountTestTargetsQueryOptions);
     const statusQuery = useQuery(fingerprintStatusQueryOptions);
-    const historyQuery = useQuery({
+    const catalogQuery = useQuery(capabilityCatalogQueryOptions);
+    const fingerprintHistory = useQuery({
         ...fingerprintHistoryQueryOptions,
+        enabled: view === 'history',
+    });
+    const capabilityHistory = useQuery({
+        ...capabilityHistoryQueryOptions,
         enabled: view === 'history',
     });
 
@@ -195,6 +125,12 @@ export function AccountTest() {
             return changed ? next : previous;
         });
     }, [availableEligible]);
+
+    useEffect(() => {
+        if (catalogInitialized.current || !catalogQuery.data) return;
+        catalogInitialized.current = true;
+        setSelectedCases(new Set(catalogQuery.data.default_case_ids));
+    }, [catalogQuery.data]);
 
     useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -275,7 +211,8 @@ export function AccountTest() {
     const executeTargets = async (
         targets: AccountTestTarget[],
         currentMode: TestMode,
-        batchId?: string,
+        batchId: string,
+        capabilityOptions?: { caseIds: string[]; customPrompt: string },
     ) => {
         const items: RunItem[] = targets.map((target) => ({
             key: targetKey(target),
@@ -321,18 +258,27 @@ export function AccountTest() {
                             finishedAt: Date.now(),
                         });
                     } else {
-                        const capability = await runCapabilityProbe(
+                        const capabilityRun = await runCapabilityBenchmark(
                             {
+                                batch_id: batchId,
                                 channel_id: target.channel_id,
                                 key_name: target.key_name,
                                 model: target.model,
+                                effort: effectiveEffort,
+                                case_ids: capabilityOptions?.caseIds ?? [],
+                                custom_prompt: capabilityOptions?.customPrompt || undefined,
                             },
                             controller.signal,
                         );
                         updateRunItem(index, {
-                            status: capability.ok ? 'completed' : 'failed',
-                            capability,
-                            error: capability.ok ? undefined : capability.message,
+                            status:
+                                capabilityRun.status === 'completed'
+                                    ? 'completed'
+                                    : capabilityRun.status === 'cancelled'
+                                        ? 'cancelled'
+                                        : 'failed',
+                            capabilityRun,
+                            error: capabilityRun.error,
                             finishedAt: Date.now(),
                         });
                     }
@@ -346,8 +292,13 @@ export function AccountTest() {
                         finishedAt: Date.now(),
                     });
                 }
-                if (currentMode === 'fingerprint' && !controller.signal.aborted) {
-                    void queryClient.invalidateQueries({ queryKey: ['account-test', 'history'] });
+                if (!controller.signal.aborted) {
+                    void queryClient.invalidateQueries({
+                        queryKey:
+                            currentMode === 'fingerprint'
+                                ? ['account-test', 'history']
+                                : ['account-test', 'capability', 'history'],
+                    });
                 }
             }
         };
@@ -375,9 +326,20 @@ export function AccountTest() {
         if (mode === 'fingerprint') {
             const ready = await ensureReferenceBank();
             if (!ready) return;
+        } else {
+            const caseIds = Array.from(selectedCases);
+            if (caseIds.length === 0) return;
+            if (caseIds.includes('custom') && customPrompt.trim() === '') return;
         }
-        const batchId = mode === 'fingerprint' ? createBatchId() : undefined;
-        await executeTargets(chosen, mode, batchId);
+        const batchId = createBatchId();
+        await executeTargets(
+            chosen,
+            mode,
+            batchId,
+            mode === 'capability'
+                ? { caseIds: Array.from(selectedCases), customPrompt: customPrompt.trim() }
+                : undefined,
+        );
     };
 
     const retryItem = async (index: number) => {
@@ -394,7 +356,7 @@ export function AccountTest() {
             finishedAt: undefined,
             error: undefined,
             result: undefined,
-            capability: undefined,
+            capabilityRun: undefined,
         });
         try {
             if (currentMode === 'fingerprint') {
@@ -416,19 +378,27 @@ export function AccountTest() {
                 });
                 void queryClient.invalidateQueries({ queryKey: ['account-test', 'history'] });
             } else {
-                const capability = await runCapabilityProbe(
+                const capabilityRun = await runCapabilityBenchmark(
                     {
+                        batch_id: item.capabilityRun?.batch_id ?? createBatchId(),
                         channel_id: item.target.channel_id,
                         key_name: item.target.key_name,
                         model: item.target.model,
+                        effort: effectiveEffort,
+                        case_ids: item.capabilityRun?.case_ids ?? Array.from(selectedCases),
+                        custom_prompt:
+                            item.capabilityRun?.custom_prompt || customPrompt.trim() || undefined,
                     },
                     controller.signal,
                 );
                 updateRunItem(index, {
-                    status: capability.ok ? 'completed' : 'failed',
-                    capability,
-                    error: capability.ok ? undefined : capability.message,
+                    status: capabilityRun.status === 'completed' ? 'completed' : 'failed',
+                    capabilityRun,
+                    error: capabilityRun.error,
                     finishedAt: Date.now(),
+                });
+                void queryClient.invalidateQueries({
+                    queryKey: ['account-test', 'capability', 'history'],
                 });
             }
         } catch (error) {
@@ -484,6 +454,34 @@ export function AccountTest() {
         setView('results');
     };
 
+    const openCapabilityHistoryBatch = (batch: CapabilityHistoryBatch) => {
+        setRunMode('capability');
+        setRunItems(
+            batch.items.map((item) => ({
+                key: item.id,
+                target: {
+                    channel_id: item.channel_id,
+                    channel_name: item.channel_name,
+                    key_name: item.key_name,
+                    model: item.model,
+                    protocols: 0,
+                    available: true,
+                },
+                status:
+                    item.status === 'completed'
+                        ? 'completed'
+                        : item.status === 'cancelled'
+                            ? 'cancelled'
+                            : 'failed',
+                capabilityRun: item,
+                error: item.error,
+                startedAt: item.started_at ? new Date(item.started_at).getTime() : undefined,
+                finishedAt: item.finished_at ? new Date(item.finished_at).getTime() : undefined,
+            })),
+        );
+        setView('results');
+    };
+
     const deleteHistoryBatch = async (batchId: string) => {
         setDeletingId(batchId);
         try {
@@ -506,12 +504,45 @@ export function AccountTest() {
         }
     };
 
+    const deleteCapabilityHistory = async (batchId: string) => {
+        setDeletingId(batchId);
+        try {
+            await deleteCapabilityHistoryBatch(batchId);
+            await queryClient.invalidateQueries({
+                queryKey: ['account-test', 'capability', 'history'],
+            });
+        } catch (error) {
+            toast.error(t('history.deleteFailed'), { description: errorMessage(error) });
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
+    const clearCapabilityHistoryAction = async () => {
+        try {
+            await clearCapabilityHistory();
+            await queryClient.invalidateQueries({
+                queryKey: ['account-test', 'capability', 'history'],
+            });
+            toast.success(t('history.cleared'));
+        } catch (error) {
+            toast.error(t('history.clearFailed'), { description: errorMessage(error) });
+        }
+    };
+
     const completedCount = runItems.filter((item) => item.status === 'completed').length;
     const failedCount = runItems.filter((item) => item.status === 'failed').length;
     const cancelledCount = runItems.filter((item) => item.status === 'cancelled').length;
     const matchCount = runItems.filter(
         (item) => item.result?.status === 'completed' && item.result.match_verdict === 'match',
     ).length;
+    const capabilityScores = runItems
+        .map((item) => item.capabilityRun?.aggregate.score)
+        .filter((value): value is number => value != null && Number.isFinite(value));
+    const capabilityAverage =
+        capabilityScores.length > 0
+            ? capabilityScores.reduce((total, value) => total + value, 0) / capabilityScores.length
+            : null;
     const finishedCount = completedCount + failedCount + cancelledCount;
     const runProgress = runItems.length > 0 ? Math.round((finishedCount / runItems.length) * 100) : 0;
 
@@ -562,7 +593,10 @@ export function AccountTest() {
                             variant="outline"
                             size="sm"
                             className="h-8 rounded-xl px-3 text-xs"
-                            onClick={() => setView('history')}
+                            onClick={() => {
+                                setHistoryMode(mode);
+                                setView('history');
+                            }}
                             disabled={running}
                         >
                             <History />
@@ -593,6 +627,12 @@ export function AccountTest() {
                     statusLoading={statusQuery.isPending}
                     refreshing={refreshing}
                     onRefreshStatus={handleRefreshStatus}
+                    catalog={catalogQuery.data}
+                    catalogLoading={catalogQuery.isPending}
+                    selectedCases={selectedCases}
+                    onCaseSelectionChange={setSelectedCases}
+                    customPrompt={customPrompt}
+                    onCustomPromptChange={setCustomPrompt}
                     onStart={handleStart}
                 />
             ) : null}
@@ -620,6 +660,11 @@ export function AccountTest() {
                                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-medium text-emerald-600 dark:text-emerald-300">
                                         <CheckCircle2 className="size-3" />
                                         {t('results.matched', { count: matchCount })}
+                                    </span>
+                                ) : capabilityAverage != null ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 font-medium text-primary">
+                                        <Sparkles className="size-3" />
+                                        {t('results.avgScore', { score: formatPercent(capabilityAverage) })}
                                     </span>
                                 ) : null}
                                 {failedCount > 0 ? (
@@ -654,12 +699,11 @@ export function AccountTest() {
                                     onRetry={() => void retryItem(index)}
                                     retrying={running}
                                 />
-                            ) : item.status === 'queued' || item.status === 'running' ? (
-                                <RunningCard key={`${item.key}-${index}`} item={item} t={t} />
                             ) : (
                                 <CapabilityCard
                                     key={`${item.key}-${index}`}
                                     item={item}
+                                    catalog={catalogQuery.data}
                                     onRetry={() => void retryItem(index)}
                                     retrying={running}
                                 />
@@ -670,14 +714,44 @@ export function AccountTest() {
             ) : null}
 
             {view === 'history' ? (
-                <HistoryView
-                    history={historyQuery.data as FingerprintHistory | undefined}
-                    loading={historyQuery.isPending}
-                    onOpenBatch={openHistoryBatch}
-                    onDeleteBatch={(batchId) => void deleteHistoryBatch(batchId)}
-                    onClear={() => void clearHistory()}
-                    deletingId={deletingId}
-                />
+                <div className="space-y-3">
+                    <Tabs
+                        value={historyMode}
+                        onValueChange={(value) => {
+                            if (value === 'fingerprint' || value === 'capability') setHistoryMode(value);
+                        }}
+                    >
+                        <TabsList className="h-10 rounded-2xl p-1">
+                            <TabsTrigger value="fingerprint" className="h-8 gap-1.5 rounded-xl px-3.5 text-xs sm:text-sm">
+                                <Fingerprint className="size-3.5" />
+                                {t('history.tabFingerprint')}
+                            </TabsTrigger>
+                            <TabsTrigger value="capability" className="h-8 gap-1.5 rounded-xl px-3.5 text-xs sm:text-sm">
+                                <ListChecks className="size-3.5" />
+                                {t('history.tabCapability')}
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
+                    {historyMode === 'fingerprint' ? (
+                        <HistoryView
+                            history={fingerprintHistory.data as FingerprintHistory | undefined}
+                            loading={fingerprintHistory.isPending}
+                            onOpenBatch={openHistoryBatch}
+                            onDeleteBatch={(batchId) => void deleteHistoryBatch(batchId)}
+                            onClear={() => void clearHistory()}
+                            deletingId={deletingId}
+                        />
+                    ) : (
+                        <CapabilityHistoryView
+                            history={capabilityHistory.data as CapabilityHistory | undefined}
+                            loading={capabilityHistory.isPending}
+                            onOpenBatch={openCapabilityHistoryBatch}
+                            onDeleteBatch={(batchId) => void deleteCapabilityHistory(batchId)}
+                            onClear={() => void clearCapabilityHistoryAction()}
+                            deletingId={deletingId}
+                        />
+                    )}
+                </div>
             ) : null}
         </div>
     );

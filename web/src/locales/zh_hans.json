@@ -1861,7 +1861,7 @@
   "accountTest": {
     "header": {
       "fingerprintSetup": "模型指纹测试",
-      "capabilitySetup": "能力测智",
+      "capabilitySetup": "能力评测",
       "history": "测试记录"
     },
     "actions": {
@@ -1875,7 +1875,7 @@
     },
     "description": {
       "fingerprint": "基于 Dubias 三轮随机数字输出偏好识别底层模型。支持在同一批次中混合对比多个渠道与凭据。",
-      "capability": "向所选渠道凭据发送一次最小模型请求，检查可用性与响应延迟。"
+      "capability": "同题并行评测所选账号。覆盖 Cockpit Tools 完整固定题库（IFEval、SimpleBench、LiveBench、Cockpit 原创）及人工对比题，本地严格判分并聚合为账号/模型能力判定（非官方榜单）。"
     },
     "reference": {
       "title": "Dubias 参考库",
@@ -1919,19 +1919,20 @@
     },
     "start": {
       "fingerprint": "开始指纹测试",
-      "capability": "开始能力测智",
+      "capability": "开始能力评测",
       "summaryFingerprint": "已选 {count} 个账号 · 每账号 3 轮随机挑战",
-      "summaryCapability": "已选 {count} 个账号 · 发送最小探测请求"
+      "summaryCapability": "已选 {accounts} 个账号 · {cases} 道题 · 共 {requests} 次请求"
     },
     "results": {
       "titleFingerprint": "模型指纹结果",
-      "titleCapability": "能力测智结果",
+      "titleCapability": "能力评测结果",
       "progress": "正在测试 {done}/{total}",
       "summary": "共 {total} 个账号 · 完成 {completed} · 失败 {failed}",
       "matched": "匹配 {count}",
       "failedCount": "失败 {count}",
       "cancelledCount": "取消 {count}",
-      "capabilityHint": "能力测智仅检查当前可用性与延迟，不写入测试记录。"
+      "capabilityHint": "固定题库按 Cockpit Tools 严格规则本地判分，格式与答案分别统计；综合判定仅供参考，不等同官方榜单。",
+      "avgScore": "平均分 {score}"
     },
     "card": {
       "requested": "请求模型",
@@ -2007,7 +2008,128 @@
       "latency": "延迟",
       "statusCode": "状态码",
       "protocol": "协议",
-      "checkedAt": "探测时间"
+      "checkedAt": "探测时间",
+      "catalogTitle": "能力评测题库",
+      "catalogHint": "按分类选择题目；默认选中 Cockpit Tools 可选套件（8 题），可切换完整题库（16 题）或人工对比题。格式与答案分别判分，聚合为账号/模型能力判定，不等同官方榜单。",
+      "selectedCount": "已选 {selected}/{total} 题",
+      "presetDefault": "Cockpit 必测 (8)",
+      "presetFull": "完整题库 (16)",
+      "presetClear": "清空",
+      "catalogLoading": "正在加载能力题库…",
+      "catalogUnavailable": "能力题库暂不可用",
+      "suiteHint": "勾选本类题目，或单独选择需要的测试题。",
+      "selectSuite": "全选本类",
+      "clearSuite": "取消本类",
+      "legacy": "历史题目",
+      "manualBadge": "人工对比",
+      "showDetails": "查看题目与评分规则",
+      "promptLabel": "提示词",
+      "referenceLabel": "参考解法",
+      "customPlaceholder": "输入自定义题目，将与其他账号同题对比并人工评估…",
+      "customRequired": "已选自定义题，请填写题目内容。",
+      "candyReference": "21 颗：先取 12 颗五角星，再取 9 颗圆形。五角星必含苹果和桃子，圆形必含苹果或桃子。20 颗不能保证。可选形状、不可选口味。",
+      "runningHint": "正在按所选题库并发请求上游模型，完成后自动本地判分并聚合。",
+      "suites": {
+        "IFEval": "IFEval",
+        "SimpleBench": "SimpleBench",
+        "LiveBench": "LiveBench",
+        "Cockpit": "Cockpit 原创",
+        "Manual": "人工对比"
+      },
+      "cases": {
+        "ifeval1075": "JSON 输出",
+        "ifeval102": "列表约束",
+        "ifeval1005": "占位符",
+        "ifeval1001": "禁用逗号",
+        "simple1": "常识·冰块融化",
+        "simple2": "常识·运动时序",
+        "simple4": "逻辑·说谎者",
+        "simple8": "推理·数量守恒",
+        "livezebra2": "斑马谜题·2人",
+        "livezebra5": "斑马谜题·5人",
+        "livetriangle": "三角形切割",
+        "livesquare": "正方形切割",
+        "cockpitMathExactV1": "数学·精确概率",
+        "cockpitCodeTraceV1": "代码·边界追踪",
+        "cockpitContextLedgerV1": "长文·事件账本",
+        "cockpitMultiStepV1": "推理·依赖规划",
+        "animation": "鹈鹕动画",
+        "candy": "糖果推理",
+        "custom": "自定义"
+      },
+      "gradeRules": {
+        "jsonFields": "精确 JSON 答案",
+        "json": "有效 JSON",
+        "noComma": "无英文逗号",
+        "bullets": "恰好 {count} 项列表",
+        "placeholders": "至少 {count} 个占位符",
+        "choice": "最终选项",
+        "boldInteger": "最终加粗整数",
+        "solution": "逐项答案"
+      },
+      "grading": {
+        "formatPassed": "格式符合",
+        "formatFailed": "格式不符",
+        "answerPassed": "答案正确",
+        "answerPartial": "答案部分正确",
+        "answerFailed": "答案不符",
+        "answerUnavailable": "答案未判定",
+        "formatOnly": "仅检查格式，内容需人工评估。",
+        "answerScope": "仅核对最终答案，不自动验证推理过程；代码题核对执行结果，不执行生成代码。",
+        "checkPassed": "符合",
+        "checkFailed": "不符",
+        "passed": "通过",
+        "failed": "未通过",
+        "partial": "部分通过",
+        "invalid": "格式不符",
+        "tooLong": "回复过长，未判分",
+        "manual": "人工对比",
+        "expected": "参考：{value}",
+        "actual": "实际：{value}"
+      },
+      "verdict": {
+        "excellent": "优秀",
+        "good": "良好",
+        "average": "一般",
+        "weak": "较弱",
+        "poor": "较差",
+        "manual_only": "人工题",
+        "unavailable": "不可用",
+        "neutral": "待判定"
+      },
+      "card": {
+        "aggregate": "综合判定",
+        "checks": "{passed}/{total} 项",
+        "completed": "完成 {completed}/{total} 题",
+        "passedCases": "通过 {count} 题",
+        "partialCases": "部分通过 {count} 题",
+        "failedCases": "未达标 {count} 题",
+        "manualCases": "人工题 {count} 道",
+        "format": "格式",
+        "answer": "答案",
+        "categories": "分类结果",
+        "casesTitle": "题目明细",
+        "expandAllChecks": "展开全部判分",
+        "collapseChecks": "收起判分",
+        "moreChecks": "还有 {count} 项判分，展开查看全部",
+        "manualHint": "本题为人工对比题，不计入自动判定，请人工评估回复质量。",
+        "reply": "原始回复",
+        "noReply": "无回复内容",
+        "prompt": "题目",
+        "reference": "参考",
+        "responseModel": "返回模型：{model}",
+        "usage": "{input} 输入 / {output} 输出 tokens",
+        "noScore": "未产生判分结果",
+        "failed": "请求失败"
+      },
+      "history": {
+        "title": "能力评测记录",
+        "description": "保存最近 30 个能力评测批次，可回看各分类与逐题判分。",
+        "items": "{count} 个账号",
+        "cases": "{count} 道题",
+        "empty": "完成一次能力评测后会显示在这里。"
+      },
+      "licenseLabel": "许可与署名"
     },
     "history": {
       "title": "测试记录",
@@ -2023,7 +2145,9 @@
       "clear": "清空记录",
       "clearConfirm": "确定清空全部测试记录？该操作不可撤销。",
       "clearFailed": "清空测试记录失败",
-      "cleared": "测试记录已清空"
+      "cleared": "测试记录已清空",
+      "tabFingerprint": "模型指纹记录",
+      "tabCapability": "能力评测记录"
     }
   }
 }

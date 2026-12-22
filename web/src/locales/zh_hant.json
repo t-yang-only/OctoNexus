@@ -1861,7 +1861,7 @@
   "accountTest": {
     "header": {
       "fingerprintSetup": "模型指紋測試",
-      "capabilitySetup": "能力測智",
+      "capabilitySetup": "能力評測",
       "history": "測試記錄"
     },
     "actions": {
@@ -1875,7 +1875,7 @@
     },
     "description": {
       "fingerprint": "基於 Dubias 三輪隨機數字輸出偏好識別底層模型。支援在同一批次中混合對比多個渠道與憑據。",
-      "capability": "向所選渠道憑據發送一次最小模型請求，檢查可用性與回應延遲。"
+      "capability": "同題並行評測所選帳號。涵蓋 Cockpit Tools 完整固定題庫（IFEval、SimpleBench、LiveBench、Cockpit 原創）及人工對比題，本地嚴格判分並聚合為帳號/模型能力判定（非官方榜單）。"
     },
     "reference": {
       "title": "Dubias 參考庫",
@@ -1919,19 +1919,20 @@
     },
     "start": {
       "fingerprint": "開始指紋測試",
-      "capability": "開始能力測智",
+      "capability": "開始能力評測",
       "summaryFingerprint": "已選 {count} 個帳號 · 每帳號 3 輪隨機挑戰",
-      "summaryCapability": "已選 {count} 個帳號 · 發送最小探測請求"
+      "summaryCapability": "已選 {accounts} 個帳號 · {cases} 道題 · 共 {requests} 次請求"
     },
     "results": {
       "titleFingerprint": "模型指紋結果",
-      "titleCapability": "能力測智結果",
+      "titleCapability": "能力評測結果",
       "progress": "正在測試 {done}/{total}",
       "summary": "共 {total} 個帳號 · 完成 {completed} · 失敗 {failed}",
       "matched": "匹配 {count}",
       "failedCount": "失敗 {count}",
       "cancelledCount": "取消 {count}",
-      "capabilityHint": "能力測智僅檢查目前可用性與延遲，不寫入測試記錄。"
+      "capabilityHint": "固定題庫按 Cockpit Tools 嚴格規則本地判分，格式與答案分別統計；綜合判定僅供參考，不等同官方榜單。",
+      "avgScore": "平均分 {score}"
     },
     "card": {
       "requested": "請求模型",
@@ -2007,7 +2008,128 @@
       "latency": "延遲",
       "statusCode": "狀態碼",
       "protocol": "協議",
-      "checkedAt": "探測時間"
+      "checkedAt": "探測時間",
+      "catalogTitle": "能力評測題庫",
+      "catalogHint": "按分類選擇題目；預設選中 Cockpit Tools 可選套件（8 題），可切換完整題庫（16 題）或人工對比題。格式與答案分別判分，聚合為帳號/模型能力判定，不等同官方榜單。",
+      "selectedCount": "已選 {selected}/{total} 題",
+      "presetDefault": "Cockpit 必測 (8)",
+      "presetFull": "完整題庫 (16)",
+      "presetClear": "清空",
+      "catalogLoading": "正在載入能力題庫…",
+      "catalogUnavailable": "能力題庫暫不可用",
+      "suiteHint": "勾選本類題目，或單獨選擇需要的測試題。",
+      "selectSuite": "全選本類",
+      "clearSuite": "取消本類",
+      "legacy": "歷史題目",
+      "manualBadge": "人工對比",
+      "showDetails": "查看題目與評分規則",
+      "promptLabel": "提示詞",
+      "referenceLabel": "參考解法",
+      "customPlaceholder": "輸入自訂題目，將與其他帳號同題對比並人工評估…",
+      "customRequired": "已選自訂題，請填寫題目內容。",
+      "candyReference": "21 顆：先取 12 顆五角星，再取 9 顆圓形。五角星必含蘋果和桃子，圓形必含蘋果或桃子。20 顆不能保證。可選形狀、不可選口味。",
+      "runningHint": "正在按所選題庫並發請求上游模型，完成後自動本地判分並聚合。",
+      "suites": {
+        "IFEval": "IFEval",
+        "SimpleBench": "SimpleBench",
+        "LiveBench": "LiveBench",
+        "Cockpit": "Cockpit 原創",
+        "Manual": "人工對比"
+      },
+      "cases": {
+        "ifeval1075": "JSON 輸出",
+        "ifeval102": "列表約束",
+        "ifeval1005": "佔位符",
+        "ifeval1001": "禁用逗號",
+        "simple1": "常識·冰塊融化",
+        "simple2": "常識·運動時序",
+        "simple4": "邏輯·說謊者",
+        "simple8": "推理·數量守恆",
+        "livezebra2": "斑馬謎題·2人",
+        "livezebra5": "斑馬謎題·5人",
+        "livetriangle": "三角形切割",
+        "livesquare": "正方形切割",
+        "cockpitMathExactV1": "數學·精確機率",
+        "cockpitCodeTraceV1": "程式·邊界追蹤",
+        "cockpitContextLedgerV1": "長文·事件帳本",
+        "cockpitMultiStepV1": "推理·依賴規劃",
+        "animation": "鵜鶘動畫",
+        "candy": "糖果推理",
+        "custom": "自訂"
+      },
+      "gradeRules": {
+        "jsonFields": "精確 JSON 答案",
+        "json": "有效 JSON",
+        "noComma": "無英文逗號",
+        "bullets": "恰好 {count} 項列表",
+        "placeholders": "至少 {count} 個佔位符",
+        "choice": "最終選項",
+        "boldInteger": "最終加粗整數",
+        "solution": "逐項答案"
+      },
+      "grading": {
+        "formatPassed": "格式符合",
+        "formatFailed": "格式不符",
+        "answerPassed": "答案正確",
+        "answerPartial": "答案部分正確",
+        "answerFailed": "答案不符",
+        "answerUnavailable": "答案未判定",
+        "formatOnly": "僅檢查格式，內容需人工評估。",
+        "answerScope": "僅核對最終答案，不自動驗證推理過程；程式題核對執行結果，不執行生成程式碼。",
+        "checkPassed": "符合",
+        "checkFailed": "不符",
+        "passed": "通過",
+        "failed": "未通過",
+        "partial": "部分通過",
+        "invalid": "格式不符",
+        "tooLong": "回覆過長，未判分",
+        "manual": "人工對比",
+        "expected": "參考：{value}",
+        "actual": "實際：{value}"
+      },
+      "verdict": {
+        "excellent": "優秀",
+        "good": "良好",
+        "average": "一般",
+        "weak": "較弱",
+        "poor": "較差",
+        "manual_only": "人工題",
+        "unavailable": "不可用",
+        "neutral": "待判定"
+      },
+      "card": {
+        "aggregate": "綜合判定",
+        "checks": "{passed}/{total} 項",
+        "completed": "完成 {completed}/{total} 題",
+        "passedCases": "通過 {count} 題",
+        "partialCases": "部分通過 {count} 題",
+        "failedCases": "未達標 {count} 題",
+        "manualCases": "人工題 {count} 道",
+        "format": "格式",
+        "answer": "答案",
+        "categories": "分類結果",
+        "casesTitle": "題目明細",
+        "expandAllChecks": "展開全部判分",
+        "collapseChecks": "收起判分",
+        "moreChecks": "還有 {count} 項判分，展開查看全部",
+        "manualHint": "本題為人工對比題，不計入自動判定，請人工評估回覆品質。",
+        "reply": "原始回覆",
+        "noReply": "無回覆內容",
+        "prompt": "題目",
+        "reference": "參考",
+        "responseModel": "回傳模型：{model}",
+        "usage": "{input} 輸入 / {output} 輸出 tokens",
+        "noScore": "未產生判分結果",
+        "failed": "請求失敗"
+      },
+      "history": {
+        "title": "能力評測記錄",
+        "description": "儲存最近 30 個能力評測批次，可回看各分類與逐題判分。",
+        "items": "{count} 個帳號",
+        "cases": "{count} 道題",
+        "empty": "完成一次能力評測後會顯示在這裡。"
+      },
+      "licenseLabel": "授權與署名"
     },
     "history": {
       "title": "測試記錄",
@@ -2023,7 +2145,9 @@
       "clear": "清空記錄",
       "clearConfirm": "確定清空全部測試記錄？此操作不可復原。",
       "clearFailed": "清空測試記錄失敗",
-      "cleared": "測試記錄已清空"
+      "cleared": "測試記錄已清空",
+      "tabFingerprint": "模型指紋記錄",
+      "tabCapability": "能力評測記錄"
     }
   }
 }

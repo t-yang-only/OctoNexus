@@ -1861,7 +1861,7 @@
   "accountTest": {
     "header": {
       "fingerprintSetup": "Model fingerprint test",
-      "capabilitySetup": "Capability test",
+      "capabilitySetup": "Capability benchmark",
       "history": "Test records"
     },
     "actions": {
@@ -1875,7 +1875,7 @@
     },
     "description": {
       "fingerprint": "Identifies the underlying model from Dubias three-round random number output preferences. Supports mixed comparison across multiple channels and credentials in one batch.",
-      "capability": "Sends one minimal model request through the selected channel credentials to check availability and response latency."
+      "capability": "Compare accounts on the same prompts in parallel. Covers the full Cockpit Tools fixed benchmark bank (IFEval, SimpleBench, LiveBench, Cockpit originals) and manual comparison cases, with local strict grading and an aggregate account/model capability verdict (not an official leaderboard)."
     },
     "reference": {
       "title": "Dubias reference bank",
@@ -1919,19 +1919,20 @@
     },
     "start": {
       "fingerprint": "Start fingerprint test",
-      "capability": "Start capability test",
+      "capability": "Start capability benchmark",
       "summaryFingerprint": "{count} accounts selected · 3 random challenges each",
-      "summaryCapability": "{count} accounts selected · send minimal probe"
+      "summaryCapability": "{accounts} accounts · {cases} cases · {requests} requests"
     },
     "results": {
       "titleFingerprint": "Model fingerprint results",
-      "titleCapability": "Capability results",
+      "titleCapability": "Capability benchmark results",
       "progress": "Testing {done}/{total}",
       "summary": "{total} accounts · {completed} completed · {failed} failed",
       "matched": "Matched {count}",
       "failedCount": "Failed {count}",
       "cancelledCount": "Cancelled {count}",
-      "capabilityHint": "Capability tests only check current availability and latency and are not saved to history."
+      "capabilityHint": "Fixed cases are graded locally with Cockpit Tools strict rules; format and answers are counted separately. Aggregate verdicts are for comparison only and are not official leaderboard results.",
+      "avgScore": "Avg score {score}"
     },
     "card": {
       "requested": "Requested",
@@ -2007,7 +2008,128 @@
       "latency": "Latency",
       "statusCode": "Status",
       "protocol": "Protocol",
-      "checkedAt": "Checked at"
+      "checkedAt": "Checked at",
+      "catalogTitle": "Capability benchmark catalog",
+      "catalogHint": "Pick cases by category. Defaults to Cockpit Tools' selectable suite (8 cases); switch to the full bank (16) or manual comparison prompts. Format and answers are graded separately; the aggregate verdict is for comparison and is not an official leaderboard result.",
+      "selectedCount": "{selected}/{total} cases selected",
+      "presetDefault": "Cockpit suite (8)",
+      "presetFull": "Full bank (16)",
+      "presetClear": "Clear",
+      "catalogLoading": "Loading capability catalog…",
+      "catalogUnavailable": "Capability catalog is unavailable",
+      "suiteHint": "Check cases in this suite, or pick individual tests.",
+      "selectSuite": "Select suite",
+      "clearSuite": "Clear suite",
+      "legacy": "Legacy case",
+      "manualBadge": "Manual",
+      "showDetails": "View prompt and rubric",
+      "promptLabel": "Prompt",
+      "referenceLabel": "Reference solution",
+      "customPlaceholder": "Enter a custom prompt to compare accounts and review manually…",
+      "customRequired": "Custom case is selected; enter the prompt.",
+      "candyReference": "21 candies: take 12 stars, then 9 circles. The stars must include apple and peach; the circles must include apple or peach. 20 cannot guarantee success. Shapes can be chosen, flavors cannot.",
+      "runningHint": "Running the selected capability cases against the upstream model; local grading and aggregation will follow.",
+      "suites": {
+        "IFEval": "IFEval",
+        "SimpleBench": "SimpleBench",
+        "LiveBench": "LiveBench",
+        "Cockpit": "Cockpit original",
+        "Manual": "Manual comparison"
+      },
+      "cases": {
+        "ifeval1075": "JSON output",
+        "ifeval102": "Bullet count",
+        "ifeval1005": "Placeholders",
+        "ifeval1001": "No commas",
+        "simple1": "Common sense · melting ice",
+        "simple2": "Common sense · motion timing",
+        "simple4": "Logic · liars",
+        "simple8": "Reasoning · quantity conservation",
+        "livezebra2": "Zebra · 2 people",
+        "livezebra5": "Zebra · 5 people",
+        "livetriangle": "Triangle cuts",
+        "livesquare": "Square cuts",
+        "cockpitMathExactV1": "Math · exact probability",
+        "cockpitCodeTraceV1": "Code · edge-case tracing",
+        "cockpitContextLedgerV1": "Long context · event ledger",
+        "cockpitMultiStepV1": "Reasoning · dependencies",
+        "animation": "Pelican animation",
+        "candy": "Candy reasoning",
+        "custom": "Custom"
+      },
+      "gradeRules": {
+        "jsonFields": "Exact JSON answers",
+        "json": "Valid JSON",
+        "noComma": "No ASCII commas",
+        "bullets": "Exactly {count} bullets",
+        "placeholders": "At least {count} placeholders",
+        "choice": "Final option",
+        "boldInteger": "Final bold integer",
+        "solution": "Individual answers"
+      },
+      "grading": {
+        "formatPassed": "Format valid",
+        "formatFailed": "Format invalid",
+        "answerPassed": "Answer correct",
+        "answerPartial": "Answer partly correct",
+        "answerFailed": "Answer incorrect",
+        "answerUnavailable": "Answer ungraded",
+        "formatOnly": "Format only; review the content manually.",
+        "answerScope": "Only final answers are checked, not the reasoning. Code cases check execution results without running generated code.",
+        "checkPassed": "Met",
+        "checkFailed": "Not met",
+        "passed": "Pass",
+        "failed": "Fail",
+        "partial": "Partial",
+        "invalid": "Invalid format",
+        "tooLong": "Reply too long; ungraded",
+        "manual": "Manual review",
+        "expected": "Expected: {value}",
+        "actual": "Actual: {value}"
+      },
+      "verdict": {
+        "excellent": "Excellent",
+        "good": "Good",
+        "average": "Average",
+        "weak": "Weak",
+        "poor": "Poor",
+        "manual_only": "Manual only",
+        "unavailable": "Unavailable",
+        "neutral": "Pending"
+      },
+      "card": {
+        "aggregate": "Aggregate verdict",
+        "checks": "{passed}/{total} checks",
+        "completed": "{completed}/{total} cases completed",
+        "passedCases": "{count} passed",
+        "partialCases": "{count} partial",
+        "failedCases": "{count} failed",
+        "manualCases": "{count} manual",
+        "format": "Format",
+        "answer": "Answer",
+        "categories": "Category results",
+        "casesTitle": "Case details",
+        "expandAllChecks": "Expand all checks",
+        "collapseChecks": "Collapse checks",
+        "moreChecks": "{count} more checks; expand to view all",
+        "manualHint": "Manual comparison case: not included in the aggregate verdict; review the reply manually.",
+        "reply": "Raw reply",
+        "noReply": "No reply content",
+        "prompt": "Prompt",
+        "reference": "Reference",
+        "responseModel": "Response model: {model}",
+        "usage": "{input} input / {output} output tokens",
+        "noScore": "No score produced",
+        "failed": "Request failed"
+      },
+      "history": {
+        "title": "Capability test records",
+        "description": "Keeps the latest 30 capability batches so category and per-case scores can be reviewed.",
+        "items": "{count} accounts",
+        "cases": "{count} cases",
+        "empty": "Completed capability benchmarks will appear here."
+      },
+      "licenseLabel": "Licenses & credits"
     },
     "history": {
       "title": "Test records",
@@ -2023,7 +2145,9 @@
       "clear": "Clear records",
       "clearConfirm": "Clear all test records? This cannot be undone.",
       "clearFailed": "Failed to clear test records",
-      "cleared": "Test records cleared"
+      "cleared": "Test records cleared",
+      "tabFingerprint": "Model fingerprint records",
+      "tabCapability": "Capability records"
     }
   }
 }

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+    BookOpenCheck,
     Check,
     Database,
     Fingerprint,
@@ -10,7 +11,12 @@ import {
     X,
 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import type { AccountTestTarget, FingerprintStatus } from '@/api/account-test';
+import type {
+    AccountTestTarget,
+    CapabilityCatalog,
+    CapabilityCatalogCase,
+    FingerprintStatus,
+} from '@/api/account-test';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,6 +26,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import {
     accountKey,
+    CAPABILITY_SUITE_ORDER,
+    capabilitySuiteTone,
     formatDateOnly,
     protocolBadges,
     type TestMode,
@@ -47,6 +55,12 @@ export function SetupView({
     statusLoading,
     refreshing,
     onRefreshStatus,
+    catalog,
+    catalogLoading,
+    selectedCases,
+    onCaseSelectionChange,
+    customPrompt,
+    onCustomPromptChange,
     onStart,
 }: {
     mode: TestMode;
@@ -68,10 +82,17 @@ export function SetupView({
     statusLoading: boolean;
     refreshing: boolean;
     onRefreshStatus: () => void;
+    catalog?: CapabilityCatalog;
+    catalogLoading: boolean;
+    selectedCases: Set<string>;
+    onCaseSelectionChange: (next: Set<string>) => void;
+    customPrompt: string;
+    onCustomPromptChange: (value: string) => void;
     onStart: () => void;
 }) {
     const t = useTranslations('accountTest');
     const [search, setSearch] = useState('');
+    const [activeSuite, setActiveSuite] = useState('IFEval');
     const availableEligible = useMemo(
         () => eligibleAccounts.filter((account) => account.available),
         [eligibleAccounts],
@@ -88,8 +109,46 @@ export function SetupView({
     );
     const selectedCount = availableEligible.filter((account) => selectedAccounts.has(accountKey(account))).length;
     const allSelected = availableEligible.length > 0 && selectedCount === availableEligible.length;
-    const canStart = selectedCount > 0 && selectedModel.trim() !== '';
+    const catalogCases = catalog?.cases ?? [];
+    const suites = useMemo(() => {
+        const grouped = new Map<string, CapabilityCatalogCase[]>();
+        for (const entry of catalogCases) {
+            const list = grouped.get(entry.suite) ?? [];
+            list.push(entry);
+            grouped.set(entry.suite, list);
+        }
+        const order = new Map<string, number>(CAPABILITY_SUITE_ORDER.map((suite, index) => [suite, index]));
+        return [...grouped.entries()].sort(
+            ([a], [b]) => (order.get(a) ?? 99) - (order.get(b) ?? 99) || a.localeCompare(b),
+        );
+    }, [catalogCases]);
+    const effectiveSuite = suites.some(([suite]) => suite === activeSuite) ? activeSuite : (suites[0]?.[0] ?? 'IFEval');
+    const activeCases = suites.find(([suite]) => suite === effectiveSuite)?.[1] ?? [];
+    const customCaseSelected = selectedCases.has('custom');
+    const hasValidCases =
+        mode === 'fingerprint'
+            ? true
+            : selectedCases.size > 0 && (!customCaseSelected || customPrompt.trim() !== '');
+    const canStart = selectedCount > 0 && selectedModel.trim() !== '' && hasValidCases;
     const dateLabel = status?.built_at ? formatDateOnly(status.built_at) : '';
+
+    const toggleCase = (id: string, checked: boolean) => {
+        const next = new Set(selectedCases);
+        if (checked) next.add(id);
+        else next.delete(id);
+        onCaseSelectionChange(next);
+    };
+
+    const toggleSuite = (cases: CapabilityCatalogCase[]) => {
+        const ids = cases.map((entry) => entry.id);
+        const allSuiteSelected = ids.length > 0 && ids.every((id) => selectedCases.has(id));
+        const next = new Set(selectedCases);
+        ids.forEach((id) => {
+            if (allSuiteSelected) next.delete(id);
+            else next.add(id);
+        });
+        onCaseSelectionChange(next);
+    };
 
     return (
         <div className="space-y-4">
@@ -161,7 +220,243 @@ export function SetupView({
                         {status?.ready ? t('reference.refresh') : t('reference.download')}
                     </Button>
                 </section>
-            ) : null}
+            ) : (
+                <section className="space-y-3 rounded-3xl border border-border/70 bg-card/65 p-4 shadow-2xs">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex min-w-0 items-start gap-3">
+                            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+                                <BookOpenCheck className="size-5" />
+                            </span>
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className="text-sm font-semibold">{t('capability.catalogTitle')}</h2>
+                                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                                        {t('capability.selectedCount', {
+                                            selected: selectedCases.size,
+                                            total: catalogCases.length,
+                                        })}
+                                    </span>
+                                </div>
+                                <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
+                                    {t('capability.catalogHint')}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 rounded-xl px-2.5 text-xs"
+                                disabled={!catalog || catalogLoading}
+                                onClick={() => onCaseSelectionChange(new Set(catalog?.default_case_ids ?? []))}
+                            >
+                                {t('capability.presetDefault')}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 rounded-xl px-2.5 text-xs"
+                                disabled={!catalog || catalogLoading}
+                                onClick={() => onCaseSelectionChange(new Set(catalog?.full_case_ids ?? []))}
+                            >
+                                {t('capability.presetFull')}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 rounded-xl px-2.5 text-xs"
+                                disabled={selectedCases.size === 0}
+                                onClick={() => onCaseSelectionChange(new Set())}
+                            >
+                                {t('capability.presetClear')}
+                            </Button>
+                        </div>
+                    </div>
+
+                    {catalogLoading ? (
+                        <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-border/70 py-10 text-sm text-muted-foreground">
+                            <Loader2 className="size-4 animate-spin" />
+                            {t('capability.catalogLoading')}
+                        </div>
+                    ) : catalogCases.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-border/70 px-4 py-8 text-center text-sm text-muted-foreground">
+                            {t('capability.catalogUnavailable')}
+                        </div>
+                    ) : (
+                        <>
+                            <div className="flex flex-wrap gap-1.5">
+                                {suites.map(([suite, cases]) => {
+                                    const selectedInSuite = cases.filter((entry) => selectedCases.has(entry.id)).length;
+                                    const active = suite === effectiveSuite;
+                                    return (
+                                        <button
+                                            key={suite}
+                                            type="button"
+                                            onClick={() => setActiveSuite(suite)}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all',
+                                                active
+                                                    ? 'border-primary/45 bg-primary/10 text-foreground'
+                                                    : 'border-border/65 bg-background/35 text-muted-foreground hover:border-primary/30 hover:text-foreground',
+                                            )}
+                                        >
+                                            {t(`capability.suites.${suite}`)}
+                                            <span className="text-[10px] tabular-nums opacity-75">
+                                                {selectedInSuite}/{cases.length}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className={cn('rounded-full border px-2 py-0.5 text-[10px] font-medium', capabilitySuiteTone(effectiveSuite))}>
+                                        {t(`capability.suites.${effectiveSuite}`)}
+                                    </span>
+                                    <span className="text-[11px] text-muted-foreground">
+                                        {t('capability.suiteHint')}
+                                    </span>
+                                </div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 rounded-lg px-2.5 text-[11px]"
+                                    onClick={() => toggleSuite(activeCases)}
+                                >
+                                    {activeCases.length > 0 && activeCases.every((entry) => selectedCases.has(entry.id))
+                                        ? t('capability.clearSuite')
+                                        : t('capability.selectSuite')}
+                                </Button>
+                            </div>
+
+                            <div className="grid gap-2 sm:grid-cols-2">
+                                {activeCases.map((entry) => {
+                                    const checked = selectedCases.has(entry.id);
+                                    const isManual = entry.grader === 'manual' || entry.rules.length === 0;
+                                    const ruleSummary = isManual
+                                        ? t('capability.manualBadge')
+                                        : entry.rules
+                                              .map((rule) => t(`capability.gradeRules.${rule.kind}`, { count: rule.count ?? 0 }))
+                                              .join(' · ');
+                                    return (
+                                        <div
+                                            key={entry.id}
+                                            className={cn(
+                                                'rounded-2xl border transition-all',
+                                                checked
+                                                    ? 'border-primary/45 bg-primary/8 shadow-[0_0_0_1px_var(--primary-glow)]'
+                                                    : 'border-border/70 bg-background/35 hover:border-primary/30',
+                                            )}
+                                        >
+                                            <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5">
+                                                <Checkbox
+                                                    checked={checked}
+                                                    onCheckedChange={(value) => toggleCase(entry.id, value === true)}
+                                                    className="mt-0.5"
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="text-xs font-semibold">
+                                                            {t(`capability.cases.${entry.id}`)}
+                                                        </span>
+                                                        {entry.legacy ? (
+                                                            <span className="rounded-full border border-border/70 bg-muted/35 px-1.5 py-0.5 text-[9px] text-muted-foreground">
+                                                                {t('capability.legacy')}
+                                                            </span>
+                                                        ) : null}
+                                                        {isManual ? (
+                                                            <span className="rounded-full border border-border/70 bg-muted/35 px-1.5 py-0.5 text-[9px] text-muted-foreground">
+                                                                {t('capability.manualBadge')}
+                                                            </span>
+                                                        ) : null}
+                                                    </div>
+                                                    <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                                        {ruleSummary}
+                                                    </div>
+                                                </div>
+                                            </label>
+                                            {entry.custom ? (
+                                                checked ? (
+                                                    <div className="border-t border-border/50 px-3 py-2.5">
+                                                        <textarea
+                                                            value={customPrompt}
+                                                            onChange={(event) => onCustomPromptChange(event.target.value)}
+                                                            rows={3}
+                                                            maxLength={100000}
+                                                            placeholder={t('capability.customPlaceholder')}
+                                                            className="w-full resize-y rounded-xl border border-input bg-background/60 px-2.5 py-2 text-xs outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 dark:bg-white/[0.04]"
+                                                        />
+                                                        {customPrompt.trim() === '' ? (
+                                                            <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-300">
+                                                                {t('capability.customRequired')}
+                                                            </p>
+                                                        ) : null}
+                                                    </div>
+                                                ) : null
+                                            ) : (
+                                                <details className="border-t border-border/50 px-3 py-2 text-[11px] text-muted-foreground">
+                                                    <summary className="cursor-pointer select-none font-medium hover:text-foreground">
+                                                        {t('capability.showDetails')}
+                                                    </summary>
+                                                    <div className="mt-2 space-y-2">
+                                                        <div>
+                                                            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                                                                {t('capability.promptLabel')}
+                                                            </div>
+                                                            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/40 p-2 font-sans text-[11px] leading-relaxed text-foreground/80">
+                                                                {entry.prompt}
+                                                            </pre>
+                                                        </div>
+                                                        {entry.id === 'candy' ? (
+                                                            <div>
+                                                                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                                                                    {t('capability.referenceLabel')}
+                                                                </div>
+                                                                <p className="rounded-xl bg-muted/40 p-2 text-[11px] leading-relaxed">
+                                                                    {t('capability.candyReference')}
+                                                                </p>
+                                                            </div>
+                                                        ) : entry.reference ? (
+                                                            <div>
+                                                                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                                                                    {t('capability.referenceLabel')}
+                                                                </div>
+                                                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/40 p-2 font-sans text-[11px] leading-relaxed text-foreground/80">
+                                                                    {entry.reference}
+                                                                </pre>
+                                                            </div>
+                                                        ) : null}
+                                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground/80">
+                                                            <span>{entry.suite} · {entry.source_id || entry.id}</span>
+                                                            <span>· {entry.release || '—'}</span>
+                                                            <span>· {entry.grader_version}</span>
+                                                        </div>
+                                                        {entry.suite !== 'Cockpit' && entry.suite !== 'Manual' && catalog?.notices?.[entry.suite] ? (
+                                                            <details className="rounded-xl border border-border/50 bg-muted/25 px-2.5 py-2">
+                                                                <summary className="cursor-pointer select-none text-[10px] font-medium text-muted-foreground hover:text-foreground">
+                                                                    {t('capability.licenseLabel')}
+                                                                </summary>
+                                                                <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-sans text-[10px] leading-relaxed text-muted-foreground">
+                                                                    {catalog.notices[entry.suite]}
+                                                                </pre>
+                                                            </details>
+                                                        ) : null}
+                                                    </div>
+                                                </details>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+                </section>
+            )}
 
             <section className="grid gap-3 rounded-3xl border border-border/70 bg-card/65 p-4 shadow-2xs md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.7fr)]">
                 <div className="space-y-1.5">
@@ -347,7 +642,13 @@ export function SetupView({
 
             <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/90 px-4 py-3 shadow-lg backdrop-blur-xl">
                 <div className="text-xs text-muted-foreground">
-                    {mode === 'fingerprint' ? t('start.summaryFingerprint', { count: selectedCount }) : t('start.summaryCapability', { count: selectedCount })}
+                    {mode === 'fingerprint'
+                        ? t('start.summaryFingerprint', { count: selectedCount })
+                        : t('start.summaryCapability', {
+                              accounts: selectedCount,
+                              cases: selectedCases.size,
+                              requests: selectedCount * selectedCases.size,
+                          })}
                 </div>
                 <Button
                     type="button"

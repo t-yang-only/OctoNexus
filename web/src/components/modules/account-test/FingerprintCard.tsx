@@ -152,7 +152,7 @@ function SampleRow({
     );
 }
 
-export function RunningCard({ item, t }: { item: RunItem; t: TFunction }) {
+export function RunningCard({ item, t, hintKey }: { item: RunItem; t: TFunction; hintKey?: string }) {
     return (
         <div className="rounded-3xl border border-border/70 bg-card/80 p-4 text-card-foreground shadow-2xs sm:p-5">
             <div className="flex items-start justify-between gap-3">
@@ -181,7 +181,7 @@ export function RunningCard({ item, t }: { item: RunItem; t: TFunction }) {
                     <div className="relative h-1.5 overflow-hidden rounded-full bg-primary/15">
                         <div className="absolute inset-y-0 left-0 w-1/3 animate-pulse rounded-full bg-primary/70" />
                     </div>
-                    <p className="text-[11px] text-muted-foreground">{t('card.runningHint')}</p>
+                    <p className="text-[11px] text-muted-foreground">{t(hintKey ?? 'card.runningHint')}</p>
                 </div>
             ) : (
                 <p className="mt-3 text-[11px] text-muted-foreground">{t('card.queuedHint')}</p>
