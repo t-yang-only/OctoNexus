@@ -42,6 +42,7 @@
   "navbar": {
     "home": "主页",
     "status": "渠道监控",
+    "account-test": "账号测智",
     "monitor": "监控",
     "channel": "渠道",
     "group": "分组",
@@ -1855,6 +1856,174 @@
       "confirmDeleteTitle": "删除订阅",
       "confirmDeleteDesc": "确定删除「{name}」？",
       "confirmDeleteReferenced": "「{name}」正被 {channels} 个渠道与 {keys} 个 Key 使用，确定删除？"
+    }
+  },
+  "accountTest": {
+    "header": {
+      "fingerprintSetup": "模型指纹测试",
+      "capabilitySetup": "能力测智",
+      "history": "测试记录"
+    },
+    "actions": {
+      "cancel": "取消测试",
+      "newTest": "新建测试",
+      "history": "测试记录"
+    },
+    "mode": {
+      "capability": "能力测智",
+      "fingerprint": "模型指纹"
+    },
+    "description": {
+      "fingerprint": "基于 Dubias 三轮随机数字输出偏好识别底层模型。支持在同一批次中混合对比多个渠道与凭据。",
+      "capability": "向所选渠道凭据发送一次最小模型请求，检查可用性与响应延迟。"
+    },
+    "reference": {
+      "title": "Dubias 参考库",
+      "loading": "正在读取参考库状态…",
+      "ready": "{models} 个参考模型 · 更新于 {date}",
+      "missing": "尚未下载（约 7.5 MB，首次运行自动下载）",
+      "stale": "可检查更新",
+      "refresh": "检查更新",
+      "download": "下载参考库",
+      "downloadFailed": "参考库下载失败",
+      "refreshWarning": "检查更新完成，但存在警告",
+      "refreshed": "参考库已是最新版本"
+    },
+    "form": {
+      "model": "模型",
+      "modelPlaceholder": "选择测试模型",
+      "loadingModels": "加载模型…",
+      "effort": "思考强度",
+      "concurrency": "并发数"
+    },
+    "effort": {
+      "default": "默认（不发送）",
+      "minimal": "极低 (minimal)",
+      "low": "低 (low)",
+      "medium": "中 (medium)",
+      "high": "高 (high)",
+      "xhigh": "超高 (xhigh)",
+      "none": "关闭思考 (none)"
+    },
+    "accounts": {
+      "title": "测试账号",
+      "hint": "同一批次内按并发数并行测试。",
+      "searchPlaceholder": "搜索渠道或凭据",
+      "clearSearch": "清除搜索",
+      "selectAll": "全选",
+      "unselectAll": "取消全选",
+      "loading": "正在加载渠道凭据…",
+      "empty": "当前模型下没有可测试的渠道凭据",
+      "noModel": "请先选择测试模型",
+      "unavailable": "不可用"
+    },
+    "start": {
+      "fingerprint": "开始指纹测试",
+      "capability": "开始能力测智",
+      "summaryFingerprint": "已选 {count} 个账号 · 每账号 3 轮随机挑战",
+      "summaryCapability": "已选 {count} 个账号 · 发送最小探测请求"
+    },
+    "results": {
+      "titleFingerprint": "模型指纹结果",
+      "titleCapability": "能力测智结果",
+      "progress": "正在测试 {done}/{total}",
+      "summary": "共 {total} 个账号 · 完成 {completed} · 失败 {failed}",
+      "matched": "匹配 {count}",
+      "failedCount": "失败 {count}",
+      "cancelledCount": "取消 {count}",
+      "capabilityHint": "能力测智仅检查当前可用性与延迟，不写入测试记录。"
+    },
+    "card": {
+      "requested": "请求模型",
+      "returned": "返回模型",
+      "status": {
+        "queued": "排队中",
+        "running": "测试中",
+        "completed": "已完成",
+        "failed": "失败",
+        "cancelled": "已取消"
+      },
+      "runningHint": "正在并行发送 3 轮随机数字挑战，完成后自动分析模型指纹。",
+      "queuedHint": "等待并发槽位空闲后开始。",
+      "failed": "测试失败",
+      "cancelled": "已取消",
+      "retry": "重测",
+      "prediction": "预测模型",
+      "family": "所属家族：{family}",
+      "candidates": "候选模型",
+      "showAll": "展开全部 {count} 个",
+      "showLess": "收起",
+      "probUnavailable": "概率不可用",
+      "probabilityHint": "参考库内闭集相对概率",
+      "probabilityUnavailableHint": "未获得参考库校准概率",
+      "sequencePassed": "序列通过",
+      "notModelHint": "输出序列不像模型采样，无法判定底层模型。",
+      "unscorableHint": "有效样本不足，无法评分。",
+      "referenceMeta": "Dubias 参考库：{count} 个模型 · 更新于 {date}",
+      "verdict": {
+        "neutral": "待判定",
+        "match": "匹配",
+        "same_family": "同家族",
+        "mismatch": "不匹配",
+        "low_confidence": "低置信度",
+        "unlisted": "未收录",
+        "not_model": "非模型输出",
+        "unscorable": "无法评分"
+      },
+      "warning": {
+        "response_model_changed": "返回模型不一致",
+        "claimed_model_unlisted": "请求模型未收录",
+        "partial_samples": "样本不完整",
+        "calibration_unavailable": "校准不可用",
+        "sequence_rejected": "序列未通过",
+        "low_confidence": "置信度低于 75%"
+      },
+      "metrics": {
+        "duration": "总耗时",
+        "ttft": "首字延迟",
+        "samples": "有效样本",
+        "speed": "生成速度"
+      },
+      "samples": {
+        "title": "采样详情",
+        "completed": "{completed}/{total} 完成",
+        "challenge": "第 {index} 轮",
+        "accepted": "{accepted}/{expected} 个数字",
+        "detail": "查看提示词与原始回复",
+        "prompt": "提示词",
+        "rawReply": "原始回复",
+        "status": {
+          "queued": "排队中",
+          "running": "采样中",
+          "completed": "已完成",
+          "failed": "失败",
+          "cancelled": "已取消"
+        }
+      }
+    },
+    "capability": {
+      "ok": "可用",
+      "failed": "失败",
+      "latency": "延迟",
+      "statusCode": "状态码",
+      "protocol": "协议",
+      "checkedAt": "探测时间"
+    },
+    "history": {
+      "title": "测试记录",
+      "description": "保存最近 30 个指纹测试批次，可随时回看结果。",
+      "loading": "正在加载测试记录…",
+      "emptyTitle": "暂无测试记录",
+      "empty": "完成一次模型指纹测试后会显示在这里。",
+      "items": "{count} 个账号",
+      "effort": "思考强度：{effort}",
+      "view": "查看结果",
+      "delete": "删除记录",
+      "deleteFailed": "删除测试记录失败",
+      "clear": "清空记录",
+      "clearConfirm": "确定清空全部测试记录？该操作不可撤销。",
+      "clearFailed": "清空测试记录失败",
+      "cleared": "测试记录已清空"
     }
   }
 }

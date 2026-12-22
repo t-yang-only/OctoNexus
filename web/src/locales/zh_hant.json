@@ -42,6 +42,7 @@
   "navbar": {
     "home": "主頁",
     "status": "渠道監控",
+    "account-test": "帳號測智",
     "monitor": "監控",
     "channel": "供應源",
     "group": "分組",
@@ -1855,6 +1856,174 @@
       "confirmDeleteTitle": "刪除訂閱",
       "confirmDeleteDesc": "確定刪除「{name}」？",
       "confirmDeleteReferenced": "「{name}」正被 {channels} 個渠道與 {keys} 個 Key 使用，確定刪除？"
+    }
+  },
+  "accountTest": {
+    "header": {
+      "fingerprintSetup": "模型指紋測試",
+      "capabilitySetup": "能力測智",
+      "history": "測試記錄"
+    },
+    "actions": {
+      "cancel": "取消測試",
+      "newTest": "新建測試",
+      "history": "測試記錄"
+    },
+    "mode": {
+      "capability": "能力測智",
+      "fingerprint": "模型指紋"
+    },
+    "description": {
+      "fingerprint": "基於 Dubias 三輪隨機數字輸出偏好識別底層模型。支援在同一批次中混合對比多個渠道與憑據。",
+      "capability": "向所選渠道憑據發送一次最小模型請求，檢查可用性與回應延遲。"
+    },
+    "reference": {
+      "title": "Dubias 參考庫",
+      "loading": "正在讀取參考庫狀態…",
+      "ready": "{models} 個參考模型 · 更新於 {date}",
+      "missing": "尚未下載（約 7.5 MB，首次執行自動下載）",
+      "stale": "可檢查更新",
+      "refresh": "檢查更新",
+      "download": "下載參考庫",
+      "downloadFailed": "參考庫下載失敗",
+      "refreshWarning": "檢查更新完成，但存在警告",
+      "refreshed": "參考庫已是最新版本"
+    },
+    "form": {
+      "model": "模型",
+      "modelPlaceholder": "選擇測試模型",
+      "loadingModels": "載入模型…",
+      "effort": "思考強度",
+      "concurrency": "並發數"
+    },
+    "effort": {
+      "default": "預設（不發送）",
+      "minimal": "極低 (minimal)",
+      "low": "低 (low)",
+      "medium": "中 (medium)",
+      "high": "高 (high)",
+      "xhigh": "超高 (xhigh)",
+      "none": "關閉思考 (none)"
+    },
+    "accounts": {
+      "title": "測試帳號",
+      "hint": "同一批次內按並發數並行測試。",
+      "searchPlaceholder": "搜尋渠道或憑據",
+      "clearSearch": "清除搜尋",
+      "selectAll": "全選",
+      "unselectAll": "取消全選",
+      "loading": "正在載入渠道憑據…",
+      "empty": "目前模型下沒有可測試的渠道憑據",
+      "noModel": "請先選擇測試模型",
+      "unavailable": "不可用"
+    },
+    "start": {
+      "fingerprint": "開始指紋測試",
+      "capability": "開始能力測智",
+      "summaryFingerprint": "已選 {count} 個帳號 · 每帳號 3 輪隨機挑戰",
+      "summaryCapability": "已選 {count} 個帳號 · 發送最小探測請求"
+    },
+    "results": {
+      "titleFingerprint": "模型指紋結果",
+      "titleCapability": "能力測智結果",
+      "progress": "正在測試 {done}/{total}",
+      "summary": "共 {total} 個帳號 · 完成 {completed} · 失敗 {failed}",
+      "matched": "匹配 {count}",
+      "failedCount": "失敗 {count}",
+      "cancelledCount": "取消 {count}",
+      "capabilityHint": "能力測智僅檢查目前可用性與延遲，不寫入測試記錄。"
+    },
+    "card": {
+      "requested": "請求模型",
+      "returned": "回傳模型",
+      "status": {
+        "queued": "排隊中",
+        "running": "測試中",
+        "completed": "已完成",
+        "failed": "失敗",
+        "cancelled": "已取消"
+      },
+      "runningHint": "正在並行發送 3 輪隨機數字挑戰，完成後自動分析模型指紋。",
+      "queuedHint": "等待並發槽位空閒後開始。",
+      "failed": "測試失敗",
+      "cancelled": "已取消",
+      "retry": "重測",
+      "prediction": "預測模型",
+      "family": "所屬家族：{family}",
+      "candidates": "候選模型",
+      "showAll": "展開全部 {count} 個",
+      "showLess": "收起",
+      "probUnavailable": "機率不可用",
+      "probabilityHint": "參考庫內閉集相對機率",
+      "probabilityUnavailableHint": "未獲得參考庫校準機率",
+      "sequencePassed": "序列通過",
+      "notModelHint": "輸出序列不像模型採樣，無法判定底層模型。",
+      "unscorableHint": "有效樣本不足，無法評分。",
+      "referenceMeta": "Dubias 參考庫：{count} 個模型 · 更新於 {date}",
+      "verdict": {
+        "neutral": "待判定",
+        "match": "匹配",
+        "same_family": "同家族",
+        "mismatch": "不匹配",
+        "low_confidence": "低置信度",
+        "unlisted": "未收錄",
+        "not_model": "非模型輸出",
+        "unscorable": "無法評分"
+      },
+      "warning": {
+        "response_model_changed": "回傳模型不一致",
+        "claimed_model_unlisted": "請求模型未收錄",
+        "partial_samples": "樣本不完整",
+        "calibration_unavailable": "校準不可用",
+        "sequence_rejected": "序列未通過",
+        "low_confidence": "置信度低於 75%"
+      },
+      "metrics": {
+        "duration": "總耗時",
+        "ttft": "首字延遲",
+        "samples": "有效樣本",
+        "speed": "生成速度"
+      },
+      "samples": {
+        "title": "採樣詳情",
+        "completed": "{completed}/{total} 完成",
+        "challenge": "第 {index} 輪",
+        "accepted": "{accepted}/{expected} 個數字",
+        "detail": "查看提示詞與原始回覆",
+        "prompt": "提示詞",
+        "rawReply": "原始回覆",
+        "status": {
+          "queued": "排隊中",
+          "running": "採樣中",
+          "completed": "已完成",
+          "failed": "失敗",
+          "cancelled": "已取消"
+        }
+      }
+    },
+    "capability": {
+      "ok": "可用",
+      "failed": "失敗",
+      "latency": "延遲",
+      "statusCode": "狀態碼",
+      "protocol": "協議",
+      "checkedAt": "探測時間"
+    },
+    "history": {
+      "title": "測試記錄",
+      "description": "儲存最近 30 個指紋測試批次，可隨時回看結果。",
+      "loading": "正在載入測試記錄…",
+      "emptyTitle": "暫無測試記錄",
+      "empty": "完成一次模型指紋測試後會顯示在這裡。",
+      "items": "{count} 個帳號",
+      "effort": "思考強度：{effort}",
+      "view": "查看結果",
+      "delete": "刪除記錄",
+      "deleteFailed": "刪除測試記錄失敗",
+      "clear": "清空記錄",
+      "clearConfirm": "確定清空全部測試記錄？此操作不可復原。",
+      "clearFailed": "清空測試記錄失敗",
+      "cleared": "測試記錄已清空"
     }
   }
 }

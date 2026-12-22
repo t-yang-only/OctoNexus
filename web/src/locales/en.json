@@ -42,6 +42,7 @@
   "navbar": {
     "home": "Home",
     "status": "Channel Status",
+    "account-test": "Account Test",
     "monitor": "Monitor",
     "channel": "Channel",
     "group": "Group",
@@ -1855,6 +1856,174 @@
       "confirmDeleteTitle": "Delete subscription",
       "confirmDeleteDesc": "Delete \"{name}\"?",
       "confirmDeleteReferenced": "\"{name}\" is used by {channels} channel(s) and {keys} key(s). Delete anyway?"
+    }
+  },
+  "accountTest": {
+    "header": {
+      "fingerprintSetup": "Model fingerprint test",
+      "capabilitySetup": "Capability test",
+      "history": "Test records"
+    },
+    "actions": {
+      "cancel": "Cancel test",
+      "newTest": "New test",
+      "history": "Test records"
+    },
+    "mode": {
+      "capability": "Capability",
+      "fingerprint": "Model fingerprint"
+    },
+    "description": {
+      "fingerprint": "Identifies the underlying model from Dubias three-round random number output preferences. Supports mixed comparison across multiple channels and credentials in one batch.",
+      "capability": "Sends one minimal model request through the selected channel credentials to check availability and response latency."
+    },
+    "reference": {
+      "title": "Dubias reference bank",
+      "loading": "Reading reference bank status…",
+      "ready": "{models} reference models · updated {date}",
+      "missing": "Not downloaded yet (~7.5 MB, downloaded automatically on first run)",
+      "stale": "Update available",
+      "refresh": "Check for updates",
+      "download": "Download reference bank",
+      "downloadFailed": "Failed to download reference bank",
+      "refreshWarning": "Update check completed with warnings",
+      "refreshed": "Reference bank is up to date"
+    },
+    "form": {
+      "model": "Model",
+      "modelPlaceholder": "Select a test model",
+      "loadingModels": "Loading models…",
+      "effort": "Reasoning effort",
+      "concurrency": "Concurrency"
+    },
+    "effort": {
+      "default": "Default (not sent)",
+      "minimal": "Minimal",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "none": "Thinking off (none)"
+    },
+    "accounts": {
+      "title": "Test accounts",
+      "hint": "Runs in parallel up to the concurrency limit.",
+      "searchPlaceholder": "Search channels or keys",
+      "clearSearch": "Clear search",
+      "selectAll": "Select all",
+      "unselectAll": "Unselect all",
+      "loading": "Loading channel credentials…",
+      "empty": "No testable channel credentials expose the selected model",
+      "noModel": "Select a test model first",
+      "unavailable": "Unavailable"
+    },
+    "start": {
+      "fingerprint": "Start fingerprint test",
+      "capability": "Start capability test",
+      "summaryFingerprint": "{count} accounts selected · 3 random challenges each",
+      "summaryCapability": "{count} accounts selected · send minimal probe"
+    },
+    "results": {
+      "titleFingerprint": "Model fingerprint results",
+      "titleCapability": "Capability results",
+      "progress": "Testing {done}/{total}",
+      "summary": "{total} accounts · {completed} completed · {failed} failed",
+      "matched": "Matched {count}",
+      "failedCount": "Failed {count}",
+      "cancelledCount": "Cancelled {count}",
+      "capabilityHint": "Capability tests only check current availability and latency and are not saved to history."
+    },
+    "card": {
+      "requested": "Requested",
+      "returned": "Returned",
+      "status": {
+        "queued": "Queued",
+        "running": "Running",
+        "completed": "Completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "runningHint": "Sending three random-number challenges in parallel; analyzing the model fingerprint when they finish.",
+      "queuedHint": "Waiting for a concurrency slot.",
+      "failed": "Test failed",
+      "cancelled": "Cancelled",
+      "retry": "Retry",
+      "prediction": "Predicted model",
+      "family": "Family: {family}",
+      "candidates": "Candidates",
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "probUnavailable": "Probability unavailable",
+      "probabilityHint": "Closed-set relative probability within the reference bank",
+      "probabilityUnavailableHint": "No calibrated reference probability",
+      "sequencePassed": "Sequence passed",
+      "notModelHint": "The output sequence does not look like model sampling, so the underlying model cannot be determined.",
+      "unscorableHint": "Not enough valid samples to score.",
+      "referenceMeta": "Dubias reference bank: {count} models · built {date}",
+      "verdict": {
+        "neutral": "Pending",
+        "match": "Match",
+        "same_family": "Same family",
+        "mismatch": "Mismatch",
+        "low_confidence": "Low confidence",
+        "unlisted": "Not listed",
+        "not_model": "Not model-like",
+        "unscorable": "Unscorable"
+      },
+      "warning": {
+        "response_model_changed": "Response model changed",
+        "claimed_model_unlisted": "Requested model not listed",
+        "partial_samples": "Partial samples",
+        "calibration_unavailable": "Calibration unavailable",
+        "sequence_rejected": "Sequence rejected",
+        "low_confidence": "Confidence below 75%"
+      },
+      "metrics": {
+        "duration": "Duration",
+        "ttft": "First token",
+        "samples": "Used samples",
+        "speed": "Throughput"
+      },
+      "samples": {
+        "title": "Sampling details",
+        "completed": "{completed}/{total} completed",
+        "challenge": "Round {index}",
+        "accepted": "{accepted}/{expected} numbers",
+        "detail": "View prompt and raw reply",
+        "prompt": "Prompt",
+        "rawReply": "Raw reply",
+        "status": {
+          "queued": "Queued",
+          "running": "Sampling",
+          "completed": "Completed",
+          "failed": "Failed",
+          "cancelled": "Cancelled"
+        }
+      }
+    },
+    "capability": {
+      "ok": "Available",
+      "failed": "Failed",
+      "latency": "Latency",
+      "statusCode": "Status",
+      "protocol": "Protocol",
+      "checkedAt": "Checked at"
+    },
+    "history": {
+      "title": "Test records",
+      "description": "Keeps the latest 30 fingerprint batches so results can be reviewed later.",
+      "loading": "Loading test records…",
+      "emptyTitle": "No test records yet",
+      "empty": "Completed model fingerprint tests will appear here.",
+      "items": "{count} accounts",
+      "effort": "Effort: {effort}",
+      "view": "View results",
+      "delete": "Delete record",
+      "deleteFailed": "Failed to delete test record",
+      "clear": "Clear records",
+      "clearConfirm": "Clear all test records? This cannot be undone.",
+      "clearFailed": "Failed to clear test records",
+      "cleared": "Test records cleared"
     }
   }
 }
