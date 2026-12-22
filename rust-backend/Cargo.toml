@@ -1,0 +1,61 @@
+[package]
+name = "octonexus"
+version = "0.13.13"
+edition = "2021"
+description = "OctoNexus backend (Rust rewrite of the Go server)"
+license = "GPL-3.0"
+default-run = "octonexus"
+
+[[bin]]
+name = "octonexus"
+path = "src/main.rs"
+
+[lib]
+name = "octonexus"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["macros", "ws", "multipart"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "limit", "timeout", "trace"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "http2", "stream", "socks", "json", "multipart", "gzip", "charset"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "chrono", "json", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+chrono-tz = "0.10"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+clap = { version = "4", features = ["derive"] }
+bcrypt = "0.17"
+rand = "0.8"
+rust-embed = "8"
+fancy-regex = "0.14"
+regex = "1"
+base64 = "0.22"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+url = "2"
+bytes = "1"
+futures-util = "0.3"
+async-stream = "0.3"
+tokio-util = { version = "0.7", features = ["rt"] }
+libc = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+ruzstd = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

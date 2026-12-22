@@ -1,0 +1,6 @@
+/target/
+/test-data/
+*.db
+*.db-shm
+*.db-wal
+/test-run/
