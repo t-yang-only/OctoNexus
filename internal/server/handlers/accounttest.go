@@ -44,6 +44,27 @@ func init() {
 		AddRoute(
 			router.NewRoute("/history/:id", http.MethodDelete).
 				Handle(deleteFingerprintHistoryBatch),
+		).
+		AddRoute(
+			router.NewRoute("/capability/catalog", http.MethodGet).
+				Handle(getCapabilityCatalog),
+		).
+		AddRoute(
+			router.NewRoute("/capability/run", http.MethodPost).
+				Use(middleware.RequireJSON()).
+				Handle(runCapabilityBenchmark),
+		).
+		AddRoute(
+			router.NewRoute("/capability/history", http.MethodGet).
+				Handle(listCapabilityHistory),
+		).
+		AddRoute(
+			router.NewRoute("/capability/history", http.MethodDelete).
+				Handle(clearCapabilityHistory),
+		).
+		AddRoute(
+			router.NewRoute("/capability/history/:id", http.MethodDelete).
+				Handle(deleteCapabilityHistoryBatch),
 		)
 }
 
@@ -92,6 +113,54 @@ func clearFingerprintHistory(c *gin.Context) {
 
 func deleteFingerprintHistoryBatch(c *gin.Context) {
 	if err := accounttest.DeleteHistoryBatch(c.Param("id")); err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, nil)
+}
+
+func getCapabilityCatalog(c *gin.Context) {
+	catalog, err := accounttest.CapabilityCatalogData()
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, "capability catalog is unavailable")
+		return
+	}
+	resp.Success(c, catalog)
+}
+
+func runCapabilityBenchmark(c *gin.Context) {
+	var request accounttest.CapabilityRunRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	result, err := relay.RunCapabilityBenchmark(c.Request.Context(), request)
+	if err != nil {
+		handleProbeError(c, err)
+		return
+	}
+	if result.Status != "cancelled" {
+		if err := accounttest.AppendCapabilityHistory(result); err != nil {
+			log.Warn("failed to save capability test history", "error", err)
+		}
+	}
+	resp.Success(c, result)
+}
+
+func listCapabilityHistory(c *gin.Context) {
+	resp.Success(c, accounttest.ListCapabilityHistory())
+}
+
+func clearCapabilityHistory(c *gin.Context) {
+	if err := accounttest.ClearCapabilityHistory(); err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, nil)
+}
+
+func deleteCapabilityHistoryBatch(c *gin.Context) {
+	if err := accounttest.DeleteCapabilityHistoryBatch(c.Param("id")); err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}

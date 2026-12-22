@@ -186,6 +186,16 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             get(handlers::account_test::history_list).delete(handlers::account_test::history_clear),
         )
         .route("/history/{id}", delete(handlers::account_test::history_delete))
+        .route("/capability/catalog", get(handlers::account_test::capability_catalog))
+        .route(
+            "/capability/run",
+            post(handlers::account_test::capability_run).layer(from_fn(middleware::require_json)),
+        )
+        .route(
+            "/capability/history",
+            get(handlers::account_test::capability_history_list).delete(handlers::account_test::capability_history_clear),
+        )
+        .route("/capability/history/{id}", delete(handlers::account_test::capability_history_delete))
         .layer(auth.clone());
 
     // --- /api/v1/site ---

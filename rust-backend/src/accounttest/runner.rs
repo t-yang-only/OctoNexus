@@ -24,7 +24,7 @@ use crate::state::AppState;
 
 const SAMPLE_RAW_LIMIT: usize = 8 * 1024;
 
-fn normalize_effort(raw: &str) -> Option<String> {
+pub(crate) fn normalize_effort(raw: &str) -> Option<String> {
     let value = raw.trim();
     if value.is_empty() || value.eq_ignore_ascii_case("default") {
         return None;
@@ -32,7 +32,7 @@ fn normalize_effort(raw: &str) -> Option<String> {
     Some(value.chars().take(32).collect())
 }
 
-fn fingerprint_endpoint(channel: &ChannelConfig, protocol: Protocol) -> String {
+pub(crate) fn fingerprint_endpoint(channel: &ChannelConfig, protocol: Protocol) -> String {
     let base = channel.base_url.trim_end_matches('/');
     let raw = match protocol {
         Protocol::OpenAIChat => channel.openai_chat_completion_path.trim(),
@@ -112,7 +112,7 @@ fn api_for_bit(bit: i32) -> Option<(Api, Protocol)> {
     }
 }
 
-fn truncate_utf8(text: &str, limit: usize) -> String {
+pub(crate) fn truncate_utf8(text: &str, limit: usize) -> String {
     if text.len() <= limit {
         return text.to_string();
     }
@@ -184,14 +184,14 @@ fn should_fallback(
     false
 }
 
-struct ResolvedTarget {
-    channel: Channel,
-    key: ChannelKeyConfig,
-    grant: ChannelGrantConfig,
-    first: i32,
+pub(crate) struct ResolvedTarget {
+    pub(crate) channel: Channel,
+    pub(crate) key: ChannelKeyConfig,
+    pub(crate) grant: ChannelGrantConfig,
+    pub(crate) first: i32,
 }
 
-fn resolve_target(
+pub(crate) fn resolve_target(
     state: &AppState,
     channel_id: i32,
     model: &str,

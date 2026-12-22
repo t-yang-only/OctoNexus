@@ -41,3 +41,13 @@ pub fn history_path(config: &Config) -> PathBuf {
     }
     data_dir(config).join("account_test_history.json")
 }
+
+pub fn capability_history_path(config: &Config) -> PathBuf {
+    if let Ok(value) = std::env::var("OCTONEXUS_CAPABILITY_HISTORY") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    data_dir(config).join("account_test_capability_history.json")
+}

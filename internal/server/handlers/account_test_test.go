@@ -153,3 +153,75 @@ func TestAccountTestHistoryHandlers(t *testing.T) {
 		t.Fatalf("batch was not deleted")
 	}
 }
+
+func TestCapabilityHandlers(t *testing.T) {
+	accountTestHandlerMu.Lock()
+	defer accountTestHandlerMu.Unlock()
+	setupSettingBackupHandlerDB(t)
+	t.Setenv("OCTONEXUS_CAPABILITY_HISTORY", filepath.Join(t.TempDir(), "capability.json"))
+
+	gin.SetMode(gin.TestMode)
+	catalogRec := httptest.NewRecorder()
+	catalogCtx, _ := gin.CreateTestContext(catalogRec)
+	catalogCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/account-test/capability/catalog", nil)
+	getCapabilityCatalog(catalogCtx)
+	if catalogRec.Code != http.StatusOK {
+		t.Fatalf("catalog status=%d body=%s", catalogRec.Code, catalogRec.Body.String())
+	}
+	var envelope accountTestEnvelope
+	if err := json.Unmarshal(catalogRec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode catalog envelope: %v", err)
+	}
+	var catalog accounttest.CapabilityCatalog
+	if err := json.Unmarshal(envelope.Data, &catalog); err != nil {
+		t.Fatalf("decode catalog: %v", err)
+	}
+	if len(catalog.Cases) != 19 || len(catalog.DefaultCaseIDs) != 8 || len(catalog.FullCaseIDs) != 16 {
+		t.Fatalf("unexpected catalog counts: %+v", catalog)
+	}
+
+	invalidCtx, invalidRec := newSettingTestContext(http.MethodPost, "/api/v1/account-test/capability/run", bytes.NewBufferString("{"), "application/json")
+	runCapabilityBenchmark(invalidCtx)
+	if invalidRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid capability run status=%d body=%s", invalidRec.Code, invalidRec.Body.String())
+	}
+	missingCtx, missingRec := newSettingTestContext(http.MethodPost, "/api/v1/account-test/capability/run", bytes.NewBufferString(`{"channel_id":9999,"model":"x"}`), "application/json")
+	runCapabilityBenchmark(missingCtx)
+	if missingRec.Code != http.StatusNotFound {
+		t.Fatalf("missing channel capability run status=%d body=%s", missingRec.Code, missingRec.Body.String())
+	}
+
+	result := accounttest.CapabilityResult{
+		ID: "cap-r1", BatchID: "cap-b1", ChannelID: 1, ChannelName: "channel", KeyName: "default",
+		Model: "gpt-test", CaseIDs: []string{"ifeval1075"}, Status: "completed",
+		StartedAt: "2026-12-22T00:00:00Z", FinishedAt: "2026-12-22T00:00:01Z", DurationMS: 1000,
+		Aggregate: accounttest.CapabilityAggregate{TotalCases: 1, Categories: []accounttest.CapabilityCategory{}},
+		Cases:     []accounttest.CapabilityCaseResult{},
+	}
+	if err := accounttest.AppendCapabilityHistory(result); err != nil {
+		t.Fatalf("append capability history: %v", err)
+	}
+	listRec := httptest.NewRecorder()
+	listCtx, _ := gin.CreateTestContext(listRec)
+	listCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/account-test/capability/history", nil)
+	listCapabilityHistory(listCtx)
+	var historyEnvelope accountTestEnvelope
+	if err := json.Unmarshal(listRec.Body.Bytes(), &historyEnvelope); err != nil {
+		t.Fatalf("decode capability history: %v", err)
+	}
+	var history accounttest.CapabilityHistoryResponse
+	if err := json.Unmarshal(historyEnvelope.Data, &history); err != nil {
+		t.Fatalf("decode capability history data: %v", err)
+	}
+	if len(history.Batches) != 1 || len(history.Batches[0].Items) != 1 {
+		t.Fatalf("unexpected capability history: %+v", history)
+	}
+	deleteRec := httptest.NewRecorder()
+	deleteCtx, _ := gin.CreateTestContext(deleteRec)
+	deleteCtx.Params = gin.Params{{Key: "id", Value: "cap-b1"}}
+	deleteCtx.Request = httptest.NewRequest(http.MethodDelete, "/api/v1/account-test/capability/history/cap-b1", nil)
+	deleteCapabilityHistoryBatch(deleteCtx)
+	if deleteRec.Code != http.StatusOK || len(accounttest.ListCapabilityHistory().Batches) != 0 {
+		t.Fatalf("capability history delete failed: status=%d body=%s", deleteRec.Code, deleteRec.Body.String())
+	}
+}
