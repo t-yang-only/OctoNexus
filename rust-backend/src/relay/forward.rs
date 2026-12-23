@@ -170,8 +170,17 @@ fn protocol_header_map(
             if let Ok(v) = HeaderValue::from_str(&key.config.key) {
                 out.insert("x-api-key", v);
             }
-            let client_has_version = client_headers.get("anthropic-version").is_some();
-            if !client_has_version {
+            // Forward the client's Anthropic protocol headers. Some upstreams
+            // (e.g. amr-link / Open Design) reject requests that omit
+            // `anthropic-version` with 400 "anthropic-version header is required".
+            for name in ["anthropic-version", "anthropic-beta"] {
+                if let Some(value) = client_headers.get(name) {
+                    if !value.is_empty() {
+                        out.insert(header::HeaderName::from_static(name), value.clone());
+                    }
+                }
+            }
+            if !out.contains_key("anthropic-version") {
                 out.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
             }
         }
@@ -1401,4 +1410,64 @@ pub fn serialize_headers_for_log_pub(headers: &HeaderMap) -> String {
 
 pub fn client_error_response_pub(client: Protocol, status: u16, message: &str) -> Response {
     client_error_response(client, status, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::models::{ChannelConfig, ChannelKey, ChannelKeyConfig, StatsMetrics};
+
+    fn test_key() -> ChannelKey {
+        ChannelKey {
+            id: 1,
+            channel_id: 1,
+            config: ChannelKeyConfig {
+                name: "j8".into(),
+                key: "sk-test".into(),
+                ..Default::default()
+            },
+            stats: StatsMetrics::default(),
+        }
+    }
+
+    #[test]
+    fn anthropic_headers_forward_client_version_and_beta() {
+        let mut client_headers = HeaderMap::new();
+        client_headers.insert("anthropic-version", HeaderValue::from_static("2024-10-22"));
+        client_headers.insert("anthropic-beta", HeaderValue::from_static("prompt-caching-2024-07-31"));
+        let out = protocol_header_map(
+            &client_headers,
+            &ChannelConfig::default(),
+            &test_key(),
+            Protocol::Anthropic,
+            false,
+        );
+        assert_eq!(
+            out.get("anthropic-version").and_then(|v| v.to_str().ok()),
+            Some("2024-10-22")
+        );
+        assert_eq!(
+            out.get("anthropic-beta").and_then(|v| v.to_str().ok()),
+            Some("prompt-caching-2024-07-31")
+        );
+        assert_eq!(
+            out.get("x-api-key").and_then(|v| v.to_str().ok()),
+            Some("sk-test")
+        );
+    }
+
+    #[test]
+    fn anthropic_headers_default_version_when_client_omits_it() {
+        let out = protocol_header_map(
+            &HeaderMap::new(),
+            &ChannelConfig::default(),
+            &test_key(),
+            Protocol::Anthropic,
+            false,
+        );
+        assert_eq!(
+            out.get("anthropic-version").and_then(|v| v.to_str().ok()),
+            Some("2023-06-01")
+        );
+    }
 }
