@@ -133,6 +133,174 @@ pub fn normalize_model(model: &str) -> String {
         .to_lowercase()
 }
 
+/// Common channel-side model suffixes that do not change the reference model
+/// identity (effort tiers, thinking modes, provider build flags, ...).
+const VARIANT_TOKENS: &[&str] = &[
+    "thinking",
+    "reasoning",
+    "non",
+    "high",
+    "low",
+    "medium",
+    "xhigh",
+    "minimal",
+    "tiered",
+    "fast",
+    "ultrafast",
+    "highspeed",
+    "extra",
+    "eco",
+    "hc",
+    "im",
+    "special",
+    "token",
+    "vision",
+    "exp",
+    "abliterated",
+    "uncensored",
+    "expires",
+    "on",
+    "latest",
+    "agent",
+    "contributor",
+    "disabled",
+    "free",
+    "beta",
+    "alpha",
+    "dev",
+    "preview",
+];
+
+fn model_tokens(model: &str) -> Vec<String> {
+    normalize_model(model)
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn core_tokens(tokens: &[String]) -> Vec<&str> {
+    tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|token| !VARIANT_TOKENS.contains(token))
+        .collect()
+}
+
+fn is_version_token(token: &str) -> bool {
+    let Some(rest) = token.strip_prefix('v') else {
+        return false;
+    };
+    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_numeric_token(token: &str) -> bool {
+    !token.is_empty() && token.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn same_tokens(a: &[&str], b: &[&str]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(left, right)| left == right)
+}
+
+/// Query core tokens appear in order inside reference tokens, and every extra
+/// reference token is a harmless version/date qualifier (e.g. `v4`, `0902`).
+fn candidate_in_reference(query: &[&str], reference: &[&str]) -> Option<usize> {
+    let mut query_index = 0usize;
+    let mut extras = 0usize;
+    let mut in_version = false;
+    for token in reference {
+        if query_index < query.len() && *token == query[query_index] {
+            query_index += 1;
+            in_version = false;
+            continue;
+        }
+        if is_version_token(token) {
+            extras += 1;
+            in_version = true;
+            continue;
+        }
+        if is_numeric_token(token) && (in_version || token.len() >= 3) {
+            extras += 1;
+            continue;
+        }
+        return None;
+    }
+    (query_index == query.len()).then_some(extras)
+}
+
+/// Reference core tokens appear in order inside query tokens, and every extra
+/// query token is a date/build suffix or a trailing numeric version suffix
+/// (e.g. `muse-wonder-1.0` -> `muse-wonder`, `...-expires-on-0910` -> `...`).
+fn reference_in_candidate(query: &[&str], reference: &[&str]) -> Option<usize> {
+    let mut reference_index = 0usize;
+    let mut extras = 0usize;
+    for (index, token) in query.iter().enumerate() {
+        if reference_index < reference.len() && *token == reference[reference_index] {
+            reference_index += 1;
+            continue;
+        }
+        let numeric = is_numeric_token(token);
+        let date_like = numeric && token.len() >= 3;
+        let trailing_numeric = numeric
+            && query[index..]
+                .iter()
+                .all(|rest| is_numeric_token(rest));
+        if date_like || trailing_numeric || is_version_token(token) {
+            extras += 1;
+            continue;
+        }
+        return None;
+    }
+    (reference_index == reference.len()).then_some(extras)
+}
+
+/// Approximate model-name matching used both to filter the fingerprint model
+/// list and to resolve the claimed model in results. Exact token matches win,
+/// then separator/variant-insensitive matches, then bounded prefix/suffix
+/// qualifiers such as `v4` or build dates.
+type ModelMatch<'a> = (&'a str, &'a str);
+type ScoredMatch<'a> = ((u8, usize), ModelMatch<'a>);
+
+pub(crate) fn match_model_approx<'a>(
+    models: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+    name: &str,
+) -> Option<(&'a str, &'a str)> {
+    let query_tokens = model_tokens(name);
+    if query_tokens.is_empty() {
+        return None;
+    }
+    let query_core = core_tokens(&query_tokens);
+    let mut best: Option<ScoredMatch<'a>> = None;
+    for (id, display_name, family) in models {
+        for candidate in [id, display_name] {
+            let tokens = model_tokens(candidate);
+            if tokens.is_empty() {
+                continue;
+            }
+            let score = if tokens == query_tokens {
+                Some((0u8, 0usize))
+            } else if !query_core.is_empty() {
+                let core = core_tokens(&tokens);
+                if same_tokens(&core, &query_core) {
+                    Some((1u8, 0usize))
+                } else if let Some(extras) = candidate_in_reference(&query_core, &core) {
+                    Some((2u8, extras))
+                } else {
+                    reference_in_candidate(&query_core, &core).map(|extras| (3u8, extras))
+                }
+            } else {
+                None
+            };
+            if let Some(score) = score {
+                if best.as_ref().is_none_or(|(current, _)| score < *current) {
+                    best = Some((score, (id, family)));
+                }
+            }
+        }
+    }
+    best.map(|(_, matched)| matched)
+}
+
 pub struct Detector {
     data: data::ReferenceData,
 }
@@ -156,13 +324,17 @@ impl Detector {
     pub fn sample_count(&self) -> usize {
         self.data.sample_count
     }
+    pub fn model_ids(&self) -> Vec<String> {
+        self.data.models.iter().map(|model| model.id.clone()).collect()
+    }
     pub fn match_model(&self, name: &str) -> Option<(&str, &str)> {
-        let id = normalize_model(name);
-        self.data
-            .models
-            .iter()
-            .find(|m| normalize_model(&m.id) == id || normalize_model(&m.display_name) == id)
-            .map(|m| (m.id.as_str(), m.family.as_str()))
+        match_model_approx(
+            self.data
+                .models
+                .iter()
+                .map(|m| (m.id.as_str(), m.display_name.as_str(), m.family.as_str())),
+            name,
+        )
     }
     pub fn analyze(&self, outputs: &[Output], strict: bool) -> Analysis {
         analysis::analyze_outputs(outputs, &self.data, strict).unwrap_or_else(|err| {
@@ -201,3 +373,97 @@ impl Detector {
 
 #[cfg(test)]
 mod conformance;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REFERENCE: &[&str] = &[
+        "claude-haiku-4.5",
+        "claude-sonnet-4.6",
+        "claude-opus-5",
+        "claude-opus-5.5",
+        "claude-sonnet-5.5",
+        "claude-fable-5",
+        "claude-fable-5.1",
+        "claude-fable-5.2",
+        "gemini-3.1-pro-preview",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-4-argon",
+        "grok-4.5",
+        "gpt-5.6-sol",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6.2-sol",
+        "glm-5.3-flashx",
+        "qwen3.8-max-0902",
+        "qwen3.8-flash",
+        "kimi-k3",
+        "kimi-k2.8-preview",
+        "hy4",
+        "hy4-preview",
+        "muse-spark-1.3",
+        "muse-wonder",
+        "muse-ember-1.1",
+        "mimo-v2.5",
+        "mimo-v2.6-flash",
+        "step-5",
+        "step-5-preview",
+        "deepseek-v4.1-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-pro",
+        "deepseek-v4-pro-0813",
+        "deepseek-v4-flash-0731",
+        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
+        "minimax-m3.1-flash",
+        "minimax-m4",
+        "swe-2.1",
+    ];
+
+    fn matched(name: &str) -> Option<&'static str> {
+        match_model_approx(REFERENCE.iter().map(|id| (*id, *id, "")), name).map(|(id, _)| id)
+    }
+
+    #[test]
+    fn approximate_model_matching_normalizes_channel_variants() {
+        assert_eq!(matched("claude-haiku-4.5"), Some("claude-haiku-4.5"));
+        assert_eq!(matched("claude-haiku-4-5"), Some("claude-haiku-4.5"));
+        assert_eq!(matched("claude-sonnet-4-6-thinking"), Some("claude-sonnet-4.6"));
+        assert_eq!(matched("claude-opus-5-5-high"), Some("claude-opus-5.5"));
+        assert_eq!(matched("claude-fable-5-1"), Some("claude-fable-5.1"));
+        assert_eq!(matched("gemini-3.1-pro-high"), Some("gemini-3.1-pro-preview"));
+        assert_eq!(matched("gemini-3.5-flash-extra-low"), Some("gemini-3.5-flash"));
+        assert_eq!(matched("gemini-3.5-flash-lite"), Some("gemini-3.5-flash-lite"));
+        assert_eq!(matched("gemini-4-argon-disabled"), Some("gemini-4-argon"));
+        assert_eq!(matched("grok-4.5-latest"), Some("grok-4.5"));
+        assert_eq!(matched("gpt-6-astra"), Some("gpt-6-astra"));
+        assert_eq!(matched("glm-5.3-flashx"), Some("glm-5.3-flashx"));
+        assert_eq!(matched("qwen3.8-max"), Some("qwen3.8-max-0902"));
+        assert_eq!(matched("muse-spark-1.3-contributor"), Some("muse-spark-1.3"));
+        assert_eq!(matched("muse-wonder-1.0"), Some("muse-wonder"));
+        assert_eq!(matched("step-5"), Some("step-5"));
+        assert_eq!(matched("step-5-preview"), Some("step-5-preview"));
+        assert_eq!(matched("deepseek-v4.1-flash-1017-uncensored"), Some("deepseek-v4.1-flash-1017"));
+        assert_eq!(matched("deepseek-v4.1-flash-abliterated"), Some("deepseek-v4.1-flash"));
+        assert_eq!(matched("deepseek-v4-flash-vision-exp"), Some("deepseek-v4-flash"));
+        assert_eq!(matched("deepseek-v4-pro-token"), Some("deepseek-v4-pro"));
+        assert_eq!(matched("deepseek-flash"), Some("deepseek-v4-flash"));
+        assert_eq!(matched("deepseek-flash-1214"), Some("deepseek-v4.1-flash-1214"));
+        assert_eq!(matched("MiniMax-M3.1-Flash"), Some("minimax-m3.1-flash"));
+        assert_eq!(matched("minimax-m4"), Some("minimax-m4"));
+        assert_eq!(matched("swe-2.1"), Some("swe-2.1"));
+    }
+
+    #[test]
+    fn approximate_model_matching_rejects_unlisted_models() {
+        assert_eq!(matched("gpt-image-2"), None);
+        assert_eq!(matched("kling-v4"), None);
+        assert_eq!(matched("Auto"), None);
+        assert_eq!(matched("gemini-3-flash-preview"), None);
+        assert_eq!(matched("MiniMax-M3"), None);
+        assert_eq!(matched("gpt-5.6"), None);
+        assert_eq!(matched("gpt-6.1-sol"), None);
+    }
+}

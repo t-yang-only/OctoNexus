@@ -9,6 +9,11 @@ pub struct FingerprintStatus {
     pub built_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_count: Option<usize>,
+    /// Reference bank model ids, used by the setup form to hide channel models
+    /// that cannot be fingerprinted (approximate matching is applied client-side
+    /// with the same rules as the detector).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reference_models: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

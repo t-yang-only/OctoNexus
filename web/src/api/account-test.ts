@@ -7,6 +7,7 @@ export type FingerprintStatus = {
     detector_sha256?: string;
     built_at?: string;
     model_count?: number;
+    reference_models?: string[];
     sample_count?: number;
     last_checked_at?: number;
     stale: boolean;

@@ -44,6 +44,7 @@ import {
     accountKey,
     errorMessage,
     formatPercent,
+    matchesReferenceModel,
     targetKey,
     type RunItem,
     type TestMode,
@@ -117,7 +118,17 @@ export function AccountTest() {
     });
 
     const accounts = useMemo(() => targetsQuery.data?.accounts ?? [], [targetsQuery.data]);
-    const models = useMemo(() => targetsQuery.data?.models ?? [], [targetsQuery.data]);
+    const allModels = useMemo(() => targetsQuery.data?.models ?? [], [targetsQuery.data]);
+    const referenceModels = useMemo(
+        () => statusQuery.data?.reference_models ?? [],
+        [statusQuery.data],
+    );
+    // 指纹模式只展示能归入 Dubias 参考库的模型（近似匹配），能力基准模式仍展示全部渠道模型。
+    const models = useMemo(() => {
+        if (mode !== 'fingerprint' || referenceModels.length === 0) return allModels;
+        const matched = allModels.filter((model) => matchesReferenceModel(model, referenceModels));
+        return matched.length > 0 ? matched : allModels;
+    }, [allModels, mode, referenceModels]);
     const eligibleAccounts = useMemo(
         () => accounts.filter((account) => account.model === selectedModel),
         [accounts, selectedModel],

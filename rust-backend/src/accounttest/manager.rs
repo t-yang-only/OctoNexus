@@ -254,6 +254,7 @@ fn status_from_cache(cached: &CachedData) -> FingerprintStatus {
         detector_sha256: Some(cached.version.clone()),
         built_at: Some(cached.detector.built_at().to_string()),
         model_count: Some(cached.detector.model_count()),
+        reference_models: cached.detector.model_ids(),
         sample_count: Some(cached.detector.sample_count()),
         last_checked_at: Some(cached.checked_at_ms),
         stale: now_ms().saturating_sub(cached.checked_at_ms) >= CACHE_TTL_MS,

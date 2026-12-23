@@ -11,6 +11,123 @@ export type TestMode = 'capability' | 'fingerprint';
 
 export type RunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
+// 渠道里的模型名常带思考强度/构建日期等后缀, 与参考库模型名不完全一致。
+// 与后端 dubias_core::match_model 保持同一套近似匹配规则, 供指纹模式筛选模型列表。
+const MODEL_VARIANT_TOKENS = new Set([
+    'thinking',
+    'reasoning',
+    'non',
+    'high',
+    'low',
+    'medium',
+    'xhigh',
+    'minimal',
+    'tiered',
+    'fast',
+    'ultrafast',
+    'highspeed',
+    'extra',
+    'eco',
+    'hc',
+    'im',
+    'special',
+    'token',
+    'vision',
+    'exp',
+    'abliterated',
+    'uncensored',
+    'expires',
+    'on',
+    'latest',
+    'agent',
+    'contributor',
+    'disabled',
+    'free',
+    'beta',
+    'alpha',
+    'dev',
+    'preview',
+]);
+
+function modelTokens(model: string): string[] {
+    let text = model.trim();
+    const slash = text.lastIndexOf('/');
+    if (slash >= 0) text = text.slice(slash + 1);
+    const colon = text.indexOf(':');
+    if (colon >= 0) text = text.slice(0, colon);
+    return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function isNumericToken(token: string): boolean {
+    return token.length > 0 && /^[0-9]+$/.test(token);
+}
+
+function isVersionToken(token: string): boolean {
+    return /^v[0-9]+$/.test(token);
+}
+
+function sameTokens(left: string[], right: string[]): boolean {
+    return left.length === right.length && left.every((token, index) => token === right[index]);
+}
+
+function candidateInReference(query: string[], reference: string[]): boolean {
+    let queryIndex = 0;
+    let inVersion = false;
+    for (const token of reference) {
+        if (queryIndex < query.length && token === query[queryIndex]) {
+            queryIndex += 1;
+            inVersion = false;
+            continue;
+        }
+        if (isVersionToken(token)) {
+            inVersion = true;
+            continue;
+        }
+        if (isNumericToken(token) && (inVersion || token.length >= 3)) {
+            continue;
+        }
+        return false;
+    }
+    return queryIndex === query.length;
+}
+
+function referenceInCandidate(query: string[], reference: string[]): boolean {
+    let referenceIndex = 0;
+    for (let index = 0; index < query.length; index += 1) {
+        const token = query[index];
+        if (referenceIndex < reference.length && token === reference[referenceIndex]) {
+            referenceIndex += 1;
+            continue;
+        }
+        const numeric = isNumericToken(token);
+        const dateLike = numeric && token.length >= 3;
+        const trailingNumeric = numeric && query.slice(index).every(isNumericToken);
+        if (dateLike || trailingNumeric || isVersionToken(token)) {
+            continue;
+        }
+        return false;
+    }
+    return referenceIndex === reference.length;
+}
+
+// matchesReferenceModel 判断渠道模型是否可按近似规则归入参考库模型。
+export function matchesReferenceModel(model: string, referenceModels: string[]): boolean {
+    const queryTokens = modelTokens(model);
+    if (queryTokens.length === 0) return false;
+    const queryCore = queryTokens.filter((token) => !MODEL_VARIANT_TOKENS.has(token));
+    for (const reference of referenceModels) {
+        const refTokens = modelTokens(reference);
+        if (refTokens.length === 0) continue;
+        if (sameTokens(refTokens, queryTokens)) return true;
+        if (queryCore.length === 0) continue;
+        const refCore = refTokens.filter((token) => !MODEL_VARIANT_TOKENS.has(token));
+        if (sameTokens(refCore, queryCore)) return true;
+        if (candidateInReference(queryCore, refCore)) return true;
+        if (referenceInCandidate(queryCore, refCore)) return true;
+    }
+    return false;
+}
+
 export type RunItem = {
     key: string;
     target: AccountTestTarget;
