@@ -120,6 +120,7 @@ export function Log() {
     const [pruneTick, setPruneTick] = useState(0);
     const finishedAt = useRef(new Map<number, number>());
     const settlingKey = useRef('');
+    const settleRefresh = useRef<number | null>(null);
     // 有进行中或补位记录时说明列表可能还没跟上, 用更短的轮询间隔继续对齐。
     const polling = liveLogs.length > 0 || settling.length > 0;
 
@@ -141,6 +142,7 @@ export function Log() {
         refetchListRef.current = refetchList;
     }, [refetchList]);
     useEffect(() => () => {
+        if (settleRefresh.current !== null) window.clearTimeout(settleRefresh.current);
         if (settleRetry.current !== null) window.clearTimeout(settleRetry.current);
     }, []);
 
@@ -177,12 +179,22 @@ export function Log() {
         // 刚结束就立即取一次列表与汇总, 不必等轮询; 汇总同样刷新, 否则总量与每日柱状图会滞后。
         // 日志落库是攒批异步写入, 第一次刷新常还没写到库里, 因此 1.5 秒后再补一次。
         if (justFinished) {
-            const refresh = () => {
-                void refetchListRef.current();
-            };
-            refresh();
-            if (settleRetry.current !== null) window.clearTimeout(settleRetry.current);
-            settleRetry.current = window.setTimeout(refresh, 1500);
+            const pageVisible = () => typeof document === 'undefined' || !document.hidden;
+            if (pageVisible()) {
+                // 高并发时多个请求可能连续结束: 合并 250ms 内的刷新, 避免每个完成事件
+                // 都触发一次列表 COUNT + 分页查询。
+                if (settleRefresh.current === null) {
+                    settleRefresh.current = window.setTimeout(() => {
+                        settleRefresh.current = null;
+                        if (pageVisible()) void refetchListRef.current();
+                    }, 250);
+                }
+                if (settleRetry.current !== null) window.clearTimeout(settleRetry.current);
+                settleRetry.current = window.setTimeout(() => {
+                    settleRetry.current = null;
+                    if (pageVisible()) void refetchListRef.current();
+                }, 1800);
+            }
         }
 
         // 只在补位集合发生变化时更新状态, 避免流式过程中的每个事件都触发列表重渲染。

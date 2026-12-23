@@ -34,16 +34,25 @@ pub async fn connect(db_type: &str, dsn: &str) -> Result<Db, String> {
     let opts = opts
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .pragma("cache_size", "10000")
+        // SQLite's page cache is per connection. The Go server keeps only a
+        // couple of idle connections, while sqlx retains up to max_connections:
+        // 100 connections x 40MB cache ballooned RSS and swapped the shared
+        // beta host, stalling request-log reads/writes. 8MB per connection and
+        // a small pool keep the hot working set cached without exhausting RAM.
+        .pragma("cache_size", "-8000")
         .pragma("busy_timeout", "5000")
         .pragma("foreign_keys", "ON")
         .pragma("auto_vacuum", "INCREMENTAL")
         .pragma("mmap_size", "268435456")
-        .pragma("locking_mode", "NORMAL");
+        .pragma("locking_mode", "NORMAL")
+        // Batch large request-log rows without checkpointing every ~4MB.
+        .pragma("wal_autocheckpoint", "4000")
+        // Filtered log ordering/grouping uses temp B-trees; keep them in RAM.
+        .pragma("temp_store", "MEMORY");
     let pool = SqlitePoolOptions::new()
-        .max_connections(100)
+        .max_connections(16)
         .max_lifetime(Duration::from_secs(3600))
-        .idle_timeout(Duration::from_secs(600))
+        .idle_timeout(Duration::from_secs(60))
         .connect_with(opts)
         .await
         .map_err(|e| format!("open sqlite database: {e}"))?;

@@ -1,6 +1,7 @@
 //! Request log persistence: async writer (queue 4096, batch 200, 1s flush),
 //! list/summary/stats/detail/clear/cleanup queries (mirrors `internal/op/requestlog.go`).
 
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +19,9 @@ pub const BATCH_SIZE: usize = 200;
 pub const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 pub const BODY_LIMIT: usize = 512 * 1024;
 pub const URL_LIMIT: usize = 2048;
+/// Flush a log batch early when its payload grows large, so a few multi-megabyte
+/// logs do not create a single huge transaction / WAL burst.
+const MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const DEFAULT_LOG_RETENTION_DAYS: i64 = 7;
 const DEFAULT_LOG_PAGE_SIZE: i64 = 30;
 const MAX_LOG_PAGE_SIZE: i64 = 200;
@@ -26,6 +30,7 @@ const MAX_LOG_PAGE_SIZE: i64 = 200;
 pub fn spawn_writer(state: Arc<AppState>, mut rx: tokio::sync::mpsc::Receiver<RequestLog>) {
     tokio::spawn(async move {
         let mut batch: Vec<RequestLog> = Vec::with_capacity(BATCH_SIZE);
+        let mut batch_bytes = 0usize;
         let mut ticker = tokio::time::interval(FLUSH_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -33,9 +38,11 @@ pub fn spawn_writer(state: Arc<AppState>, mut rx: tokio::sync::mpsc::Receiver<Re
                 maybe = rx.recv() => {
                     match maybe {
                         Some(entry) => {
+                            batch_bytes += request_log_entry_bytes(&entry);
                             batch.push(entry);
-                            if batch.len() >= BATCH_SIZE {
+                            if batch.len() >= BATCH_SIZE || batch_bytes >= MAX_BATCH_BYTES {
                                 persist_batch(&state, &mut batch).await;
+                                batch_bytes = 0;
                             }
                         }
                         None => {
@@ -46,6 +53,7 @@ pub fn spawn_writer(state: Arc<AppState>, mut rx: tokio::sync::mpsc::Receiver<Re
                 }
                 _ = ticker.tick() => {
                     persist_batch(&state, &mut batch).await;
+                    batch_bytes = 0;
                     let dropped = state.log_dropped.swap(0, Ordering::SeqCst);
                     if dropped > 0 {
                         tracing::warn!("request log queue full, dropped {dropped} entries");
@@ -54,6 +62,17 @@ pub fn spawn_writer(state: Arc<AppState>, mut rx: tokio::sync::mpsc::Receiver<Re
             }
         }
     });
+}
+
+fn request_log_entry_bytes(entry: &RequestLog) -> usize {
+    let opt_len = |value: &Option<String>| value.as_ref().map_or(0, String::len);
+    opt_len(&entry.request_body)
+        + opt_len(&entry.response_body)
+        + opt_len(&entry.effective_request_body)
+        + opt_len(&entry.effective_request_headers)
+        + opt_len(&entry.upstream_response_body)
+        + entry.effective_request_url.len()
+        + 512
 }
 
 async fn persist_batch(state: &AppState, batch: &mut Vec<RequestLog>) {
@@ -136,7 +155,15 @@ pub async fn insert_request_log(
 }
 
 /// Enqueue a finished request log without blocking the relay path.
-pub fn enqueue(state: &AppState, entry: RequestLog) {
+/// Bodies are compacted before queueing so a slow writer cannot retain
+/// unbounded raw request/response payloads in memory.
+pub fn enqueue(state: &AppState, mut entry: RequestLog) {
+    entry.request_body = Some(compact_log_body_opt(&entry.request_body));
+    entry.response_body = Some(compact_log_body_opt(&entry.response_body));
+    entry.effective_request_body = Some(compact_log_body_opt(&entry.effective_request_body));
+    entry.effective_request_headers = Some(compact_log_body_opt(&entry.effective_request_headers));
+    entry.upstream_response_body = Some(compact_log_body_opt(&entry.upstream_response_body));
+    entry.effective_request_url = truncate_log_url(&entry.effective_request_url);
     match state.log_tx.try_send(entry) {
         Ok(()) => {}
         Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
@@ -499,135 +526,188 @@ pub async fn bodies(state: &AppState, request_id: u64) -> (String, String) {
     }
 }
 
+#[derive(Default)]
+struct BucketAcc {
+    requests: i64,
+    success: i64,
+    failed: i64,
+    input: i64,
+    cached: i64,
+    output: i64,
+    cost: f64,
+    wait_time_ns: i64,
+}
+
+impl BucketAcc {
+    fn add(&mut self, status: &str, input: i64, cached: i64, output: i64, cost: f64, duration: i64) {
+        self.requests += 1;
+        match status {
+            "success" => self.success += 1,
+            "failed" => self.failed += 1,
+            _ => {}
+        }
+        self.input += input;
+        self.cached += cached;
+        self.output += output;
+        self.cost += cost;
+        self.wait_time_ns += duration;
+    }
+
+    fn into_bucket(self, name: String) -> LogBucket {
+        LogBucket {
+            name,
+            requests: self.requests,
+            success: self.success,
+            failed: self.failed,
+            input: self.input,
+            cached: self.cached,
+            output: self.output,
+            cost: self.cost,
+            wait_time: self.wait_time_ns / 1_000_000,
+        }
+    }
+}
+
+/// Summarize filtered logs in a single table pass. The previous implementation
+/// ran seven separate aggregate queries (main stats, two edge queries, model /
+/// channel / day groupings), each re-reading the body-heavy table; under pool
+/// pressure a monitor refresh could take seconds to minutes.
 pub async fn summary(state: &AppState, filter: &LogQuery) -> Result<LogSummary, String> {
     let where_sql = filter_query(state, filter, true);
-    let row = sqlx::query(&format!(
-        "SELECT COUNT(*) AS requests, \
-         COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success, \
-         COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed, \
-         COALESCE(SUM(CASE WHEN status = 'canceled' THEN 1 ELSE 0 END), 0) AS canceled, \
-         COALESCE(SUM(prompt_tokens), 0) AS input_token, \
-         COALESCE(SUM(cached_tokens), 0) AS cached_token, \
-         COALESCE(SUM(completion_tokens), 0) AS output_token, \
-         COALESCE(SUM(cost), 0) AS cost, \
-         COALESCE(SUM(duration), 0) AS wait_time_ns, \
-         COALESCE(SUM(first_token_duration), 0) AS first_token_ns, \
-         COALESCE(SUM(CASE WHEN first_token_duration > 0 THEN 1 ELSE 0 END), 0) AS first_token_hits, \
-         COUNT(DISTINCT channel_name) AS channel_count, \
-         COUNT(DISTINCT target_model) AS model_count \
+    let rows = sqlx::query(&format!(
+        "SELECT status, target_model, channel_name, started_at, \
+         COALESCE(prompt_tokens, 0) AS prompt_tokens, \
+         COALESCE(cached_tokens, 0) AS cached_tokens, \
+         COALESCE(completion_tokens, 0) AS completion_tokens, \
+         COALESCE(cost, 0) AS cost, \
+         COALESCE(duration, 0) AS duration, \
+         COALESCE(first_token_duration, 0) AS first_token_duration \
          FROM request_logs{where_sql}"
     ))
-    .fetch_one(&state.db)
+    .fetch_all(&state.db)
     .await
     .map_err(|e| format!("summarize request logs: {e}"))?;
-    let gi = |c: &str| row.try_get::<i64, _>(c).unwrap_or(0);
-    let gf = |c: &str| row.try_get::<f64, _>(c).unwrap_or(0.0);
-    let requests = gi("requests");
-    let wait_time_ns = gi("wait_time_ns");
-    let first_token_ns = gi("first_token_ns");
-    let first_token_hits = gi("first_token_hits");
-    let mut summary = LogSummary {
-        requests,
-        success: gi("success"),
-        failed: gi("failed"),
-        canceled: gi("canceled"),
-        input_token: gi("input_token"),
-        cached_token: gi("cached_token"),
-        output_token: gi("output_token"),
-        cost: gf("cost"),
-        wait_time: wait_time_ns / 1_000_000,
-        channel_count: gi("channel_count"),
-        model_count: gi("model_count"),
-        ..Default::default()
-    };
-    if requests > 0 {
-        summary.avg_wait_time = wait_time_ns / requests / 1_000_000;
+
+    let mut summary = LogSummary::default();
+    let mut model_acc: HashMap<Option<String>, BucketAcc> = HashMap::new();
+    let mut channel_acc: HashMap<Option<String>, BucketAcc> = HashMap::new();
+    let mut day_acc: HashMap<String, BucketAcc> = HashMap::new();
+    let mut distinct_channels: HashSet<String> = HashSet::new();
+    let mut distinct_models: HashSet<String> = HashSet::new();
+    let mut wait_time_ns: i64 = 0;
+    let mut first_token_ns: i64 = 0;
+    let mut first_token_hits: i64 = 0;
+    let mut first_started_at: Option<i64> = None;
+    let mut last_started_at: Option<i64> = None;
+
+    for row in &rows {
+        let status: String = row
+            .try_get::<Option<String>, _>("status")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let target_model: Option<String> = row.try_get("target_model").ok().flatten();
+        let channel_name: Option<String> = row.try_get("channel_name").ok().flatten();
+        let started_raw: Option<String> = row.try_get("started_at").ok().flatten();
+        let input: i64 = row.try_get("prompt_tokens").unwrap_or(0);
+        let cached: i64 = row.try_get("cached_tokens").unwrap_or(0);
+        let output: i64 = row.try_get("completion_tokens").unwrap_or(0);
+        let cost: f64 = row.try_get("cost").unwrap_or(0.0);
+        let duration: i64 = row.try_get("duration").unwrap_or(0);
+        let first_token: i64 = row.try_get("first_token_duration").unwrap_or(0);
+
+        summary.requests += 1;
+        match status.as_str() {
+            "success" => summary.success += 1,
+            "failed" => summary.failed += 1,
+            "canceled" => summary.canceled += 1,
+            _ => {}
+        }
+        summary.input_token += input;
+        summary.cached_token += cached;
+        summary.output_token += output;
+        summary.cost += cost;
+        wait_time_ns += duration;
+        first_token_ns += first_token;
+        if first_token > 0 {
+            first_token_hits += 1;
+        }
+        if let Some(name) = &target_model {
+            distinct_models.insert(name.clone());
+        }
+        if let Some(name) = &channel_name {
+            distinct_channels.insert(name.clone());
+        }
+        model_acc
+            .entry(target_model)
+            .or_default()
+            .add(&status, input, cached, output, cost, duration);
+        channel_acc
+            .entry(channel_name)
+            .or_default()
+            .add(&status, input, cached, output, cost, duration);
+        if let Some(raw) = started_raw {
+            if let Some(dt) = parse_db_time(&raw) {
+                let ts = dt.timestamp();
+                first_started_at = Some(first_started_at.map_or(ts, |v| v.min(ts)));
+                last_started_at = Some(last_started_at.map_or(ts, |v| v.max(ts)));
+                let date = dt.format("%Y%m%d").to_string();
+                day_acc
+                    .entry(date)
+                    .or_default()
+                    .add(&status, input, cached, output, cost, duration);
+            }
+        }
+    }
+
+    summary.wait_time = wait_time_ns / 1_000_000;
+    summary.channel_count = distinct_channels.len() as i64;
+    summary.model_count = distinct_models.len() as i64;
+    summary.first_started_at = first_started_at.unwrap_or(0);
+    summary.last_started_at = last_started_at.unwrap_or(0);
+    if summary.requests > 0 {
+        summary.avg_wait_time = wait_time_ns / summary.requests / 1_000_000;
     }
     if first_token_hits > 0 {
         summary.first_token_time = first_token_ns / first_token_hits / 1_000_000;
     }
-    if requests == 0 {
+    if summary.requests == 0 {
         return Ok(summary);
     }
-    summary.first_started_at = log_edge(state, filter, true, true).await.unwrap_or(0);
-    summary.last_started_at = log_edge(state, filter, false, true).await.unwrap_or(0);
 
-    let bucket_sql = |expr: &str| {
-        format!(
-            "SELECT {expr} AS name, COUNT(*) AS requests, \
-             COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success, \
-             COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed, \
-             COALESCE(SUM(prompt_tokens), 0) AS input, \
-             COALESCE(SUM(cached_tokens), 0) AS cached, \
-             COALESCE(SUM(completion_tokens), 0) AS output, \
-             COALESCE(SUM(cost), 0) AS cost, \
-             COALESCE(SUM(duration), 0) AS wait_time_ns \
-             FROM request_logs{where_sql} GROUP BY {expr} ORDER BY requests DESC LIMIT 10"
-        )
-    };
-    let model_rows = sqlx::query(&bucket_sql("target_model"))
-        .fetch_all(&state.db)
-        .await
-        .map_err(|e| format!("summarize request logs by model: {e}"))?;
-    let channel_rows = sqlx::query(&bucket_sql("channel_name"))
-        .fetch_all(&state.db)
-        .await
-        .map_err(|e| format!("summarize request logs by channel: {e}"))?;
-    let to_bucket = |r: &sqlx::sqlite::SqliteRow| LogBucket {
-        name: r.try_get::<Option<String>, _>("name").ok().flatten().unwrap_or_default(),
-        requests: r.try_get::<i64, _>("requests").unwrap_or(0),
-        success: r.try_get::<i64, _>("success").unwrap_or(0),
-        failed: r.try_get::<i64, _>("failed").unwrap_or(0),
-        input: r.try_get::<i64, _>("input").unwrap_or(0),
-        cached: r.try_get::<i64, _>("cached").unwrap_or(0),
-        output: r.try_get::<i64, _>("output").unwrap_or(0),
-        cost: r.try_get::<f64, _>("cost").unwrap_or(0.0),
-        wait_time: r.try_get::<i64, _>("wait_time_ns").unwrap_or(0) / 1_000_000,
-    };
-    summary.by_model = model_rows.iter().map(to_bucket).collect();
-    summary.by_channel = channel_rows.iter().map(to_bucket).collect();
-
-    let day_rows = sqlx::query(&format!(
-        "SELECT DATE(started_at) AS date, COUNT(*) AS requests, \
-         COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success, \
-         COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed, \
-         COALESCE(SUM(prompt_tokens), 0) AS input, \
-         COALESCE(SUM(completion_tokens), 0) AS output, \
-         COALESCE(SUM(cost), 0) AS cost, \
-         COALESCE(SUM(duration), 0) AS wait_time_ns \
-         FROM request_logs{where_sql} GROUP BY DATE(started_at) ORDER BY date ASC LIMIT 400"
-    ))
-    .fetch_all(&state.db)
-    .await
-    .map_err(|e| format!("summarize request logs by day: {e}"))?;
-    for day in &day_rows {
-        let raw_date = day.try_get::<Option<String>, _>("date").ok().flatten().unwrap_or_default();
-        summary.by_day.push(LogDayPoint {
-            date: raw_date.replace('-', ""),
-            requests: day.try_get::<i64, _>("requests").unwrap_or(0),
-            success: day.try_get::<i64, _>("success").unwrap_or(0),
-            failed: day.try_get::<i64, _>("failed").unwrap_or(0),
-            input: day.try_get::<i64, _>("input").unwrap_or(0),
-            output: day.try_get::<i64, _>("output").unwrap_or(0),
-            cost: day.try_get::<f64, _>("cost").unwrap_or(0.0),
-            wait_time: day.try_get::<i64, _>("wait_time_ns").unwrap_or(0) / 1_000_000,
+    let sort_buckets = |acc: HashMap<Option<String>, BucketAcc>| -> Vec<LogBucket> {
+        let mut items: Vec<(Option<String>, BucketAcc)> = acc.into_iter().collect();
+        items.sort_by(|a, b| {
+            b.1.requests
+                .cmp(&a.1.requests)
+                .then_with(|| a.0.as_deref().unwrap_or("").cmp(b.0.as_deref().unwrap_or("")))
         });
-    }
-    Ok(summary)
-}
+        items
+            .into_iter()
+            .take(10)
+            .map(|(name, acc)| acc.into_bucket(name.unwrap_or_default()))
+            .collect()
+    };
+    summary.by_model = sort_buckets(model_acc);
+    summary.by_channel = sort_buckets(channel_acc);
 
-async fn log_edge(state: &AppState, filter: &LogQuery, oldest: bool, include_cleared: bool) -> Option<i64> {
-    let where_sql = filter_query(state, filter, include_cleared);
-    let order = if oldest { "ASC" } else { "DESC" };
-    let row = sqlx::query(&format!(
-        "SELECT started_at FROM request_logs{where_sql} ORDER BY started_at {order} LIMIT 1"
-    ))
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()?;
-    let raw: String = row.try_get::<Option<String>, _>("started_at").ok().flatten().unwrap_or_default();
-    parse_db_time(&raw).map(|dt| dt.timestamp())
+    let mut days: Vec<(String, BucketAcc)> = day_acc.into_iter().collect();
+    days.sort_by(|a, b| a.0.cmp(&b.0));
+    summary.by_day = days
+        .into_iter()
+        .take(400)
+        .map(|(date, acc)| LogDayPoint {
+            date,
+            requests: acc.requests,
+            success: acc.success,
+            failed: acc.failed,
+            input: acc.input,
+            output: acc.output,
+            cost: acc.cost,
+            wait_time: acc.wait_time_ns / 1_000_000,
+        })
+        .collect();
+    Ok(summary)
 }
 
 pub fn retention_days(state: &AppState) -> i64 {
@@ -638,10 +718,14 @@ pub fn retention_days(state: &AppState) -> i64 {
 }
 
 pub async fn stats(state: &AppState) -> Result<LogStats, String> {
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM request_logs WHERE cleared = 0")
-        .fetch_one(&state.db)
-        .await
-        .map_err(|e| format!("count request logs: {e}"))?;
+    let row = sqlx::query(
+        "SELECT COUNT(*) AS total, MIN(started_at) AS oldest, MAX(started_at) AS newest \
+         FROM request_logs WHERE cleared = 0",
+    )
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| format!("count request logs: {e}"))?;
+    let total: i64 = row.try_get("total").unwrap_or(0);
     let mut out = LogStats {
         total,
         oldest_at: 0,
@@ -651,9 +735,16 @@ pub async fn stats(state: &AppState) -> Result<LogStats, String> {
     if total == 0 {
         return Ok(out);
     }
-    let empty = LogQuery::default();
-    out.oldest_at = log_edge(state, &empty, true, false).await.unwrap_or(0);
-    out.newest_at = log_edge(state, &empty, false, false).await.unwrap_or(0);
+    let oldest: Option<String> = row.try_get("oldest").ok().flatten();
+    let newest: Option<String> = row.try_get("newest").ok().flatten();
+    out.oldest_at = oldest
+        .and_then(|raw| parse_db_time(&raw))
+        .map(|dt| dt.timestamp())
+        .unwrap_or(0);
+    out.newest_at = newest
+        .and_then(|raw| parse_db_time(&raw))
+        .map(|dt| dt.timestamp())
+        .unwrap_or(0);
     Ok(out)
 }
 
@@ -733,5 +824,259 @@ mod tests {
         assert_eq!(normalize_paging(0, 0), (1, 30));
         assert_eq!(normalize_paging(2, 500), (2, 200));
         assert_eq!(normalize_paging(-5, 10), (1, 10));
+    }
+
+    async fn setup_state() -> Arc<AppState> {
+        let db = crate::db::memory_db().await;
+        crate::state::AppState::init(db, crate::config::Config::default())
+            .await
+            .unwrap()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn insert_log(
+        db: &sqlx::SqlitePool,
+        started_at: &str,
+        status: &str,
+        target_model: &str,
+        channel_id: i32,
+        channel_name: &str,
+        cleared: i64,
+        prompt_tokens: i64,
+        cached_tokens: i64,
+        completion_tokens: i64,
+        cost: f64,
+        duration: i64,
+        first_token_duration: i64,
+    ) {
+        sqlx::query(
+            "INSERT INTO request_logs(request_id, status, started_at, model, group_id, api_key_id, api_key_name, prompt_tokens, completion_tokens, cached_tokens, cost, duration, first_token_duration, channel_id, channel_name, target_model, cleared, error) \
+             VALUES (1, ?, ?, 'g', 1, 1, 'key', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')",
+        )
+        .bind(status)
+        .bind(started_at)
+        .bind(prompt_tokens)
+        .bind(completion_tokens)
+        .bind(cached_tokens)
+        .bind(cost)
+        .bind(duration)
+        .bind(first_token_duration)
+        .bind(channel_id)
+        .bind(channel_name)
+        .bind(target_model)
+        .bind(cleared)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn list_and_stats_exclude_cleared_and_use_active_index() {
+        let state = setup_state().await;
+        insert_log(
+            &state.db,
+            "2026-12-22 10:00:00.000000000+08:00",
+            "success",
+            "m1",
+            1,
+            "c1",
+            0,
+            100,
+            10,
+            20,
+            0.5,
+            1_000_000_000,
+            200_000_000,
+        )
+        .await;
+        insert_log(
+            &state.db,
+            "2026-12-23 11:00:00.000000000+08:00",
+            "failed",
+            "m2",
+            1,
+            "c1",
+            0,
+            50,
+            0,
+            0,
+            0.0,
+            2_000_000_000,
+            0,
+        )
+        .await;
+        insert_log(
+            &state.db,
+            "2026-12-23 12:00:00.000000000+08:00",
+            "canceled",
+            "m1",
+            2,
+            "c2",
+            1,
+            0,
+            0,
+            0,
+            0.0,
+            0,
+            0,
+        )
+        .await;
+
+        let page = list(&state, &LogQuery::default()).await.unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.items[0].target_model, "m2");
+        assert_eq!(page.items[1].target_model, "m1");
+
+        let filtered = list(
+            &state,
+            &LogQuery {
+                model: "g".into(),
+                channel_ids: vec![1],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(filtered.total, 2);
+
+        let stats = stats(&state).await.unwrap();
+        assert_eq!(stats.total, 2);
+        assert_eq!(
+            stats.oldest_at,
+            parse_db_time("2026-12-22 10:00:00.000000000+08:00")
+                .unwrap()
+                .timestamp()
+        );
+        assert_eq!(
+            stats.newest_at,
+            parse_db_time("2026-12-23 11:00:00.000000000+08:00")
+                .unwrap()
+                .timestamp()
+        );
+
+        let plan_rows = sqlx::query(
+            "EXPLAIN QUERY PLAN SELECT id FROM request_logs WHERE cleared = 0 ORDER BY started_at DESC, id DESC LIMIT 20",
+        )
+        .fetch_all(&state.db)
+        .await
+        .unwrap();
+        let details: Vec<String> = plan_rows
+            .iter()
+            .map(|row| row.try_get::<String, _>("detail").unwrap_or_default())
+            .collect();
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.contains("idx_request_log_active_started_at_id")),
+            "expected active partial index in query plan, got {details:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn summary_aggregates_single_pass_including_cleared() {
+        let state = setup_state().await;
+        insert_log(
+            &state.db,
+            "2026-12-22 10:00:00.000000000+08:00",
+            "success",
+            "m1",
+            1,
+            "c1",
+            0,
+            100,
+            10,
+            20,
+            0.5,
+            1_000_000_000,
+            200_000_000,
+        )
+        .await;
+        insert_log(
+            &state.db,
+            "2026-12-23 11:00:00.000000000+08:00",
+            "failed",
+            "m2",
+            1,
+            "c1",
+            0,
+            50,
+            0,
+            0,
+            0.0,
+            2_000_000_000,
+            0,
+        )
+        .await;
+        insert_log(
+            &state.db,
+            "2026-12-23 12:00:00.000000000+08:00",
+            "canceled",
+            "m1",
+            2,
+            "c2",
+            1,
+            0,
+            0,
+            0,
+            0.0,
+            0,
+            0,
+        )
+        .await;
+
+        let all = summary(&state, &LogQuery::default()).await.unwrap();
+        assert_eq!(all.requests, 3);
+        assert_eq!(all.success, 1);
+        assert_eq!(all.failed, 1);
+        assert_eq!(all.canceled, 1);
+        assert_eq!(all.input_token, 150);
+        assert_eq!(all.cached_token, 10);
+        assert_eq!(all.output_token, 20);
+        assert!((all.cost - 0.5).abs() < 1e-9);
+        assert_eq!(all.wait_time, 3000);
+        assert_eq!(all.avg_wait_time, 1000);
+        assert_eq!(all.first_token_time, 200);
+        assert_eq!(all.channel_count, 2);
+        assert_eq!(all.model_count, 2);
+        assert_eq!(
+            all.first_started_at,
+            parse_db_time("2026-12-22 10:00:00.000000000+08:00")
+                .unwrap()
+                .timestamp()
+        );
+        assert_eq!(
+            all.last_started_at,
+            parse_db_time("2026-12-23 12:00:00.000000000+08:00")
+                .unwrap()
+                .timestamp()
+        );
+        assert_eq!(all.by_model.len(), 2);
+        assert_eq!(all.by_model[0].name, "m1");
+        assert_eq!(all.by_model[0].requests, 2);
+        assert_eq!(all.by_model[1].name, "m2");
+        assert_eq!(all.by_channel.len(), 2);
+        assert_eq!(all.by_channel[0].name, "c1");
+        assert_eq!(all.by_channel[0].requests, 2);
+        assert_eq!(all.by_day.len(), 2);
+        assert_eq!(all.by_day[0].date, "20261222");
+        assert_eq!(all.by_day[0].requests, 1);
+        assert_eq!(all.by_day[1].date, "20261223");
+        assert_eq!(all.by_day[1].requests, 2);
+
+        let filtered = summary(
+            &state,
+            &LogQuery {
+                status: "failed".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(filtered.requests, 1);
+        assert_eq!(filtered.failed, 1);
+        assert_eq!(filtered.by_model.len(), 1);
+        assert_eq!(filtered.by_model[0].name, "m2");
+        assert_eq!(filtered.channel_count, 1);
     }
 }

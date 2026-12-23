@@ -194,7 +194,7 @@ pub async fn stream_overview(State(state): State<std::sync::Arc<AppState>>) -> R
                 maybe = rx.recv() => {
                     match maybe {
                         Some(item) => {
-                            let payload = serde_json::to_string(&item).unwrap_or_default();
+                            let payload = serde_json::to_string(item.as_ref()).unwrap_or_default();
                             yield Ok(axum::body::Bytes::from(format!("event: log\ndata: {payload}\n\n")));
                         }
                         None => break,

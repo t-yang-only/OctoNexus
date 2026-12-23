@@ -1007,14 +1007,14 @@ fn finalize_canceled(state: &AppState, req_arc: &Arc<std::sync::Mutex<RequestSta
     if let Ok(mut r) = req_arc.lock() {
         r.request_ctx.cancel();
         finalize_request_log(state, &mut r, STATUS_CANCELED, "context canceled");
-        state.relay.publish_snapshot(r.clone());
+        state.relay.publish_snapshot(r.stream_snapshot());
     }
 }
 
 fn finalize_failed(state: &AppState, req_arc: &Arc<std::sync::Mutex<RequestState>>, message: &str) {
     if let Ok(mut r) = req_arc.lock() {
         finalize_request_log(state, &mut r, "failed", message);
-        state.relay.publish_snapshot(r.clone());
+        state.relay.publish_snapshot(r.stream_snapshot());
     }
 }
 
@@ -1034,7 +1034,7 @@ fn finalize_with_body(
             r.finish_stream();
         }
         finalize_request_log(state, &mut r, status, error);
-        state.relay.publish_snapshot(r.clone());
+        state.relay.publish_snapshot(r.stream_snapshot());
     }
 }
 
@@ -1085,7 +1085,7 @@ impl<S: Stream<Item = Result<Bytes, reqwest::Error>> + Unpin> Stream for ImageGu
                         r.response_body = placeholder;
                         r.finish_stream();
                         finalize_request_log(&self.st.state, &mut r, "failed", &msg);
-                        self.st.state.relay.publish_snapshot(r.clone());
+                        self.st.state.relay.publish_snapshot(r.stream_snapshot());
                     }
                 }
                 Poll::Ready(None)
@@ -1108,7 +1108,7 @@ impl<S: Stream<Item = Result<Bytes, reqwest::Error>> + Unpin> Stream for ImageGu
                         r.usage = usage;
                         r.finish_stream();
                         finalize_request_log(&self.st.state, &mut r, STATUS_SUCCESS, "");
-                        self.st.state.relay.publish_snapshot(r.clone());
+                        self.st.state.relay.publish_snapshot(r.stream_snapshot());
                     }
                 }
                 Poll::Ready(None)
@@ -1138,7 +1138,7 @@ impl<S> Drop for ImageGuardedStream<S> {
                 r.response_body = placeholder;
                 r.finish_stream();
                 finalize_request_log(&self.st.state, &mut r, STATUS_CANCELED, "client disconnected");
-                self.st.state.relay.publish_snapshot(r.clone());
+                self.st.state.relay.publish_snapshot(r.stream_snapshot());
             }
         }
     }

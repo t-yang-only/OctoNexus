@@ -383,15 +383,18 @@ impl Drop for RequestGuard {
 fn state_publish(state: &AppState, req: &RequestState) {
     // Publish current state snapshot to live log SSE watchers.
     let _ = state;
-    state.relay.publish_snapshot(req.clone());
+    state.relay.publish_snapshot(req.stream_snapshot());
 }
 
 fn update_state<F: FnOnce(&mut RequestState)>(state: &AppState, req: &Arc<std::sync::Mutex<RequestState>>, f: F) {
-    if let Ok(mut r) = req.lock() {
+    let snapshot = if let Ok(mut r) = req.lock() {
         f(&mut r);
-    }
-    if let Ok(r) = req.lock() {
-        state.relay.publish_snapshot(r.clone());
+        Some(r.stream_snapshot())
+    } else {
+        None
+    };
+    if let Some(snapshot) = snapshot {
+        state.relay.publish_snapshot(snapshot);
     }
 }
 
@@ -928,8 +931,8 @@ async fn run_relay_loop(
                             record_round_success(state, req_arc, &group, item.id, &channel, &channel_model, &channel_key, &policy, usage, round_wait, false);
                             record_route_success(&group, item.id, policy.clone());
                             slot.release();
-                            guard.finish(STATUS_SUCCESS, "");
                             update_state(state, req_arc, |r| r.response_body = String::from_utf8_lossy(&bytes).to_string());
+                            guard.finish(STATUS_SUCCESS, "");
                             return RelayOutcome::Buffered {
                                 status: StatusCode::OK,
                                 content_type: "application/json",

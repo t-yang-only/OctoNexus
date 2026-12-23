@@ -83,6 +83,14 @@ const INDEX_SQLITE: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS `idx_request_log_status` ON `request_logs`(`status`)",
     "CREATE INDEX IF NOT EXISTS `idx_request_log_status_started_at_id` ON `request_logs` (`status`, `started_at`, `id`)",
     "CREATE INDEX IF NOT EXISTS `idx_request_log_target_model` ON `request_logs`(`target_model`)",
+    // Partial indexes for the active (not cleared) log list. They let SQLite
+    // satisfy the common `cleared = 0` filters and `ORDER BY started_at DESC,
+    // id DESC` from the index without touching the body-heavy table rows.
+    "CREATE INDEX IF NOT EXISTS `idx_request_log_active_started_at_id` ON `request_logs` (`started_at`, `id`) WHERE `cleared` = 0",
+    "CREATE INDEX IF NOT EXISTS `idx_request_log_active_model_started_at_id` ON `request_logs` (`model`, `started_at`, `id`) WHERE `cleared` = 0",
+    "CREATE INDEX IF NOT EXISTS `idx_request_log_active_status_started_at_id` ON `request_logs` (`status`, `started_at`, `id`) WHERE `cleared` = 0",
+    "CREATE INDEX IF NOT EXISTS `idx_request_log_active_channel_started_at_id` ON `request_logs` (`channel_id`, `started_at`, `id`) WHERE `cleared` = 0",
+    "CREATE INDEX IF NOT EXISTS `idx_request_log_active_api_key_started_at_id` ON `request_logs` (`api_key_id`, `started_at`, `id`) WHERE `cleared` = 0",
 ];
 
 /// Additive column repair list for Go databases created by older versions.

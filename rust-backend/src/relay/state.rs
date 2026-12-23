@@ -254,7 +254,57 @@ impl RequestState {
         }
     }
 
-
+    /// Snapshot for the live log SSE stream. Body fields are never serialized,
+    /// so cloning them here would only waste memory/CPU on every state update.
+    pub fn stream_snapshot(&self) -> RequestState {
+        RequestState {
+            id: self.id,
+            status: self.status.clone(),
+            started_at: self.started_at,
+            duration: self.duration,
+            first_token_duration: self.first_token_duration,
+            stream_duration: self.stream_duration,
+            response_duration: self.response_duration,
+            model: self.model.clone(),
+            client_reasoning_effort: self.client_reasoning_effort.clone(),
+            reasoning_effort: self.reasoning_effort.clone(),
+            protocol: self.protocol,
+            group_id: self.group_id,
+            api_key_name: self.api_key_name.clone(),
+            client_ip: self.client_ip.clone(),
+            client_type: self.client_type.clone(),
+            user_agent: self.user_agent.clone(),
+            usage: self.usage,
+            cost: self.cost,
+            output_chars: self.output_chars,
+            round: self.round,
+            round_started_at: self.round_started_at,
+            target_channel_key: self.target_channel_key.clone(),
+            target_model: self.target_model.clone(),
+            target_protocol: self.target_protocol,
+            channel_id: self.channel_id,
+            channel_name: self.channel_name.clone(),
+            key_id: self.key_id,
+            key_name: self.key_name.clone(),
+            sending: self.sending,
+            error: self.error.clone(),
+            api_key_id: self.api_key_id,
+            request_ctx: self.request_ctx.clone(),
+            round_cancel: self.round_cancel.clone(),
+            request_body: String::new(),
+            response_body: String::new(),
+            effective_request_body: String::new(),
+            effective_request_headers: String::new(),
+            effective_request_url: String::new(),
+            upstream_response_body: String::new(),
+            stream_started: self.stream_started,
+            last_publish: self.last_publish,
+            started_instant: self.started_instant,
+            round_started_instant: self.round_started_instant,
+            channel_model_id: self.channel_model_id,
+            resolved: self.resolved,
+        }
+    }
 }
 
 pub fn normalize_reasoning_effort(effort: &str) -> String {
@@ -270,7 +320,7 @@ pub struct RelayRegistry {
 struct RegistryInner {
     requests: HashMap<u64, Arc<Mutex<RequestState>>>,
     order: VecDeque<u64>,
-    watchers: HashMap<u64, tokio::sync::mpsc::Sender<RequestState>>,
+    watchers: HashMap<u64, tokio::sync::mpsc::Sender<Arc<RequestState>>>,
     next_watcher_id: u64,
 }
 
@@ -308,32 +358,39 @@ impl RelayRegistry {
 
     /// Publish a snapshot of the given request state to live log watchers.
     pub fn publish_snapshot(&self, snapshot: RequestState) {
+        let snapshot = Arc::new(snapshot);
         if let Ok(mut inner) = self.inner.lock() {
             inner.watchers.retain(|_, tx| tx.try_send(snapshot.clone()).is_ok());
         }
     }
 
     pub fn publish(&self, id: u64) {
-        let snapshot = {
+        let req = {
             let Ok(inner) = self.inner.lock() else {
                 return;
             };
-            let Some(req) = inner.requests.get(&id).cloned() else {
-                return;
-            };
+            match inner.requests.get(&id) {
+                Some(req) => req.clone(),
+                None => return,
+            }
+        };
+        let snapshot = {
             let Ok(guard) = req.lock() else {
                 return;
             };
-            guard.clone()
+            Arc::new(guard.stream_snapshot())
         };
-        let mut inner = match self.inner.lock() {
-            Ok(i) => i,
-            Err(_) => return,
-        };
-        inner.watchers.retain(|_, tx| tx.try_send(snapshot.clone()).is_ok());
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.watchers.retain(|_, tx| tx.try_send(snapshot.clone()).is_ok());
+        }
     }
 
-    pub fn open_stream(&self) -> (Vec<RequestState>, tokio::sync::mpsc::Receiver<RequestState>) {
+    pub fn open_stream(
+        &self,
+    ) -> (
+        Vec<RequestState>,
+        tokio::sync::mpsc::Receiver<Arc<RequestState>>,
+    ) {
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         let mut inner = match self.inner.lock() {
             Ok(i) => i,
@@ -343,7 +400,7 @@ impl RelayRegistry {
         for id in &inner.order {
             if let Some(req) = inner.requests.get(id) {
                 if let Ok(guard) = req.lock() {
-                    snapshot.push(guard.clone());
+                    snapshot.push(guard.stream_snapshot());
                 }
             }
         }
@@ -400,7 +457,12 @@ impl Default for RelayRegistry {
 }
 
 /// Open the live request stream (snapshot + updates).
-pub fn open_request_stream(state: &AppState) -> (Vec<RequestState>, tokio::sync::mpsc::Receiver<RequestState>) {
+pub fn open_request_stream(
+    state: &AppState,
+) -> (
+    Vec<RequestState>,
+    tokio::sync::mpsc::Receiver<Arc<RequestState>>,
+) {
     state.relay.open_stream()
 }
 
@@ -498,6 +560,24 @@ pub fn finalize_request_log(
     let metrics = usage_metrics(state, &req.target_model, &usage);
     let cost = metrics.input_cost + metrics.output_cost;
     req.cost = cost;
+    // Compact/truncate bodies once and keep only the bounded copies on the
+    // request state too: raw bodies can be up to 64MB and finished requests are
+    // retained in memory for the live log view.
+    let request_body = crate::op::requestlog::compact_log_body(&req.request_body);
+    let response_body = crate::op::requestlog::compact_log_body(&req.response_body);
+    let effective_request_body =
+        crate::op::requestlog::compact_log_body(&req.effective_request_body);
+    let effective_request_headers =
+        crate::op::requestlog::compact_log_body(&req.effective_request_headers);
+    let effective_request_url = crate::op::requestlog::truncate_log_url(&req.effective_request_url);
+    let upstream_response_body =
+        crate::op::requestlog::compact_log_body(&req.upstream_response_body);
+    req.request_body = request_body.clone();
+    req.response_body = response_body.clone();
+    req.effective_request_body = effective_request_body.clone();
+    req.effective_request_headers = effective_request_headers.clone();
+    req.effective_request_url = effective_request_url.clone();
+    req.upstream_response_body = upstream_response_body.clone();
     let entry = RequestLog {
         id: 0,
         request_id: req.id,
@@ -532,12 +612,12 @@ pub fn finalize_request_log(
         user_agent: req.user_agent.clone(),
         cleared: false,
         error: error.to_string(),
-        request_body: Some(req.request_body.clone()),
-        response_body: Some(req.response_body.clone()),
-        effective_request_body: Some(req.effective_request_body.clone()),
-        effective_request_headers: Some(req.effective_request_headers.clone()),
-        effective_request_url: req.effective_request_url.clone(),
-        upstream_response_body: Some(req.upstream_response_body.clone()),
+        request_body: Some(request_body),
+        response_body: Some(response_body),
+        effective_request_body: Some(effective_request_body),
+        effective_request_headers: Some(effective_request_headers),
+        effective_request_url,
+        upstream_response_body: Some(upstream_response_body),
     };
     
     // Update stats caches (best-effort synchronous).
@@ -679,6 +759,37 @@ mod tests {
         }
         reg.publish(id);
         assert!(reg.get(id).is_some());
+    }
+
+    #[test]
+    fn stream_snapshot_drops_bodies() {
+        let mut st = RequestState::new(
+            1,
+            "m".into(),
+            "".into(),
+            1,
+            2,
+            "secret-request".into(),
+            1,
+            "k".into(),
+            "".into(),
+            "".into(),
+            "".into(),
+        );
+        st.response_body = "secret-response".into();
+        st.effective_request_body = "effective".into();
+        st.effective_request_headers = "auth".into();
+        st.effective_request_url = "http://x".into();
+        st.upstream_response_body = "upstream".into();
+        let snapshot = st.stream_snapshot();
+        assert!(snapshot.request_body.is_empty());
+        assert!(snapshot.response_body.is_empty());
+        assert!(snapshot.effective_request_body.is_empty());
+        assert!(snapshot.effective_request_headers.is_empty());
+        assert!(snapshot.effective_request_url.is_empty());
+        assert!(snapshot.upstream_response_body.is_empty());
+        assert_eq!(snapshot.model, "m");
+        assert_eq!(st.request_body, "secret-request");
     }
 
     #[test]
