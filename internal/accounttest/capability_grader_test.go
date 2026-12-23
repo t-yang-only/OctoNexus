@@ -181,9 +181,9 @@ func TestCapabilityHistorySanitizesRepliesAndLimitsSize(t *testing.T) {
 	file := capabilityHistoryFile{}
 	for i := 0; i < 3; i++ {
 		file.Batches = append(file.Batches, CapabilityHistoryBatch{
-			ID:         fmt.Sprintf("batch-%d", i),
-			CreatedAt:  fmt.Sprintf("2026-12-22T00:00:0%dZ", i),
-			Items:      []CapabilityResult{{ID: fmt.Sprintf("r%d", i), BatchID: fmt.Sprintf("batch-%d", i), Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Reply: strings.Repeat("x", 600)}}}},
+			ID:        fmt.Sprintf("batch-%d", i),
+			CreatedAt: fmt.Sprintf("2026-12-22T00:00:0%dZ", i),
+			Items:     []CapabilityResult{{ID: fmt.Sprintf("r%d", i), BatchID: fmt.Sprintf("batch-%d", i), Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Reply: strings.Repeat("x", 600)}}}},
 		})
 	}
 	single := capabilityHistoryFile{Batches: file.Batches[:1]}
