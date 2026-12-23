@@ -17,7 +17,6 @@ pub mod relay;
 pub mod handlers;
 pub mod middleware;
 pub mod price;
-pub mod price_presets;
 pub mod static_files;
 pub mod app;
 pub mod task;

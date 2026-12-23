@@ -43,6 +43,10 @@ func init() {
 				Handle(rebuildLLMPrice),
 		).
 		AddRoute(
+			router.NewRoute("/clear-price", http.MethodPost).
+				Handle(clearLLMPrice),
+		).
+		AddRoute(
 			router.NewRoute("/last-update-time", http.MethodGet).
 				Handle(getLastUpdateTime),
 		)
@@ -181,18 +185,29 @@ func rebuildLLMPrice(c *gin.Context) {
 		return
 	}
 
-	llmInfos := op.LLMList()
-	for i := range llmInfos {
-		llmInfos[i].LLMPrice = model.LLMPrice{}
-		if modelPrice := price.GetLLMPrice(llmInfos[i].Name); modelPrice != nil {
-			llmInfos[i].LLMPrice = *modelPrice
+	names := op.LLMChannelModelNames()
+	llmInfos := make([]model.LLMInfo, 0, len(names))
+	for _, name := range names {
+		info := model.LLMInfo{Name: name}
+		if modelPrice := price.GetLLMPrice(name); modelPrice != nil {
+			info.LLMPrice = *modelPrice
 		}
+		llmInfos = append(llmInfos, info)
 	}
 	if err := op.LLMBatchSave(llmInfos, ctx); err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	resp.Success(c, gin.H{"count": len(llmInfos)})
+}
+
+func clearLLMPrice(c *gin.Context) {
+	count, err := op.LLMClear(c.Request.Context())
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, gin.H{"count": count})
 }
 
 func getLastUpdateTime(c *gin.Context) {

@@ -3,6 +3,7 @@ package op
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/bestruirui/octopus/internal/db"
@@ -159,4 +160,31 @@ func llmRefreshCache(ctx context.Context) error {
 		llmModelCache.Set(model.Name, model.LLMPrice)
 	}
 	return nil
+}
+
+// LLMClear 清空所有已保存的模型价格（数据库与内存缓存）。
+func LLMClear(ctx context.Context) (int, error) {
+	count := llmModelCache.Len()
+	if err := db.GetDB().WithContext(ctx).Where("1 = 1").Delete(&model.LLMInfo{}).Error; err != nil {
+		return 0, err
+	}
+	llmModelCache.Clear()
+	return count, nil
+}
+
+// LLMChannelModelNames 返回所有渠道引用的模型名（小写去重、排序）。
+func LLMChannelModelNames() []string {
+	seen := make(map[string]struct{})
+	for _, channelModel := range channelModelCache.GetAll() {
+		name := strings.ToLower(strings.TrimSpace(channelModel.Name))
+		if name != "" {
+			seen[name] = struct{}{}
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

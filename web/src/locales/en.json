@@ -513,6 +513,17 @@
       "neverUpdated": "Never updated",
       "updateSuccess": "Price updated successfully",
       "updateFailed": "Failed to update price",
+      "sourcesHint": "Prices are fetched automatically from models.dev / LiteLLM / OpenRouter, with date/preview suffixes normalized",
+      "clear": {
+        "label": "Clear all prices",
+        "description": "Clear all stored model price records\nUse rebuild to rematch prices afterwards",
+        "button": "Clear",
+        "cancel": "Cancel",
+        "confirm": "Confirm clear",
+        "clearing": "Clearing...",
+        "success": "Cleared {count} model price records",
+        "failed": "Failed to clear model prices"
+      },
       "rebuild": {
         "label": "Rebuild price data",
         "description": "Rematch and clean up model prices\nManually configured prices will be reset",

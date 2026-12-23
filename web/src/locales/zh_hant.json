@@ -513,6 +513,17 @@
       "neverUpdated": "從未更新",
       "updateSuccess": "價格更新成功",
       "updateFailed": "價格更新失敗",
+      "sourcesHint": "價格自動從 models.dev / LiteLLM / OpenRouter 取得，並正規化模型名稱中的日期、預覽等後綴",
+      "clear": {
+        "label": "清空全部價格",
+        "description": "清空目前所有模型價格記錄\n可透過重建價格資料重新匹配",
+        "button": "清空",
+        "cancel": "取消",
+        "confirm": "確認清空",
+        "clearing": "清空中...",
+        "success": "已清空 {count} 筆模型價格",
+        "failed": "清空模型價格失敗"
+      },
       "rebuild": {
         "label": "重建價格資料",
         "description": "重新匹配並清理模型價格\n會重置手動設定的價格",

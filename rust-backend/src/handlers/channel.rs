@@ -36,6 +36,7 @@ pub async fn update(State(state): State<std::sync::Arc<AppState>>, Json(detail):
     match crate::op::channel::update(&state, detail).await {
         Ok(d) => {
             crate::relay::protocol_compat::reset_channel(&state, channel_id);
+            let _ = add_channel_model_prices(&state, &d.models).await;
             let _ = crate::op::llm::cleanup_ghosts(&state).await;
             crate::resp::success(d)
         }
@@ -405,7 +406,7 @@ async fn add_channel_model_prices(state: &AppState, model_names: &[String]) -> R
     for name in model_names {
         let lower = name.to_ascii_lowercase();
         if !seen.insert(lower.clone()) { continue; }
-        let price = crate::price::get_preset_price(&lower).unwrap_or_default();
+        let price = state.price.get_price(&lower).unwrap_or_default();
         infos.push(crate::db::models::LLMInfo { name: lower, price });
     }
     crate::op::llm::batch_create(state, infos).await

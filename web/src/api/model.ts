@@ -134,6 +134,18 @@ export function useRebuildModelPrice() {
 }
 
 /**
+ * 清空全部模型价格 Hook
+ */
+export function useClearModelPrice() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: () => apiRequest<{ count: number }>('/api/v1/model/clear-price', { method: 'POST', body: {} }),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: modelListQueryOptions.queryKey }),
+    });
+}
+
+/**
  * 获取 LLM 模型价格最后更新时间 Hook
  * 
  * @example

@@ -1750,7 +1750,7 @@ async fn sync_projected_model_prices(state: &AppState, models: &[SiteModel]) -> 
         if name.is_empty() || !seen.insert(name.clone()) {
             continue;
         }
-        let price = crate::price::get_preset_price(&name).unwrap_or_default();
+        let price = state.price.get_price(&name).unwrap_or_default();
         infos.push(LLMInfo { name, price });
     }
     crate::op::llm::batch_create(state, infos).await
@@ -2806,4 +2806,3 @@ mod tests {
     }
 
 }
-

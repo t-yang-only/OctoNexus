@@ -114,18 +114,36 @@ pub async fn rebuild_llm_price(State(state): State<std::sync::Arc<AppState>>) ->
     if let Err(e) = crate::op::llm::cleanup_ghosts(&state).await {
         return crate::resp::error(500, e);
     }
-    let mut infos = crate::op::llm::list(&state);
-    for info in infos.iter_mut() {
-        info.price = crate::db::models::LLMPrice::default();
-        if let Some(p) = crate::price::get_preset_price(&info.name) {
-            info.price = p;
-        }
-    }
+    let mut names: Vec<String> = match state.cache.read() {
+        Ok(cache) => cache
+            .channel_models
+            .values()
+            .map(|model| model.name.trim().to_ascii_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect(),
+        Err(e) => return crate::resp::error(500, e.to_string()),
+    };
+    names.sort();
+    names.dedup();
+    let infos: Vec<LLMInfo> = names
+        .into_iter()
+        .map(|name| {
+            let price = state.price.get_price(&name).unwrap_or_default();
+            LLMInfo { name, price }
+        })
+        .collect();
     let count = infos.len();
     if let Err(e) = crate::op::llm::batch_save(&state, infos).await {
         return crate::resp::error(500, e);
     }
     crate::resp::success(json!({"count": count}))
+}
+
+pub async fn clear_llm_price(State(state): State<std::sync::Arc<AppState>>) -> Response {
+    match crate::op::llm::clear(&state).await {
+        Ok(count) => crate::resp::success(json!({"count": count})),
+        Err(e) => crate::resp::error(500, e),
+    }
 }
 
 pub async fn last_update_time(State(state): State<std::sync::Arc<AppState>>) -> Response {

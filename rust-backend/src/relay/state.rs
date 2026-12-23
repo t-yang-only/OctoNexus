@@ -556,12 +556,23 @@ pub fn usage_metrics(
     usage: &LlmUsage,
 ) -> StatsMetrics {
     let price = {
-        let cache = state.cache.read().ok();
         let lower = model_name.to_ascii_lowercase();
-        cache
-            .and_then(|c| c.llms.get(&lower).cloned())
-            .or_else(|| crate::price::get_preset_price(&lower))
-            .unwrap_or_default()
+        let cached = state
+            .cache
+            .read()
+            .ok()
+            .and_then(|cache| cache.llms.get(&lower).cloned());
+        match cached {
+            Some(price)
+                if price.input != 0.0
+                    || price.output != 0.0
+                    || price.cache_read != 0.0
+                    || price.cache_write != 0.0 =>
+            {
+                price
+            }
+            _ => state.price.get_price(model_name).unwrap_or_default(),
+        }
     };
     // Go: uncached input = prompt - cached - write_cached; cached at cache_read price; write_cached at cache_write price.
     let cached = usage.cached_tokens.min(usage.prompt_tokens).max(0);
@@ -831,8 +842,12 @@ mod tests {
     #[test]
     fn usage_cost_calculation() {
         // Verify pure math via a fake cache-less state is not possible here; cover formula directly.
-        let price = crate::price::get_preset_price("gpt-4o").unwrap();
-        assert_eq!(price.input, 2.5);
+        let price = crate::db::models::LLMPrice {
+            input: 2.5,
+            output: 10.0,
+            cache_read: 1.25,
+            cache_write: 0.0,
+        };
         let usage = LlmUsage {
             prompt_tokens: 1_000_000,
             completion_tokens: 1_000_000,

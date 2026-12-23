@@ -199,3 +199,19 @@ pub async fn batch_save(state: &AppState, infos: Vec<LLMInfo>) -> Result<(), Str
     }
     Ok(())
 }
+
+/// Clear all stored model prices from the database and cache.
+pub async fn clear(state: &AppState) -> Result<usize, String> {
+    let count = {
+        let cache = state.cache.read().map_err(|e| e.to_string())?;
+        cache.llms.len()
+    };
+    sqlx::query("DELETE FROM llm_infos")
+        .execute(&state.db)
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Ok(mut cache) = state.cache.write() {
+        cache.llms.clear();
+    }
+    Ok(count)
+}

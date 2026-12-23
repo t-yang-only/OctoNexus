@@ -89,12 +89,23 @@ pub fn _usage_metrics_for(
     usage: &crate::relay::state::LlmUsage,
 ) -> StatsMetrics {
     let price = {
-        let cache = state.cache.read().ok();
         let lower = model_name.to_ascii_lowercase();
-        cache
-            .and_then(|c| c.llms.get(&lower).cloned())
-            .or_else(|| crate::price::get_preset_price(&lower))
-            .unwrap_or_default()
+        let cached = state
+            .cache
+            .read()
+            .ok()
+            .and_then(|cache| cache.llms.get(&lower).cloned());
+        match cached {
+            Some(price)
+                if price.input != 0.0
+                    || price.output != 0.0
+                    || price.cache_read != 0.0
+                    || price.cache_write != 0.0 =>
+            {
+                price
+            }
+            _ => state.price.get_price(model_name).unwrap_or_default(),
+        }
     };
     let cached = usage.cached_tokens.min(usage.prompt_tokens).max(0);
     let write_cached = usage

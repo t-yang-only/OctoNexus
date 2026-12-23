@@ -105,6 +105,7 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         .route("/delete", post(handlers::model::delete_llm))
         .route("/update-price", post(handlers::model::update_llm_price))
         .route("/rebuild-price", post(handlers::model::rebuild_llm_price))
+        .route("/clear-price", post(handlers::model::clear_llm_price))
         .route("/last-update-time", get(handlers::model::last_update_time))
         .layer(from_fn(middleware::require_json))
         .layer(auth.clone());
