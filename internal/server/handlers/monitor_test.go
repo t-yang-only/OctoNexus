@@ -280,7 +280,14 @@ func TestMonitorTokensKeyDimensionAndLimit(t *testing.T) {
 	// limit 仅截断 series 与 days[].values, summary 与 days 汇总仍为全量。
 	rec = callMonitorTokensHandler(t, "/api/v1/monitor/tokens?dimension=key&start_date=20250201&end_date=20250203&limit=2")
 	limited, _ := decodeMonitorTokensResponse(t, rec)
-	if limited.Summary != data.Summary {
+	if limited.Summary.TotalTokens != data.Summary.TotalTokens ||
+		limited.Summary.InputTokens != data.Summary.InputTokens ||
+		limited.Summary.OutputTokens != data.Summary.OutputTokens ||
+		limited.Summary.CachedTokens != data.Summary.CachedTokens ||
+		limited.Summary.Requests != data.Summary.Requests ||
+		limited.Summary.Success != data.Summary.Success ||
+		limited.Summary.Failed != data.Summary.Failed ||
+		!monitorFloatEqual(limited.Summary.Cost, data.Summary.Cost) {
 		t.Fatalf("limited summary changed: %+v vs %+v", limited.Summary, data.Summary)
 	}
 	if len(limited.Series) != 2 || limited.Series[0].ID != wantOrder[0] || limited.Series[1].ID != wantOrder[1] {
