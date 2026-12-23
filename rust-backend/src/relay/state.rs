@@ -4,7 +4,7 @@
 //! - in-memory bodies for the live log view
 //! - `RequestLog` finalization + enqueue
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -392,60 +392,96 @@ impl RelayRegistry {
         tokio::sync::mpsc::Receiver<Arc<RequestState>>,
     ) {
         let (tx, rx) = tokio::sync::mpsc::channel(16);
-        let mut inner = match self.inner.lock() {
-            Ok(i) => i,
-            Err(_) => return (Vec::new(), rx),
+        // Collect request handles under the registry lock, then snapshot each
+        // request without holding it: request finalization holds a request lock
+        // and then publishes to the registry, so locking request -> registry in
+        // reverse order here could deadlock the whole server when opening the
+        // live log stream while requests finish.
+        let reqs: Vec<Arc<Mutex<RequestState>>> = {
+            let mut inner = match self.inner.lock() {
+                Ok(i) => i,
+                Err(_) => return (Vec::new(), rx),
+            };
+            let reqs: Vec<Arc<Mutex<RequestState>>> = inner
+                .order
+                .iter()
+                .filter_map(|id| inner.requests.get(id).cloned())
+                .collect();
+            let watcher_id = inner.next_watcher_id;
+            inner.next_watcher_id += 1;
+            inner.watchers.insert(watcher_id, tx);
+            reqs
         };
-        let mut snapshot = Vec::new();
-        for id in &inner.order {
-            if let Some(req) = inner.requests.get(id) {
-                if let Ok(guard) = req.lock() {
-                    snapshot.push(guard.stream_snapshot());
-                }
+        let mut snapshot = Vec::with_capacity(reqs.len());
+        for req in reqs {
+            if let Ok(guard) = req.lock() {
+                snapshot.push(guard.stream_snapshot());
             }
         }
-        let watcher_id = inner.next_watcher_id;
-        inner.next_watcher_id += 1;
-        inner.watchers.insert(watcher_id, tx);
         (snapshot, rx)
     }
 
     pub fn prune_finished(&self) {
-        if let Ok(mut inner) = self.inner.lock() {
-            while inner.order.len() > MAX_FINISHED {
-                let Some(oldest) = inner.order.front().copied() else {
-                    break;
+        loop {
+            let (oldest, req) = {
+                let Ok(inner) = self.inner.lock() else {
+                    return;
                 };
-                let is_finished = inner
-                    .requests
-                    .get(&oldest)
-                    .and_then(|r| r.lock().ok().map(|g| g.status != STATUS_RUNNING && g.status != STATUS_COMMITTED))
-                    .unwrap_or(true);
-                if !is_finished {
-                    break;
+                if inner.order.len() <= MAX_FINISHED {
+                    return;
                 }
-                inner.order.pop_front();
-                inner.requests.remove(&oldest);
+                let Some(oldest) = inner.order.front().copied() else {
+                    return;
+                };
+                (oldest, inner.requests.get(&oldest).cloned())
+            };
+            let is_finished = match req {
+                Some(req) => req
+                    .lock()
+                    .map(|g| g.status != STATUS_RUNNING && g.status != STATUS_COMMITTED)
+                    .unwrap_or(true),
+                None => true,
+            };
+            if !is_finished {
+                return;
             }
+            let Ok(mut inner) = self.inner.lock() else {
+                return;
+            };
+            if inner.order.front().copied() != Some(oldest) {
+                continue;
+            }
+            inner.order.pop_front();
+            inner.requests.remove(&oldest);
         }
     }
 
     pub fn clear_finished(&self) {
-        if let Ok(mut inner) = self.inner.lock() {
-            let keep: Vec<u64> = inner
+        let candidates: Vec<(u64, Arc<Mutex<RequestState>>)> = {
+            let Ok(inner) = self.inner.lock() else {
+                return;
+            };
+            inner
                 .order
                 .iter()
-                .copied()
-                .filter(|id| {
-                    inner
-                        .requests
-                        .get(id)
-                        .and_then(|r| r.lock().ok().map(|g| g.status == STATUS_RUNNING || g.status == STATUS_COMMITTED))
-                        .unwrap_or(false)
-                })
-                .collect();
-            inner.requests.retain(|id, _| keep.contains(id));
-            inner.order = keep.into_iter().collect();
+                .filter_map(|id| inner.requests.get(id).map(|req| (*id, req.clone())))
+                .collect()
+        };
+        let finished: HashSet<u64> = candidates
+            .into_iter()
+            .filter(|(_, req)| {
+                req.lock()
+                    .map(|g| g.status != STATUS_RUNNING && g.status != STATUS_COMMITTED)
+                    .unwrap_or(false)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        if finished.is_empty() {
+            return;
+        }
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.requests.retain(|id, _| !finished.contains(id));
+            inner.order.retain(|id| !finished.contains(id));
         }
     }
 }

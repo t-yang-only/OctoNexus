@@ -357,9 +357,14 @@ impl RequestGuard {
             return;
         }
         self.finished = true;
-        if let Ok(mut r) = self.req.lock() {
+        let snapshot = if let Ok(mut r) = self.req.lock() {
             finalize_request_log(&self.state, &mut r, status, error);
-            state_publish(&self.state, &r);
+            Some(r.stream_snapshot())
+        } else {
+            None
+        };
+        if let Some(snapshot) = snapshot {
+            self.state.relay.publish_snapshot(snapshot);
         }
     }
 }
@@ -367,13 +372,18 @@ impl RequestGuard {
 impl Drop for RequestGuard {
     fn drop(&mut self) {
         if !self.finished {
-            if let Ok(mut r) = self.req.lock() {
+            let snapshot = if let Ok(mut r) = self.req.lock() {
                 r.request_ctx.cancel();
                 if let Some(tok) = &r.round_cancel {
                     tok.cancel();
                 }
                 finalize_request_log(&self.state, &mut r, STATUS_CANCELED, "client canceled");
-                state_publish(&self.state, &r);
+                Some(r.stream_snapshot())
+            } else {
+                None
+            };
+            if let Some(snapshot) = snapshot {
+                self.state.relay.publish_snapshot(snapshot);
             }
             self.finished = true;
         }
