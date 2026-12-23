@@ -170,11 +170,20 @@ func truncateHistoryReply(text string, limit int) string {
 }
 
 func trimCapabilityHistorySize(file *capabilityHistoryFile, maxBytes int) {
-	for len(file.Batches) > 1 {
+	for {
 		data, err := json.MarshalIndent(file, "", "  ")
 		if err != nil || len(data) <= maxBytes {
 			return
 		}
-		file.Batches = file.Batches[:len(file.Batches)-1]
+		if len(file.Batches) > 1 {
+			file.Batches = file.Batches[:len(file.Batches)-1]
+			continue
+		}
+		if len(file.Batches) == 1 && len(file.Batches[0].Items) > 1 {
+			// Keep the newest items in a single oversized batch.
+			file.Batches[0].Items = file.Batches[0].Items[1:]
+			continue
+		}
+		return
 	}
 }

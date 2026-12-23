@@ -114,14 +114,26 @@ fn sanitize_result_for_history(mut result: CapabilityResult) -> CapabilityResult
 }
 
 fn trim_history_size(history: &mut CapabilityHistoryResponse, max_bytes: usize) {
-    while history.batches.len() > 1 {
+    loop {
         let Ok(data) = serde_json::to_vec_pretty(history) else {
             return;
         };
         if data.len() <= max_bytes {
             return;
         }
-        history.batches.pop();
+        if history.batches.len() > 1 {
+            history.batches.pop();
+            continue;
+        }
+        let Some(batch) = history.batches.first_mut() else {
+            return;
+        };
+        if batch.items.len() > 1 {
+            // Keep the newest items in a single oversized batch.
+            batch.items.remove(0);
+            continue;
+        }
+        return;
     }
 }
 
@@ -172,5 +184,31 @@ mod tests {
         trim_history_size(&mut history, 1200);
         assert_eq!(history.batches.len(), 1);
         assert_eq!(history.batches[0].id, "b0");
+
+        let mut single = CapabilityHistoryResponse {
+            batches: vec![CapabilityHistoryBatch {
+                id: "only".into(),
+                created_at: "2026-12-23T00:00:00Z".into(),
+                items: vec![
+                    result_with_reply("old", "x".repeat(600)),
+                    result_with_reply("mid", "x".repeat(600)),
+                    result_with_reply("new", "x".repeat(600)),
+                ],
+                ..Default::default()
+            }],
+        };
+        let single_cap = serde_json::to_vec_pretty(&CapabilityHistoryResponse {
+            batches: vec![CapabilityHistoryBatch {
+                id: "only".into(),
+                created_at: "2026-12-23T00:00:00Z".into(),
+                items: vec![single.batches[0].items[2].clone()],
+                ..Default::default()
+            }],
+        })
+        .expect("single json")
+        .len();
+        trim_history_size(&mut single, single_cap + 32);
+        assert_eq!(single.batches[0].items.len(), 1);
+        assert_eq!(single.batches[0].items[0].id, "new");
     }
 }

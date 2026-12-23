@@ -192,4 +192,24 @@ func TestCapabilityHistorySanitizesRepliesAndLimitsSize(t *testing.T) {
 	if len(file.Batches) != 1 || file.Batches[0].ID != "batch-0" {
 		t.Fatalf("expected only newest batch, got %+v", file.Batches)
 	}
+
+	singleBatch := capabilityHistoryFile{Batches: []CapabilityHistoryBatch{{
+		ID:        "only",
+		CreatedAt: "2026-12-22T00:00:00Z",
+		Items: []CapabilityResult{
+			{ID: "old", Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Reply: strings.Repeat("x", 600)}}},
+			{ID: "mid", Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Reply: strings.Repeat("x", 600)}}},
+			{ID: "new", Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Reply: strings.Repeat("x", 600)}}},
+		},
+	}}}
+	oneItem := capabilityHistoryFile{Batches: []CapabilityHistoryBatch{{
+		ID:        "only",
+		CreatedAt: "2026-12-22T00:00:00Z",
+		Items:     singleBatch.Batches[0].Items[2:],
+	}}}
+	oneData, _ := json.MarshalIndent(oneItem, "", "  ")
+	trimCapabilityHistorySize(&singleBatch, len(oneData)+32)
+	if len(singleBatch.Batches[0].Items) != 1 || singleBatch.Batches[0].Items[0].ID != "new" {
+		t.Fatalf("expected only newest item in oversized batch, got %+v", singleBatch.Batches[0].Items)
+	}
 }

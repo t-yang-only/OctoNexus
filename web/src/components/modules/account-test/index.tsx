@@ -648,7 +648,7 @@ export function AccountTest() {
                             size="sm"
                             className="h-8 rounded-xl px-3 text-xs"
                             onClick={() => {
-                                setHistoryMode(mode);
+                                setHistoryMode(view === 'results' ? runMode : mode);
                                 setView('history');
                             }}
                             disabled={running}
