@@ -1231,8 +1231,36 @@ fn build_stream(
                 None => {
                     if let Some(last_frame) = parser.finish() {
                         if !last_frame.data.is_empty() {
-                            yield Ok(Bytes::from(last_frame.encode()));
-                            client_usage_events.push((last_frame.event.clone(), last_frame.data.clone()));
+                            let converted = if passthrough {
+                                vec![last_frame.clone()]
+                            } else {
+                                converter.convert(&last_frame)
+                            };
+                            let mut emit_bytes = Vec::new();
+                            for cf in converted {
+                                if cf.data.is_empty() {
+                                    continue;
+                                }
+                                emit_bytes.extend_from_slice(cf.encode().as_bytes());
+                                client_usage_events.push((cf.event.clone(), cf.data.clone()));
+                            }
+                            if !emit_bytes.is_empty() {
+                                yield Ok(Bytes::from(emit_bytes));
+                            }
+                        }
+                    }
+                    if !passthrough {
+                        let converted = converter.finish();
+                        let mut emit_bytes = Vec::new();
+                        for cf in converted {
+                            if cf.data.is_empty() {
+                                continue;
+                            }
+                            emit_bytes.extend_from_slice(cf.encode().as_bytes());
+                            client_usage_events.push((cf.event.clone(), cf.data.clone()));
+                        }
+                        if !emit_bytes.is_empty() {
+                            yield Ok(Bytes::from(emit_bytes));
                         }
                     }
                     break;

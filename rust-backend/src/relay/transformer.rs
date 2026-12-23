@@ -1384,6 +1384,8 @@ pub struct StreamConverter {
     anthropic_input_tokens: i64,
     anthropic_cache_read: i64,
     anthropic_cache_write: i64,
+    anthropic_stop_reason: Option<String>,
+    anthropic_usage: Option<LlmUsage>,
 }
 
 impl StreamConverter {
@@ -1406,7 +1408,61 @@ impl StreamConverter {
             anthropic_input_tokens: 0,
             anthropic_cache_read: 0,
             anthropic_cache_write: 0,
+            anthropic_stop_reason: None,
+            anthropic_usage: None,
         }
+    }
+
+    fn record_anthropic_usage(&mut self, usage: LlmUsage) {
+        let current = self.anthropic_usage.get_or_insert(usage);
+        current.prompt_tokens = current.prompt_tokens.max(usage.prompt_tokens);
+        current.completion_tokens = current.completion_tokens.max(usage.completion_tokens);
+        current.total_tokens = current.total_tokens.max(usage.total_tokens);
+        current.cached_tokens = current.cached_tokens.max(usage.cached_tokens);
+        current.write_cached_tokens = current.write_cached_tokens.max(usage.write_cached_tokens);
+    }
+
+    fn close_anthropic_block(&mut self, out: &mut Vec<SseFrame>) {
+        if self.text_block_started || self.tool_block_open {
+            let index = self.tool_block_index.unwrap_or(self.block_index);
+            out.push(self.data_frame(
+                Some("content_block_stop"),
+                json!({"type":"content_block_stop","index": index}),
+            ));
+            self.text_block_started = false;
+            self.tool_block_open = false;
+            self.tool_block_index = None;
+            self.block_index = index + 1;
+        }
+    }
+
+    fn finish_anthropic(&mut self) -> Vec<SseFrame> {
+        if self.finished || self.client != Protocol::Anthropic || self.upstream != Protocol::OpenAIChat {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        self.close_anthropic_block(&mut out);
+        let usage = self.anthropic_usage.unwrap_or_default();
+        let stop_reason = self.anthropic_stop_reason.as_deref().unwrap_or("end_turn");
+        let mut usage_json = json!({"output_tokens": usage.completion_tokens});
+        if usage.prompt_tokens > 0 {
+            usage_json["input_tokens"] = json!(usage.prompt_tokens);
+        }
+        out.push(self.data_frame(
+            Some("message_delta"),
+            json!({
+                "type":"message_delta",
+                "delta":{"stop_reason": stop_reason,"stop_sequence":Value::Null},
+                "usage": usage_json
+            }),
+        ));
+        out.push(self.data_frame(Some("message_stop"), json!({"type":"message_stop"})));
+        self.finished = true;
+        out
+    }
+
+    pub fn finish(&mut self) -> Vec<SseFrame> {
+        self.finish_anthropic()
     }
 
     /// Convert one upstream frame into zero or more client frames.
@@ -1417,6 +1473,12 @@ impl StreamConverter {
         }
         if frame.data.is_empty() {
             return Vec::new();
+        }
+        if self.client == Protocol::Anthropic
+            && self.upstream == Protocol::OpenAIChat
+            && frame.data.trim() == "[DONE]"
+        {
+            return self.finish_anthropic();
         }
         if self.client == Protocol::OpenAIChat {
             self.to_chat(frame)
@@ -1667,16 +1729,6 @@ impl StreamConverter {
         }
         match self.upstream {
             Protocol::OpenAIChat => {
-                if frame.data.trim() == "[DONE]" {
-                    out.push(self.data_frame(Some("content_block_stop"), json!({"type":"content_block_stop","index": self.block_index })));
-                    out.push(self.data_frame(
-                        Some("message_delta"),
-                        json!({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":Value::Null},"usage":{"output_tokens":0}}),
-                    ));
-                    out.push(self.data_frame(Some("message_stop"), json!({"type":"message_stop"})));
-                    self.finished = true;
-                    return out;
-                }
                 if let Some(choice) = v.pointer("/choices/0") {
                     if let Some(delta) = choice.get("delta") {
                         if let Some(text) = delta.get("content").and_then(|c| c.as_str()) {
@@ -1745,35 +1797,12 @@ impl StreamConverter {
                                 "tool_calls" => "tool_use",
                                 _ => "end_turn",
                             };
-                            if v.get("usage").is_some() {
-                                let usage = extract_usage_from_json(Protocol::OpenAIChat, &v);
-                                out.push(self.data_frame(
-                                    Some("message_delta"),
-                                    json!({
-                                        "type":"message_delta",
-                                        "delta":{"stop_reason": stop_reason, "stop_sequence": Value::Null},
-                                        "usage":{"output_tokens": usage.completion_tokens, "input_tokens": usage.prompt_tokens}
-                                    }),
-                                ));
-                            } else {
-                                out.push(self.data_frame(
-                                    Some("message_delta"),
-                                    json!({"type":"message_delta","delta":{"stop_reason": stop_reason,"stop_sequence":Value::Null},"usage":{"output_tokens":0}}),
-                                ));
-                            }
+                            self.anthropic_stop_reason = Some(stop_reason.to_string());
                         }
                     }
                 }
                 if v.get("usage").map(|u| !u.is_null()).unwrap_or(false) {
-                    let usage = extract_usage_from_json(Protocol::OpenAIChat, &v);
-                    out.push(self.data_frame(
-                        Some("message_delta"),
-                        json!({
-                            "type":"message_delta",
-                            "delta":{"stop_reason":"end_turn","stop_sequence":Value::Null},
-                            "usage":{"output_tokens": usage.completion_tokens, "input_tokens": usage.prompt_tokens}
-                        }),
-                    ));
+                    self.record_anthropic_usage(extract_usage_from_json(Protocol::OpenAIChat, &v));
                 }
             }
             Protocol::OpenAIResponse => {
@@ -2133,6 +2162,47 @@ mod tests {
         };
         let out = conv.convert(&msg_stop);
         assert_eq!(out.last().unwrap().data, "[DONE]");
+    }
+
+    #[test]
+    fn openai_chat_to_anthropic_closes_text_once_and_preserves_usage() {
+        let mut conv = StreamConverter::new(Protocol::Anthropic, Protocol::OpenAIChat, "deepseek");
+        let frames = [
+            json!({"choices":[{"delta":{"content":"hi"}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2,"total_tokens":6}}),
+        ];
+        let mut output = Vec::new();
+        for value in frames {
+            output.extend(conv.convert(&SseFrame { event: None, id: None, data: value.to_string() }));
+        }
+        output.extend(conv.convert(&SseFrame { event: None, id: None, data: "[DONE]".into() }));
+        let events: Vec<_> = output.iter().filter_map(|frame| frame.event.as_deref()).collect();
+        assert_eq!(events.iter().filter(|event| **event == "content_block_stop").count(), 1);
+        assert_eq!(events.iter().filter(|event| **event == "message_delta").count(), 1);
+        assert_eq!(events.iter().filter(|event| **event == "message_stop").count(), 1);
+        let delta = output.iter().find(|frame| frame.event.as_deref() == Some("message_delta")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&delta.data).unwrap()["usage"]["output_tokens"], 2);
+        assert_eq!(serde_json::from_str::<Value>(&delta.data).unwrap()["delta"]["stop_reason"], "end_turn");
+    }
+
+    #[test]
+    fn openai_chat_to_anthropic_closes_tool_use_at_eof() {
+        let mut conv = StreamConverter::new(Protocol::Anthropic, Protocol::OpenAIChat, "deepseek");
+        let values = [
+            json!({"choices":[{"delta":{"tool_calls":[{"id":"call-1","function":{"name":"lookup","arguments":"{}"}}]}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}),
+        ];
+        let mut output = Vec::new();
+        for value in values {
+            output.extend(conv.convert(&SseFrame { event: None, id: None, data: value.to_string() }));
+        }
+        output.extend(conv.finish());
+        let events: Vec<_> = output.iter().filter_map(|frame| frame.event.as_deref()).collect();
+        assert_eq!(events.iter().filter(|event| **event == "content_block_stop").count(), 1);
+        assert_eq!(events.iter().filter(|event| **event == "message_delta").count(), 1);
+        assert_eq!(events.iter().filter(|event| **event == "message_stop").count(), 1);
+        let delta = output.iter().find(|frame| frame.event.as_deref() == Some("message_delta")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&delta.data).unwrap()["delta"]["stop_reason"], "tool_use");
     }
 
     #[test]
