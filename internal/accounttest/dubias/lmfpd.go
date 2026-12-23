@@ -23,6 +23,7 @@ type Challenge struct {
 	ID            string `json:"id"`
 	ExpectedCount int    `json:"expected_count"`
 	Prompt        string `json:"prompt"`
+	Lang          string `json:"lang,omitempty"`
 }
 
 // API selects the request format.

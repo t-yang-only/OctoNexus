@@ -145,11 +145,16 @@ func RunCapabilityBenchmark(ctx context.Context, request accounttest.CapabilityR
 	protocols := buildProbeProtocolCandidates(resolved.first, resolved.grant.Protocols)
 
 	caseResults := make([]accounttest.CapabilityCaseResult, len(specs))
+	usedProtocols := make([]model.Protocol, len(specs))
 	jobs := make(chan int)
 	var waitGroup sync.WaitGroup
-	var protocolMu sync.Mutex
-	protocolUsed := model.Protocol(0)
 	workers := capabilityCaseConcurrency
+	if resolved.key.MaxConcurrency > 0 && resolved.key.MaxConcurrency < workers {
+		workers = resolved.key.MaxConcurrency
+	}
+	if workers < 1 {
+		workers = 1
+	}
 	if workers > len(specs) {
 		workers = len(specs)
 	}
@@ -164,13 +169,7 @@ func RunCapabilityBenchmark(ctx context.Context, request accounttest.CapabilityR
 					overrides, protocols, spec,
 				)
 				caseResults[index] = caseResult
-				if usedProtocol != 0 {
-					protocolMu.Lock()
-					if protocolUsed == 0 {
-						protocolUsed = usedProtocol
-					}
-					protocolMu.Unlock()
-				}
+				usedProtocols[index] = usedProtocol
 			}
 		}()
 	}
@@ -209,6 +208,13 @@ func RunCapabilityBenchmark(ctx context.Context, request accounttest.CapabilityR
 	finished := time.Now().UTC()
 	result.FinishedAt = finished.Format(time.RFC3339Nano)
 	result.DurationMS = finished.Sub(started).Milliseconds()
+	protocolUsed := model.Protocol(0)
+	for _, used := range usedProtocols {
+		if used != 0 {
+			protocolUsed = used
+			break
+		}
+	}
 	result.Protocol = uint8(protocolUsed)
 	if result.Protocol == 0 && len(protocols) > 0 {
 		result.Protocol = uint8(protocols[0])
@@ -222,8 +228,11 @@ func RunCapabilityBenchmark(ctx context.Context, request accounttest.CapabilityR
 	} else if result.Aggregate.CompletedCases == 0 {
 		result.Status = "failed"
 		result.Error = "所有题目均未完成"
-		if len(caseResults) > 0 && caseResults[0].Error != "" {
-			result.Error = caseResults[0].Error
+		for _, item := range caseResults {
+			if item.Error != "" {
+				result.Error = item.Error
+				break
+			}
 		}
 	} else {
 		result.Status = "completed"

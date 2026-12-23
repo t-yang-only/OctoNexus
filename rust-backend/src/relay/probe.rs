@@ -253,20 +253,46 @@ pub fn build_probe_headers(channel: &ChannelConfig, key: &str, target_protocol: 
             continue;
         }
         let lower = custom.header_key.to_ascii_lowercase();
+        if lower == "content-type" || lower == "accept" {
+            continue;
+        }
         let sensitive = matches!(
             lower.as_str(),
-            "authorization" | "x-api-key" | "api-key" | "cookie" | "proxy-authorization"
+            "authorization"
+                | "x-api-key"
+                | "api-key"
+                | "x-goog-api-key"
+                | "cookie"
+                | "proxy-authorization"
         );
         if sensitive && out.get(custom.header_key.trim()).is_some() {
             continue;
         }
+        let value = strip_client_header_placeholders(&custom.header_value);
         if let (Ok(name), Ok(val)) = (
             HeaderName::from_bytes(custom.header_key.trim().as_bytes()),
-            HeaderValue::from_str(&custom.header_value),
+            HeaderValue::from_str(&value),
         ) {
             out.insert(name, val);
         }
     }
+    out
+}
+
+pub(crate) fn strip_client_header_placeholders(value: &str) -> String {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(index) = rest.find("{client_header:") {
+        out.push_str(&rest[..index]);
+        let after = &rest[index + "{client_header:".len()..];
+        if let Some(end) = after.find('}') {
+            rest = &after[end + 1..];
+        } else {
+            out.push_str(&rest[index..]);
+            return out;
+        }
+    }
+    out.push_str(rest);
     out
 }
 
@@ -554,6 +580,37 @@ mod tests {
         assert!(c.contains(&PROBE_BIT_CHAT) && c.contains(&PROBE_BIT_RESPONSE));
         assert!(is_probe_protocol(PROBE_BIT_IMAGE));
         assert!(!is_probe_protocol(3));
+    }
+
+    #[test]
+    fn probe_headers_strip_client_placeholders_and_keep_json_headers() {
+        let channel = ChannelConfig {
+            custom_header: vec![
+                CustomHeader {
+                    header_key: "X-Trace".into(),
+                    header_value: "abc-{client_header:X-Client-Id}".into(),
+                },
+                CustomHeader {
+                    header_key: "Content-Type".into(),
+                    header_value: "text/plain".into(),
+                },
+                CustomHeader {
+                    header_key: "Authorization".into(),
+                    header_value: "Bearer evil".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let headers = build_probe_headers(&channel, "secret", PROBE_BIT_CHAT);
+        assert_eq!(headers.get("x-trace").and_then(|v| v.to_str().ok()), Some("abc-"));
+        assert_eq!(
+            headers.get("content-type").and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+        assert_eq!(
+            headers.get("authorization").and_then(|v| v.to_str().ok()),
+            Some("Bearer secret")
+        );
     }
 
     #[test]

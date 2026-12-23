@@ -2468,5 +2468,643 @@
       "format": "failed",
       "answer": "unavailable"
     }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-escaped-unicode",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"\\u003c\\ud83d\\ude00\\u003e\\u0026\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"<😀>&\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-escaped-controls",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"a\\b\\f\\n\\r\\t\\u0001\\\"\\\\\\/\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"a\\b\\f\\n\\r\\t\\u0001\\\"\\\\/\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-neg-zero",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":-0,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "0",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-zero-float",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":0.0,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "0",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-exp-small",
+    "reply": "{\"validSubsets\":1e-4,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "0.0001",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-huge-exp",
+    "reply": "{\"validSubsets\":1e+21,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "1e+21",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-huge-int-lossy",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":9007199254740993,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-nested-array-extra",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\",\"extra\":[[[[1]]]]}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "failed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-dup-escaped-key",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\",\"total\\u0053ubsets\":3003}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-invalid-escape",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"\\x41\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-unclosed",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-empty-object",
+    "reply": "{}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "failed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-bom",
+    "reply": "﻿{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-escaped-key-correct",
+    "reply": "{\"valid\\u0053ubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
   }
 ]

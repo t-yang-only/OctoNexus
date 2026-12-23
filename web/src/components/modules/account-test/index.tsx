@@ -26,6 +26,7 @@ import {
     runCapabilityBenchmark,
     runFingerprintTarget,
     type AccountTestTarget,
+    type CapabilityCatalog,
     type CapabilityHistory,
     type CapabilityHistoryBatch,
     type FingerprintHistory,
@@ -50,6 +51,32 @@ import {
 
 type View = 'setup' | 'results' | 'history';
 
+const CAPABILITY_CASES_STORAGE_KEY = 'octonexus.account-test.capability.case-ids';
+const CAPABILITY_PROMPT_STORAGE_KEY = 'octonexus.account-test.capability.custom-prompt';
+
+function loadStoredCaseIds(catalog: CapabilityCatalog): string[] {
+    if (typeof window === 'undefined') return [];
+    try {
+        const raw = window.localStorage.getItem(CAPABILITY_CASES_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        const valid = new Set(catalog.cases.map((entry) => entry.id));
+        return parsed.filter((id): id is string => typeof id === 'string' && valid.has(id));
+    } catch {
+        return [];
+    }
+}
+
+function loadStoredCustomPrompt(): string {
+    if (typeof window === 'undefined') return '';
+    try {
+        return window.localStorage.getItem(CAPABILITY_PROMPT_STORAGE_KEY) ?? '';
+    } catch {
+        return '';
+    }
+}
+
 function createBatchId(): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
         return crypto.randomUUID();
@@ -69,7 +96,7 @@ export function AccountTest() {
     const [concurrency, setConcurrency] = useState('3');
     const [selectedAccounts, setSelectedAccounts] = useState<Set<string>>(new Set());
     const [selectedCases, setSelectedCases] = useState<Set<string>>(new Set());
-    const [customPrompt, setCustomPrompt] = useState('');
+    const [customPrompt, setCustomPrompt] = useState(loadStoredCustomPrompt);
     const [runItems, setRunItems] = useState<RunItem[]>([]);
     const [running, setRunning] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -129,8 +156,35 @@ export function AccountTest() {
     useEffect(() => {
         if (catalogInitialized.current || !catalogQuery.data) return;
         catalogInitialized.current = true;
-        setSelectedCases(new Set(catalogQuery.data.default_case_ids));
+        const stored = loadStoredCaseIds(catalogQuery.data);
+        setSelectedCases(new Set(stored.length > 0 ? stored : catalogQuery.data.default_case_ids));
     }, [catalogQuery.data]);
+
+    useEffect(() => {
+        if (!catalogInitialized.current || typeof window === 'undefined') return;
+        try {
+            if (selectedCases.size > 0) {
+                window.localStorage.setItem(CAPABILITY_CASES_STORAGE_KEY, JSON.stringify([...selectedCases]));
+            } else {
+                window.localStorage.removeItem(CAPABILITY_CASES_STORAGE_KEY);
+            }
+        } catch {
+            // Storage can be unavailable in private browsing; selection still works in memory.
+        }
+    }, [selectedCases]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            if (customPrompt) {
+                window.localStorage.setItem(CAPABILITY_PROMPT_STORAGE_KEY, customPrompt);
+            } else {
+                window.localStorage.removeItem(CAPABILITY_PROMPT_STORAGE_KEY);
+            }
+        } catch {
+            // Ignore storage failures.
+        }
+    }, [customPrompt]);
 
     useEffect(() => () => abortRef.current?.abort(), []);
 

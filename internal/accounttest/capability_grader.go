@@ -3,10 +3,12 @@ package accounttest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -15,7 +17,7 @@ const CapabilityGradingMaxChars = 64 * 1024
 
 var (
 	codeFenceRegex    = regexp.MustCompile(`(?is)^` + "```" + `(?:json)?\s*\n?([\s\S]*?)\n?` + "```" + `$`)
-	bulletLineRegex   = regexp.MustCompile(`(?m)^[ \t]*\*[^*\r\n][^\r\n]*$|^[ \t]*-[^\r\n]*$`)
+	bulletLineRegex   = regexp.MustCompile(`(?m)^[ \t]*\*[^*\r\n][^\r\n]*\r?$|^[ \t]*-[^\r\n]*\r?$`)
 	choiceAnswerRegex = regexp.MustCompile(`(?im)^Answer:[ \t]*([A-F])[ \t]*\r?$`)
 	boldIntegerRegex  = regexp.MustCompile(`\*\*([0-9]{1,6})\*\*\s*[.!]?\s*$`)
 )
@@ -250,10 +252,32 @@ func jsNumberString(value float64) string {
 	if value == 0 {
 		return "0"
 	}
-	if math.Trunc(value) == value && math.Abs(value) < 1e21 {
+	abs := math.Abs(value)
+	if abs >= 1e-6 && abs < 1e21 {
 		return strconv.FormatFloat(value, 'f', -1, 64)
 	}
-	return strconv.FormatFloat(value, 'g', -1, 64)
+	encoded := strconv.FormatFloat(value, 'e', -1, 64)
+	mantissa, exponent, found := strings.Cut(encoded, "e")
+	if !found {
+		return encoded
+	}
+	sign := ""
+	if strings.HasPrefix(exponent, "+") || strings.HasPrefix(exponent, "-") {
+		sign = exponent[:1]
+		exponent = exponent[1:]
+	}
+	exponent = strings.TrimLeft(exponent, "0")
+	if exponent == "" {
+		exponent = "0"
+	}
+	return mantissa + "e" + sign + exponent
+}
+
+// jsTrimSpace matches JavaScript String.prototype.trim, which also strips U+FEFF (BOM).
+func jsTrimSpace(value string) string {
+	return strings.TrimFunc(value, func(r rune) bool {
+		return unicode.IsSpace(r) || r == '\uFEFF'
+	})
 }
 
 func canonicalDecimal(token string) string {
@@ -309,8 +333,7 @@ func jsJSONStringify(value any) string {
 	case int64:
 		return strconv.FormatInt(v, 10)
 	case string:
-		encoded, _ := json.Marshal(v)
-		return string(encoded)
+		return jsJSONStringifyString(v)
 	case []any:
 		parts := make([]string, len(v))
 		for i, item := range v {
@@ -339,6 +362,245 @@ func jsJSONStringify(value any) string {
 		encoded, _ := json.Marshal(v)
 		return string(encoded)
 	}
+}
+
+func jsJSONStringifyString(value string) string {
+	var builder strings.Builder
+	builder.WriteByte('"')
+	for _, r := range value {
+		switch r {
+		case '"':
+			builder.WriteString(`\"`)
+		case '\\':
+			builder.WriteString(`\\`)
+		case '\b':
+			builder.WriteString(`\b`)
+		case '\f':
+			builder.WriteString(`\f`)
+		case '\n':
+			builder.WriteString(`\n`)
+		case '\r':
+			builder.WriteString(`\r`)
+		case '\t':
+			builder.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				builder.WriteString(fmt.Sprintf(`\u%04x`, r))
+			} else {
+				builder.WriteRune(r)
+			}
+		}
+	}
+	builder.WriteByte('"')
+	return builder.String()
+}
+
+type jsonSyntaxParser struct {
+	text   string
+	offset int
+}
+
+// isValidJSONDocument mirrors JavaScript JSON.parse acceptance, including huge numbers and unicode escapes.
+func isValidJSONDocument(text string) bool {
+	p := &jsonSyntaxParser{text: text}
+	p.skipWhitespace()
+	if !p.parseValue(0) {
+		return false
+	}
+	p.skipWhitespace()
+	return p.offset == len(p.text)
+}
+
+func (p *jsonSyntaxParser) skipWhitespace() {
+	for p.offset < len(p.text) {
+		switch p.text[p.offset] {
+		case ' ', '\t', '\n', '\r':
+			p.offset++
+		default:
+			return
+		}
+	}
+}
+
+func (p *jsonSyntaxParser) parseValue(depth int) bool {
+	if depth > 512 {
+		return false
+	}
+	p.skipWhitespace()
+	if p.offset >= len(p.text) {
+		return false
+	}
+	switch p.text[p.offset] {
+	case '"':
+		return p.parseString()
+	case '{':
+		return p.parseObject(depth)
+	case '[':
+		return p.parseArray(depth)
+	case 't':
+		return p.consumeLiteral("true")
+	case 'f':
+		return p.consumeLiteral("false")
+	case 'n':
+		return p.consumeLiteral("null")
+	default:
+		return p.parseNumber()
+	}
+}
+
+func (p *jsonSyntaxParser) consumeLiteral(literal string) bool {
+	if !strings.HasPrefix(p.text[p.offset:], literal) {
+		return false
+	}
+	p.offset += len(literal)
+	return true
+}
+
+func (p *jsonSyntaxParser) parseString() bool {
+	if p.offset >= len(p.text) || p.text[p.offset] != '"' {
+		return false
+	}
+	p.offset++
+	for p.offset < len(p.text) {
+		ch := p.text[p.offset]
+		switch {
+		case ch == '"':
+			p.offset++
+			return true
+		case ch < 0x20:
+			return false
+		case ch == '\\':
+			p.offset++
+			if p.offset >= len(p.text) {
+				return false
+			}
+			switch p.text[p.offset] {
+			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+				p.offset++
+			case 'u':
+				if p.offset+4 >= len(p.text) {
+					return false
+				}
+				for i := 1; i <= 4; i++ {
+					c := p.text[p.offset+i]
+					if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+						return false
+					}
+				}
+				p.offset += 5
+			default:
+				return false
+			}
+		default:
+			p.offset++
+		}
+	}
+	return false
+}
+
+func (p *jsonSyntaxParser) parseNumber() bool {
+	if p.offset < len(p.text) && p.text[p.offset] == '-' {
+		p.offset++
+	}
+	if p.offset >= len(p.text) {
+		return false
+	}
+	if p.text[p.offset] == '0' {
+		p.offset++
+	} else if p.text[p.offset] >= '1' && p.text[p.offset] <= '9' {
+		for p.offset < len(p.text) && p.text[p.offset] >= '0' && p.text[p.offset] <= '9' {
+			p.offset++
+		}
+	} else {
+		return false
+	}
+	if p.offset < len(p.text) && p.text[p.offset] == '.' {
+		p.offset++
+		start := p.offset
+		for p.offset < len(p.text) && p.text[p.offset] >= '0' && p.text[p.offset] <= '9' {
+			p.offset++
+		}
+		if p.offset == start {
+			return false
+		}
+	}
+	if p.offset < len(p.text) && (p.text[p.offset] == 'e' || p.text[p.offset] == 'E') {
+		p.offset++
+		if p.offset < len(p.text) && (p.text[p.offset] == '+' || p.text[p.offset] == '-') {
+			p.offset++
+		}
+		start := p.offset
+		for p.offset < len(p.text) && p.text[p.offset] >= '0' && p.text[p.offset] <= '9' {
+			p.offset++
+		}
+		if p.offset == start {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *jsonSyntaxParser) parseArray(depth int) bool {
+	p.offset++
+	p.skipWhitespace()
+	if p.offset < len(p.text) && p.text[p.offset] == ']' {
+		p.offset++
+		return true
+	}
+	for p.offset < len(p.text) {
+		if !p.parseValue(depth + 1) {
+			return false
+		}
+		p.skipWhitespace()
+		if p.offset >= len(p.text) {
+			return false
+		}
+		ch := p.text[p.offset]
+		p.offset++
+		if ch == ']' {
+			return true
+		}
+		if ch != ',' {
+			return false
+		}
+	}
+	return false
+}
+
+func (p *jsonSyntaxParser) parseObject(depth int) bool {
+	p.offset++
+	p.skipWhitespace()
+	if p.offset < len(p.text) && p.text[p.offset] == '}' {
+		p.offset++
+		return true
+	}
+	for p.offset < len(p.text) {
+		p.skipWhitespace()
+		if !p.parseString() {
+			return false
+		}
+		p.skipWhitespace()
+		if p.offset >= len(p.text) || p.text[p.offset] != ':' {
+			return false
+		}
+		p.offset++
+		if !p.parseValue(depth + 1) {
+			return false
+		}
+		p.skipWhitespace()
+		if p.offset >= len(p.text) {
+			return false
+		}
+		ch := p.text[p.offset]
+		p.offset++
+		if ch == '}' {
+			return true
+		}
+		if ch != ',' {
+			return false
+		}
+	}
+	return false
 }
 
 func sortStrings(values []string) {
@@ -432,7 +694,7 @@ func evaluateCapabilityRule(rule CapabilityRule, reply string) capabilityRuleEva
 	switch rule.Kind {
 	case "jsonFields":
 		var parsed any
-		if value, err := parseExactJSON(strings.TrimSpace(reply)); err == nil {
+		if value, err := parseExactJSON(jsTrimSpace(reply)); err == nil {
 			parsed = value
 		}
 		object, isObject := parsed.(map[string]any)
@@ -471,15 +733,11 @@ func evaluateCapabilityRule(rule CapabilityRule, reply string) capabilityRuleEva
 		}
 		return evaluation
 	case "json":
-		body := strings.TrimSpace(reply)
+		body := jsTrimSpace(reply)
 		if match := codeFenceRegex.FindStringSubmatch(body); len(match) == 2 {
-			body = strings.TrimSpace(match[1])
+			body = jsTrimSpace(match[1])
 		}
-		passed := false
-		var parsed any
-		if err := json.Unmarshal([]byte(body), &parsed); err == nil {
-			passed = true
-		}
+		passed := isValidJSONDocument(body)
 		evaluation.checks = append(evaluation.checks, CapabilityScoreCheck{
 			Kind: rule.Kind, Dimension: dimension, Passed: passed,
 		})
@@ -522,7 +780,7 @@ func evaluateCapabilityRule(rule CapabilityRule, reply string) capabilityRuleEva
 		actual := ""
 		if valid {
 			end := matches[0][1]
-			if strings.TrimSpace(reply[end:]) != "" {
+			if jsTrimSpace(reply[end:]) != "" {
 				valid = false
 			} else {
 				actual = strings.ToUpper(reply[matches[0][2]:matches[0][3]])
@@ -565,14 +823,14 @@ func evaluateCapabilityRule(rule CapabilityRule, reply string) capabilityRuleEva
 		valid := start >= 0 && end > start &&
 			start == strings.LastIndex(reply, "<solution>") &&
 			end == strings.LastIndex(reply, "</solution>") &&
-			strings.TrimSpace(reply[end+len("</solution>"):]) == ""
+			jsTrimSpace(reply[end+len("</solution>"):]) == ""
 		answers := []string{}
 		if valid {
 			raw := reply[start+len("<solution>") : end]
 			parts := strings.Split(raw, ",")
 			answers = make([]string, len(parts))
 			for i, part := range parts {
-				answers[i] = strings.TrimSpace(part)
+				answers[i] = jsTrimSpace(part)
 			}
 			if len(answers) != len(rule.Answers) {
 				valid = false
@@ -653,7 +911,7 @@ func GradeCapabilityReply(entry CapabilityCatalogCase, reply string) *Capability
 		}
 		checks = append(checks, evaluation.checks...)
 	}
-	if strings.TrimSpace(reply) == "" {
+	if jsTrimSpace(reply) == "" {
 		for i := range checks {
 			checks[i].Passed = false
 		}
@@ -690,7 +948,7 @@ func GradeCapabilityReply(entry CapabilityCatalogCase, reply string) *Capability
 		}
 	}
 	format := "failed"
-	if strings.TrimSpace(reply) != "" && allFormatPassed && formatPassed {
+	if jsTrimSpace(reply) != "" && allFormatPassed && formatPassed {
 		format = "passed"
 	}
 	answerPassedCount := 0

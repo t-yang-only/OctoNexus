@@ -15,7 +15,7 @@ pub const GRADING_MAX_CHARS: usize = 64 * 1024;
 static CODE_FENCE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?is)^```(?:json)?\s*\n?([\s\S]*?)\n?```$").ok());
 static BULLET_LINE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*\*[^*\r\n][^\r\n]*$|^[ \t]*-[^\r\n]*$").ok());
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*\*[^*\r\n][^\r\n]*\r?$|^[ \t]*-[^\r\n]*\r?$").ok());
 static CHOICE_ANSWER: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?im)^Answer:[ \t]*([A-F])[ \t]*\r?$").ok());
 static BOLD_INTEGER: LazyLock<Option<Regex>> =
@@ -235,10 +235,21 @@ fn js_number_string(value: f64) -> String {
     if value == 0.0 {
         return "0".into();
     }
-    if value.fract() == 0.0 && value.abs() < 1e21 {
-        return format!("{value:.0}");
+    let abs = value.abs();
+    if (1e-6..1e21).contains(&abs) {
+        return value.to_string();
     }
-    value.to_string()
+    let scientific = format!("{value:e}");
+    if let Some((mantissa, exponent)) = scientific.split_once('e') {
+        if let Ok(parsed) = exponent.parse::<i32>() {
+            return format!("{mantissa}e{}{}", if parsed >= 0 { "+" } else { "" }, parsed);
+        }
+    }
+    scientific
+}
+
+fn js_trim(value: &str) -> &str {
+    value.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
 }
 
 fn canonical_decimal(token: &str) -> String {
@@ -274,6 +285,215 @@ fn parse_exact_json(text: &str) -> Result<JVal, ()> {
         return Err(());
     }
     Ok(value)
+}
+
+struct JsonSyntaxParser<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    offset: usize,
+}
+
+impl<'a> JsonSyntaxParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.offset < self.bytes.len()
+            && matches!(self.bytes[self.offset], b' ' | b'\t' | b'\n' | b'\r')
+        {
+            self.offset += 1;
+        }
+    }
+
+    fn parse_value(&mut self, depth: usize) -> bool {
+        if depth > 512 {
+            return false;
+        }
+        self.skip_ws();
+        if self.offset >= self.bytes.len() {
+            return false;
+        }
+        match self.bytes[self.offset] {
+            b'"' => self.parse_string(),
+            b'{' => self.parse_object(depth),
+            b'[' => self.parse_array(depth),
+            b't' => self.consume_literal("true"),
+            b'f' => self.consume_literal("false"),
+            b'n' => self.consume_literal("null"),
+            _ => self.parse_number(),
+        }
+    }
+
+    fn consume_literal(&mut self, literal: &str) -> bool {
+        if self.text[self.offset..].starts_with(literal) {
+            self.offset += literal.len();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn parse_string(&mut self) -> bool {
+        if self.offset >= self.bytes.len() || self.bytes[self.offset] != b'"' {
+            return false;
+        }
+        self.offset += 1;
+        while self.offset < self.bytes.len() {
+            let ch = self.bytes[self.offset];
+            if ch == b'"' {
+                self.offset += 1;
+                return true;
+            }
+            if ch < 0x20 {
+                return false;
+            }
+            if ch == b'\\' {
+                self.offset += 1;
+                if self.offset >= self.bytes.len() {
+                    return false;
+                }
+                match self.bytes[self.offset] {
+                    b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => self.offset += 1,
+                    b'u' => {
+                        if self.offset + 4 >= self.bytes.len() {
+                            return false;
+                        }
+                        for i in 1..=4 {
+                            let c = self.bytes[self.offset + i];
+                            if !(c.is_ascii_hexdigit()) {
+                                return false;
+                            }
+                        }
+                        self.offset += 5;
+                    }
+                    _ => return false,
+                }
+            } else {
+                self.offset += 1;
+            }
+        }
+        false
+    }
+
+    fn parse_number(&mut self) -> bool {
+        if self.offset < self.bytes.len() && self.bytes[self.offset] == b'-' {
+            self.offset += 1;
+        }
+        if self.offset >= self.bytes.len() {
+            return false;
+        }
+        if self.bytes[self.offset] == b'0' {
+            self.offset += 1;
+        } else if (b'1'..=b'9').contains(&self.bytes[self.offset]) {
+            while self.offset < self.bytes.len() && self.bytes[self.offset].is_ascii_digit() {
+                self.offset += 1;
+            }
+        } else {
+            return false;
+        }
+        if self.offset < self.bytes.len() && self.bytes[self.offset] == b'.' {
+            self.offset += 1;
+            let start = self.offset;
+            while self.offset < self.bytes.len() && self.bytes[self.offset].is_ascii_digit() {
+                self.offset += 1;
+            }
+            if self.offset == start {
+                return false;
+            }
+        }
+        if self.offset < self.bytes.len()
+            && (self.bytes[self.offset] == b'e' || self.bytes[self.offset] == b'E')
+        {
+            self.offset += 1;
+            if self.offset < self.bytes.len()
+                && (self.bytes[self.offset] == b'+' || self.bytes[self.offset] == b'-')
+            {
+                self.offset += 1;
+            }
+            let start = self.offset;
+            while self.offset < self.bytes.len() && self.bytes[self.offset].is_ascii_digit() {
+                self.offset += 1;
+            }
+            if self.offset == start {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn parse_array(&mut self, depth: usize) -> bool {
+        self.offset += 1;
+        self.skip_ws();
+        if self.offset < self.bytes.len() && self.bytes[self.offset] == b']' {
+            self.offset += 1;
+            return true;
+        }
+        while self.offset < self.bytes.len() {
+            if !self.parse_value(depth + 1) {
+                return false;
+            }
+            self.skip_ws();
+            if self.offset >= self.bytes.len() {
+                return false;
+            }
+            let ch = self.bytes[self.offset];
+            self.offset += 1;
+            if ch == b']' {
+                return true;
+            }
+            if ch != b',' {
+                return false;
+            }
+        }
+        false
+    }
+
+    fn parse_object(&mut self, depth: usize) -> bool {
+        self.offset += 1;
+        self.skip_ws();
+        if self.offset < self.bytes.len() && self.bytes[self.offset] == b'}' {
+            self.offset += 1;
+            return true;
+        }
+        while self.offset < self.bytes.len() {
+            self.skip_ws();
+            if !self.parse_string() {
+                return false;
+            }
+            self.skip_ws();
+            if self.offset >= self.bytes.len() || self.bytes[self.offset] != b':' {
+                return false;
+            }
+            self.offset += 1;
+            if !self.parse_value(depth + 1) {
+                return false;
+            }
+            self.skip_ws();
+            if self.offset >= self.bytes.len() {
+                return false;
+            }
+            let ch = self.bytes[self.offset];
+            self.offset += 1;
+            if ch == b'}' {
+                return true;
+            }
+            if ch != b',' {
+                return false;
+            }
+        }
+        false
+    }
+}
+
+fn is_valid_json_document(text: &str) -> bool {
+    let mut parser = JsonSyntaxParser {
+        text,
+        bytes: text.as_bytes(),
+        offset: 0,
+    };
+    parser.skip_ws();
+    if !parser.parse_value(0) {
+        return false;
+    }
+    parser.skip_ws();
+    parser.offset == parser.bytes.len()
 }
 
 fn escape_json_string(value: &str) -> String {
@@ -367,7 +587,7 @@ fn evaluate_rule(rule: &CapabilityRule, reply: &str) -> RuleEvaluation {
     };
     match rule.kind.as_str() {
         "jsonFields" => {
-            let parsed = parse_exact_json(reply.trim()).ok();
+            let parsed = parse_exact_json(js_trim(reply)).ok();
             let object = match &parsed {
                 Some(JVal::Obj(entries)) => Some(entries),
                 _ => None,
@@ -400,15 +620,15 @@ fn evaluate_rule(rule: &CapabilityRule, reply: &str) -> RuleEvaluation {
             }
         }
         "json" => {
-            let mut body = reply.trim();
+            let mut body = js_trim(reply);
             if let Some(regex) = CODE_FENCE.as_ref() {
                 if let Some(captures) = regex.captures(body) {
                     if let Some(inner) = captures.get(1) {
-                        body = inner.as_str().trim();
+                        body = js_trim(inner.as_str());
                     }
                 }
             }
-            let passed = serde_json::from_str::<Value>(body).is_ok();
+            let passed = is_valid_json_document(body);
             evaluation.checks.push(CapabilityScoreCheck {
                 kind: rule.kind.clone(),
                 passed,
@@ -481,7 +701,7 @@ fn evaluate_rule(rule: &CapabilityRule, reply: &str) -> RuleEvaluation {
             if valid {
                 if let Some(captures) = matches.first() {
                     let whole = captures.get(0).map(|m| m.end()).unwrap_or(0);
-                    if !reply[whole..].trim().is_empty() {
+                    if !js_trim(&reply[whole..]).is_empty() {
                         valid = false;
                     } else if let Some(group) = captures.get(1) {
                         actual = Some(group.as_str().to_ascii_uppercase());
@@ -529,7 +749,7 @@ fn evaluate_rule(rule: &CapabilityRule, reply: &str) -> RuleEvaluation {
                     end > start
                         && start == reply.rfind("<solution>").unwrap_or(usize::MAX)
                         && end == reply.rfind("</solution>").unwrap_or(usize::MAX)
-                        && reply[end + "</solution>".len()..].trim().is_empty()
+                        && js_trim(&reply[end + "</solution>".len()..]).is_empty()
                 }
                 _ => false,
             };
@@ -537,7 +757,7 @@ fn evaluate_rule(rule: &CapabilityRule, reply: &str) -> RuleEvaluation {
             if let (Some(start), Some(end)) = (start, end) {
                 if valid {
                     let raw = &reply[start + "<solution>".len()..end];
-                    answers = raw.split(',').map(|part| part.trim().to_string()).collect();
+                    answers = raw.split(',').map(|part| js_trim(part).to_string()).collect();
                     if answers.len() != rule.answers.len() || answers.iter().any(|answer| answer.is_empty()) {
                         valid = false;
                     }
@@ -624,7 +844,7 @@ pub fn grade_capability_reply(entry: &CapabilityCatalogCase, reply: &str) -> Opt
         all_answer_valid &= answer_ok;
         checks.extend(evaluation.checks.iter().cloned());
     }
-    if reply.trim().is_empty() {
+    if js_trim(reply).is_empty() {
         for check in &mut checks {
             check.passed = false;
         }
@@ -644,7 +864,7 @@ pub fn grade_capability_reply(entry: &CapabilityCatalogCase, reply: &str) -> Opt
         .iter()
         .filter(|check| check.dimension == "format")
         .all(|check| check.passed);
-    let format = if !reply.trim().is_empty() && all_format_passed && format_checks_ok {
+    let format = if !js_trim(reply).is_empty() && all_format_passed && format_checks_ok {
         Some("passed".to_string())
     } else {
         Some("failed".to_string())
@@ -729,5 +949,12 @@ mod tests {
         let value = serde_json::to_value(&score).expect("json");
         assert_eq!(value["format"], json!(null));
         assert_eq!(value["answer"], json!(null));
+
+        let ascii_limit = "x".repeat(GRADING_MAX_CHARS);
+        assert_ne!(grade_capability_reply(&entry, &ascii_limit).expect("score").status, "tooLong");
+        let emoji_limit = "😀".repeat(GRADING_MAX_CHARS / 2);
+        assert_ne!(grade_capability_reply(&entry, &emoji_limit).expect("score").status, "tooLong");
+        let emoji_over = "😀".repeat(GRADING_MAX_CHARS / 2 + 1);
+        assert_eq!(grade_capability_reply(&entry, &emoji_over).expect("score").status, "tooLong");
     }
 }

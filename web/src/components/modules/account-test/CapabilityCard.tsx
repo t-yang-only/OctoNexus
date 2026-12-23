@@ -4,6 +4,7 @@ import {
     CheckCircle2,
     ChevronDown,
     Clock3,
+    Download,
     FileText,
     ListChecks,
     Loader2,
@@ -55,6 +56,14 @@ function scoreStatusLabel(status: string, t: TFunction): string {
 function formatAnswerStatus(value: string | null | undefined, t: TFunction): string {
     if (!value) return '—';
     return t(`capability.grading.${value === 'unavailable' ? 'answerUnavailable' : value === 'passed' ? 'answerPassed' : value === 'partial' ? 'answerPartial' : 'answerFailed'}`);
+}
+
+function standaloneHtmlDocument(reply?: string): string | null {
+    if (!reply) return null;
+    let text = reply.trim();
+    const fenced = text.match(/^```(?:html)?\s*\n?([\s\S]*?)\n?```$/i);
+    if (fenced) text = (fenced[1] ?? '').trim();
+    return /^(?:<!doctype\s+html\b|<html[\s>]|<svg[\s>])/i.test(text) ? text : null;
 }
 
 function CategoryBreakdown({ categories }: { categories: CapabilityCategory[] }) {
@@ -306,6 +315,7 @@ export function CapabilityCard({
                     const reference = entry.case_id === 'candy'
                         ? t('capability.candyReference')
                         : meta?.reference;
+                    const htmlPreview = standaloneHtmlDocument(entry.reply);
                     return (
                         <details
                             key={entry.case_id}
@@ -362,33 +372,41 @@ export function CapabilityCard({
 
                                 {score ? (
                                     <div className="space-y-2">
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                                            <span className={cn('rounded-full border px-2 py-0.5 font-medium', toneChipClass[score.format === 'passed' ? 'ok' : 'danger'])}>
-                                                {t(score.format === 'passed' ? 'capability.grading.formatPassed' : 'capability.grading.formatFailed')}
-                                            </span>
-                                            {score.answer ? (
-                                                <span className={cn('rounded-full border px-2 py-0.5 font-medium', toneChipClass[capabilityScoreTone(score.answer === 'unavailable' ? 'failed' : score.answer)] )}>
-                                                    {formatAnswerStatus(score.answer, t)}
-                                                    {score.answer !== 'unavailable' ? ` · ${score.passed}/${score.total}` : ''}
-                                                </span>
-                                            ) : null}
-                                            <span className="ml-auto text-muted-foreground">{score.version}</span>
-                                        </div>
-                                        <p className="text-[11px] text-muted-foreground">
-                                            {score.answer === null ? t('capability.grading.formatOnly') : t('capability.grading.answerScope')}
-                                        </p>
-                                        {checks.length > 0 ? (
-                                            <ul className="space-y-1.5">
-                                                {visibleChecks.map((check, index) => (
-                                                    <CheckRow key={`${check.kind}-${check.field ?? index}-${index}`} check={check} t={t} />
-                                                ))}
-                                                {!showAllChecks && checks.length > 4 ? (
-                                                    <li className="px-2.5 text-[11px] text-muted-foreground">
-                                                        {t('capability.card.moreChecks', { count: checks.length - 4 })}
-                                                    </li>
+                                        {score.status === 'tooLong' ? (
+                                            <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+                                                {t('capability.grading.tooLong')}
+                                            </p>
+                                        ) : (
+                                            <>
+                                                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                                    <span className={cn('rounded-full border px-2 py-0.5 font-medium', toneChipClass[score.format === 'passed' ? 'ok' : 'danger'])}>
+                                                        {t(score.format === 'passed' ? 'capability.grading.formatPassed' : 'capability.grading.formatFailed')}
+                                                    </span>
+                                                    {score.answer ? (
+                                                        <span className={cn('rounded-full border px-2 py-0.5 font-medium', toneChipClass[capabilityScoreTone(score.answer === 'unavailable' ? 'failed' : score.answer)] )}>
+                                                            {formatAnswerStatus(score.answer, t)}
+                                                            {score.answer !== 'unavailable' ? ` · ${score.passed}/${score.total}` : ''}
+                                                        </span>
+                                                    ) : null}
+                                                    <span className="ml-auto text-muted-foreground">{score.version}</span>
+                                                </div>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    {score.answer === null ? t('capability.grading.formatOnly') : t('capability.grading.answerScope')}
+                                                </p>
+                                                {checks.length > 0 ? (
+                                                    <ul className="space-y-1.5">
+                                                        {visibleChecks.map((check, index) => (
+                                                            <CheckRow key={`${check.kind}-${check.field ?? index}-${index}`} check={check} t={t} />
+                                                        ))}
+                                                        {!showAllChecks && checks.length > 4 ? (
+                                                            <li className="px-2.5 text-[11px] text-muted-foreground">
+                                                                {t('capability.card.moreChecks', { count: checks.length - 4 })}
+                                                            </li>
+                                                        ) : null}
+                                                    </ul>
                                                 ) : null}
-                                            </ul>
-                                        ) : null}
+                                            </>
+                                        )}
                                     </div>
                                 ) : entry.graded ? (
                                     <p className="text-xs text-muted-foreground">{t('capability.card.noScore')}</p>
@@ -410,6 +428,48 @@ export function CapabilityCard({
                                 ) : (
                                     <p className="text-xs text-muted-foreground">{t('capability.card.noReply')}</p>
                                 )}
+
+                                {htmlPreview ? (
+                                    <details className="rounded-xl border border-border/50 bg-muted/20 px-2.5 py-2 text-xs">
+                                        <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                                            {t('capability.card.previewHtml')}
+                                        </summary>
+                                        <div className="mt-2 space-y-2">
+                                            <p className="text-[10px] leading-relaxed text-muted-foreground">
+                                                {t('capability.card.previewHint')}
+                                            </p>
+                                            <div className="overflow-hidden rounded-xl border border-border/60 bg-white">
+                                                <iframe
+                                                    title={`${label} preview`}
+                                                    sandbox="allow-scripts"
+                                                    referrerPolicy="no-referrer"
+                                                    srcDoc={htmlPreview}
+                                                    className="h-80 w-full border-0 bg-white"
+                                                />
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-8 rounded-xl px-3 text-xs"
+                                                onClick={() => {
+                                                    const blob = new Blob([htmlPreview ?? ''], { type: 'text/html;charset=utf-8' });
+                                                    const url = URL.createObjectURL(blob);
+                                                    const link = document.createElement('a');
+                                                    link.href = url;
+                                                    link.download = `octonexus-${entry.case_id}.html`;
+                                                    document.body.appendChild(link);
+                                                    link.click();
+                                                    link.remove();
+                                                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                                                }}
+                                            >
+                                                <Download />
+                                                {t('capability.card.downloadHtml')}
+                                            </Button>
+                                        </div>
+                                    </details>
+                                ) : null}
 
                                 {prompt ? (
                                     <details className="rounded-xl border border-border/50 bg-muted/20 px-2.5 py-2 text-xs">

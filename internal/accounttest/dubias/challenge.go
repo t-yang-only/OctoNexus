@@ -74,6 +74,7 @@ func generateChallenges(count int) []Challenge {
 		challenges[index] = Challenge{
 			ID:            "probe-" + strconv.Itoa(index+1) + "-" + uuidV4(),
 			ExpectedCount: length,
+			Lang:          l.ID,
 			Prompt: strings.Join([]string{
 				choose(l.Openings), request, l.Rules, choose(l.Endings), choose(l.Separators), l.Start,
 			}, l.Space),

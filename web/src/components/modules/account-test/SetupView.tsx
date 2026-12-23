@@ -343,6 +343,10 @@ export function SetupView({
                                         : entry.rules
                                               .map((rule) => t(`capability.gradeRules.${rule.kind}`, { count: rule.count ?? 0 }))
                                               .join(' · ');
+                                    const licenseNotice =
+                                        entry.suite !== 'Cockpit' && entry.suite !== 'Manual'
+                                            ? catalog?.notices?.[entry.suite]
+                                            : undefined;
                                     return (
                                         <div
                                             key={entry.id}
@@ -436,13 +440,13 @@ export function SetupView({
                                                             <span>· {entry.release || '—'}</span>
                                                             <span>· {entry.grader_version}</span>
                                                         </div>
-                                                        {entry.suite !== 'Cockpit' && entry.suite !== 'Manual' && catalog?.notices?.[entry.suite] ? (
+                                                        {licenseNotice ? (
                                                             <details className="rounded-xl border border-border/50 bg-muted/25 px-2.5 py-2">
                                                                 <summary className="cursor-pointer select-none text-[10px] font-medium text-muted-foreground hover:text-foreground">
                                                                     {t('capability.licenseLabel')}
                                                                 </summary>
                                                                 <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words font-sans text-[10px] leading-relaxed text-muted-foreground">
-                                                                    {catalog.notices[entry.suite]}
+                                                                    {licenseNotice}
                                                                 </pre>
                                                             </details>
                                                         ) : null}

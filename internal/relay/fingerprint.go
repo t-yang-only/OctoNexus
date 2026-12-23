@@ -255,8 +255,8 @@ func normalizeFingerprintEffort(raw string) string {
 	if strings.EqualFold(value, "default") {
 		return ""
 	}
-	if len(value) > 32 {
-		value = value[:32]
+	if runes := []rune(value); len(runes) > 32 {
+		value = string(runes[:32])
 	}
 	return value
 }
@@ -404,6 +404,7 @@ func fingerprintHTTPStatus(message string) int {
 
 func fillFingerprintResult(result *accounttest.FingerprintResult, detect *dubias.DetectResult, detector *dubias.Detector) {
 	fillFingerprintSamples(result, detect)
+	result.MedianTTFTMS = medianInt64(result.Samples)
 	if detect.Analysis == nil {
 		result.Status = "failed"
 		if detect.Error != nil && strings.TrimSpace(*detect.Error) != "" {
@@ -476,7 +477,6 @@ func fillFingerprintResult(result *accounttest.FingerprintResult, detect *dubias
 	default:
 		result.MatchVerdict = "mismatch"
 	}
-	result.MedianTTFTMS = medianInt64(result.Samples)
 }
 
 func fillFingerprintSamples(result *accounttest.FingerprintResult, detect *dubias.DetectResult) {
@@ -503,6 +503,7 @@ func fillFingerprintSamples(result *accounttest.FingerprintResult, detect *dubia
 		if index < len(detect.Challenges) {
 			item.Prompt = detect.Challenges[index].Prompt
 			item.ExpectedCount = detect.Challenges[index].ExpectedCount
+			item.Lang = detect.Challenges[index].Lang
 		}
 		if sample.ResponseModel != nil {
 			item.ResponseModel = *sample.ResponseModel

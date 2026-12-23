@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/accounttest"
 	"github.com/bestruirui/octopus/internal/model"
@@ -262,5 +263,207 @@ func TestCapabilityValidationAndCustomCase(t *testing.T) {
 	}
 	if result.Aggregate.Verdict != "manual_only" {
 		t.Fatalf("custom aggregate=%+v", result.Aggregate)
+	}
+}
+
+func TestCapabilityResponsesAndAnthropicProtocols(t *testing.T) {
+	ensureWSTestDB(t)
+	ifeval, _ := accounttest.CapabilityCaseByID("ifeval1075")
+	simple1, _ := accounttest.CapabilityCaseByID("simple1")
+	jsonReply := mockCapabilityReply(ifeval, "")
+	choiceReply := mockCapabilityReply(simple1, "")
+
+	var capturedResponses map[string]any
+	responsesUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		capturedResponses = body
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "resp-cap", "model": "responses-model",
+			"output": []map[string]any{{
+				"type":    "message",
+				"content": []map[string]any{{"type": "output_text", "text": jsonReply}},
+			}},
+			"usage": map[string]any{"input_tokens": 20, "output_tokens": 5, "total_tokens": 25},
+		})
+	}))
+	defer responsesUpstream.Close()
+	responsesModel := "cap-responses-" + uniqueTestName("model")
+	responsesChannel, _ := createTestChannelForServer(t, responsesUpstream, responsesModel, model.ProtocolOpenAIResponse, nil)
+	responsesResult, err := RunCapabilityBenchmark(context.Background(), accounttest.CapabilityRunRequest{
+		ChannelID: responsesChannel, Model: responsesModel, Effort: "high", CaseIDs: []string{"ifeval1075"},
+	})
+	if err != nil {
+		t.Fatalf("responses run failed: %v", err)
+	}
+	if responsesResult.Status != "completed" || responsesResult.Protocol != uint8(model.ProtocolOpenAIResponse) {
+		t.Fatalf("responses result=%+v", responsesResult)
+	}
+	if len(responsesResult.Cases) != 1 || responsesResult.Cases[0].Score == nil || responsesResult.Cases[0].Score.Status != "passed" {
+		t.Fatalf("responses case=%+v", responsesResult.Cases)
+	}
+	if responsesResult.Cases[0].ResponseModel != "responses-model" || responsesResult.Cases[0].Usage == nil || responsesResult.Cases[0].Usage.TotalTokens != 25 {
+		t.Fatalf("responses telemetry=%+v", responsesResult.Cases[0])
+	}
+	if capturedResponses["instructions"] == nil || capturedResponses["stream"] != false || capturedResponses["store"] != false {
+		t.Fatalf("responses body=%+v", capturedResponses)
+	}
+	if reasoning, _ := capturedResponses["reasoning"].(map[string]any); reasoning["effort"] != "high" {
+		t.Fatalf("responses reasoning=%+v", capturedResponses["reasoning"])
+	}
+
+	var capturedAnthropic map[string]any
+	var anthropicKey, anthropicVersion string
+	anthropicUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			http.NotFound(w, r)
+			return
+		}
+		anthropicKey = r.Header.Get("x-api-key")
+		anthropicVersion = r.Header.Get("anthropic-version")
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		capturedAnthropic = body
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "msg-cap", "model": "anthropic-model",
+			"content": []map[string]any{{"type": "text", "text": choiceReply}},
+			"usage":   map[string]any{"input_tokens": 30, "output_tokens": 10},
+		})
+	}))
+	defer anthropicUpstream.Close()
+	anthropicModel := "cap-anthropic-" + uniqueTestName("model")
+	anthropicChannel, _ := createTestChannelForServer(t, anthropicUpstream, anthropicModel, model.ProtocolAnthropicMessage, nil)
+	anthropicResult, err := RunCapabilityBenchmark(context.Background(), accounttest.CapabilityRunRequest{
+		ChannelID: anthropicChannel, Model: anthropicModel, Effort: "high", CaseIDs: []string{"simple1"},
+	})
+	if err != nil {
+		t.Fatalf("anthropic run failed: %v", err)
+	}
+	if anthropicResult.Status != "completed" || anthropicResult.Protocol != uint8(model.ProtocolAnthropicMessage) {
+		t.Fatalf("anthropic result=%+v", anthropicResult)
+	}
+	if len(anthropicResult.Cases) != 1 || anthropicResult.Cases[0].Score == nil ||
+		anthropicResult.Cases[0].Score.Status != "passed" || anthropicResult.Cases[0].Score.Answer == nil ||
+		*anthropicResult.Cases[0].Score.Answer != "passed" {
+		t.Fatalf("anthropic case=%+v", anthropicResult.Cases)
+	}
+	if anthropicResult.Cases[0].ResponseModel != "anthropic-model" || anthropicResult.Cases[0].Usage == nil || anthropicResult.Cases[0].Usage.TotalTokens != 40 {
+		t.Fatalf("anthropic telemetry=%+v", anthropicResult.Cases[0])
+	}
+	if anthropicKey != "upstream-secret" || anthropicVersion == "" || capturedAnthropic["stream"] != false || capturedAnthropic["max_tokens"] == nil {
+		t.Fatalf("anthropic request headers=%q/%q body=%+v", anthropicKey, anthropicVersion, capturedAnthropic)
+	}
+	if capturedAnthropic["system"] == nil {
+		t.Fatalf("anthropic system instructions missing: %+v", capturedAnthropic)
+	}
+	if thinking, _ := capturedAnthropic["thinking"].(map[string]any); thinking["type"] != "adaptive" {
+		t.Fatalf("anthropic thinking=%+v", capturedAnthropic["thinking"])
+	}
+	if outputConfig, _ := capturedAnthropic["output_config"].(map[string]any); outputConfig["effort"] != "high" {
+		t.Fatalf("anthropic output_config=%+v", capturedAnthropic["output_config"])
+	}
+}
+
+func TestCapabilityProtocolFallback(t *testing.T) {
+	ensureWSTestDB(t)
+	ifeval, _ := accounttest.CapabilityCaseByID("ifeval1075")
+	reply := mockCapabilityReply(ifeval, "")
+	var chatCalls, responsesCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			chatCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"endpoint not found"}}`))
+		case "/v1/responses":
+			responsesCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "resp-fallback", "model": "fallback-model",
+				"output": []map[string]any{{"type": "message", "content": []map[string]any{{"type": "output_text", "text": reply}}}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	modelName := "cap-fallback-" + uniqueTestName("model")
+	channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion|model.ProtocolOpenAIResponse, nil)
+	result, err := RunCapabilityBenchmark(context.Background(), accounttest.CapabilityRunRequest{
+		ChannelID: channelID, Model: modelName, CaseIDs: []string{"ifeval1075"},
+	})
+	if err != nil {
+		t.Fatalf("fallback run failed: %v", err)
+	}
+	if result.Status != "completed" || result.Protocol != uint8(model.ProtocolOpenAIResponse) {
+		t.Fatalf("fallback result=%+v", result)
+	}
+	if len(result.Cases) != 1 || result.Cases[0].Status != "completed" || result.Cases[0].Score == nil || result.Cases[0].Score.Status != "passed" {
+		t.Fatalf("fallback case=%+v", result.Cases)
+	}
+	if chatCalls.Load() != 1 || responsesCalls.Load() != 1 {
+		t.Fatalf("calls chat=%d responses=%d", chatCalls.Load(), responsesCalls.Load())
+	}
+}
+
+func TestCapabilityRespectsKeyMaxConcurrency(t *testing.T) {
+	ensureWSTestDB(t)
+	replies := map[string]string{}
+	for _, id := range []string{"ifeval1075", "simple1", "simple4"} {
+		entry, _ := accounttest.CapabilityCaseByID(id)
+		replies[entry.Prompt] = mockCapabilityReply(entry, "")
+	}
+	var inFlight, maxInFlight atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current := inFlight.Add(1)
+		for {
+			previous := maxInFlight.Load()
+			if current <= previous || maxInFlight.CompareAndSwap(previous, current) {
+				break
+			}
+		}
+		time.Sleep(40 * time.Millisecond)
+		var request struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &request)
+		prompt := ""
+		if len(request.Messages) > 0 {
+			prompt = request.Messages[len(request.Messages)-1].Content
+		}
+		inFlight.Add(-1)
+		reply := replies[prompt]
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "chatcmpl-conc", "model": "conc-model",
+			"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": reply}}},
+		})
+	}))
+	defer upstream.Close()
+	modelName := "cap-conc-" + uniqueTestName("model")
+	channelID, _ := createTestChannelForServer(t, upstream, modelName, model.ProtocolOpenAIChatCompletion, func(detail *model.ChannelDetail) {
+		detail.Keys[0].MaxConcurrency = 1
+	})
+	result, err := RunCapabilityBenchmark(context.Background(), accounttest.CapabilityRunRequest{
+		ChannelID: channelID, Model: modelName, CaseIDs: []string{"ifeval1075", "simple1", "simple4"},
+	})
+	if err != nil {
+		t.Fatalf("concurrency run failed: %v", err)
+	}
+	if result.Status != "completed" || result.Aggregate.CompletedCases != 3 {
+		t.Fatalf("concurrency result=%+v", result)
+	}
+	if maxInFlight.Load() != 1 {
+		t.Fatalf("expected key max_concurrency=1 to serialize requests, got max in-flight %d", maxInFlight.Load())
 	}
 }

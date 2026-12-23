@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -395,4 +397,309 @@ fn capability_catalog_counts() {
     assert_eq!(data.full_case_ids.len(), 16);
     assert_eq!(data.manual_case_ids.len(), 3);
     assert!(data.delivery_instructions.contains("Do not use external tools"));
+}
+
+async fn setup_protocol_state(
+    tag: &str,
+    upstream: &str,
+    protocols: i32,
+    max_concurrency: i32,
+) -> (Arc<AppState>, i32) {
+    let dir = std::path::PathBuf::from("test-run").join(format!(
+        "cap-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("test.db");
+    let db = octonexus::db::init_db("sqlite", &db_path.to_string_lossy()).await.unwrap();
+    let cfg = Config {
+        database: octonexus::config::DatabaseConfig {
+            db_type: "sqlite".into(),
+            path: db_path.to_string_lossy().to_string(),
+        },
+        ..Config::default()
+    };
+    let state = AppState::init(db.clone(), cfg).await.unwrap();
+    let channel_id: i64 = sqlx::query_scalar(
+        "INSERT INTO channels(name, dialect, enabled, base_url, openai_chat_completion_path, openai_response_path, anthropic_message_path, openai_image_generation_path, openai_image_edit_path, openai_image_variation_path, proxy, channel_proxy, custom_header, param_override, match_regex, auto_group, schedule_enabled, schedule_start, schedule_end, schedule_days, schedule_timezone, route_policy, ws_mode, proxy_mode, proxy_target, proxy_fallback) VALUES (?, 'generic', 1, ?, '/v1/chat/completions', '/v1/responses', '/v1/messages', '/v1/images/generations', '/v1/images/edits', '/v1/images/variations', 0, '', '[]', '', '', 0, 0, '', '', '[]', '', '{}', 'auto', '', '', 'fail') RETURNING id",
+    )
+    .bind(format!("cap-{tag}"))
+    .bind(upstream)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let key_id: i64 = sqlx::query_scalar(
+        "INSERT INTO channel_keys(channel_id, name, key, enabled, max_concurrency, proxy_mode, proxy_url, proxy_target, proxy_fallback) VALUES (?, 'default', 'upstream-secret', 1, ?, 'inherit', '', '', 'inherit') RETURNING id",
+    )
+    .bind(channel_id)
+    .bind(max_concurrency)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let model_name = format!("cap-{tag}-model");
+    let model_id: i64 = sqlx::query_scalar(
+        "INSERT INTO channel_models(channel_id, name, max_context_tokens, max_output_tokens, capabilities) VALUES (?, ?, 0, 0, '[]') RETURNING id",
+    )
+    .bind(channel_id)
+    .bind(&model_name)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO channel_grants(channel_model_id, channel_key_id, protocols) VALUES (?, ?, ?)")
+        .bind(model_id)
+        .bind(key_id)
+        .bind(protocols)
+        .execute(&db)
+        .await
+        .unwrap();
+    octonexus::op::channel::refresh_cache(&state).await.unwrap();
+    (state, channel_id as i32)
+}
+
+#[tokio::test]
+async fn capability_responses_and_anthropic_protocols() {
+    let ifeval = case_by_id("ifeval1075").expect("case");
+    let simple = case_by_id("simple1").expect("case");
+    let json_reply = mock_reply(&ifeval, "");
+    let choice_reply = mock_reply(&simple, "");
+
+    // Responses API
+    type Captured = Arc<tokio::sync::Mutex<Vec<Value>>>;
+    let captured: Captured = Arc::default();
+    async fn mock_responses(State((captured, reply)): State<(Captured, String)>, Json(body): Json<Value>) -> impl IntoResponse {
+        captured.lock().await.push(body);
+        Json(json!({
+            "id": "resp-cap", "model": "responses-model",
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": reply}]}],
+            "usage": {"input_tokens": 20, "output_tokens": 5, "total_tokens": 25}
+        }))
+    }
+    let app = Router::new()
+        .route("/v1/responses", post(mock_responses))
+        .with_state((captured.clone(), json_reply));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
+    let (state, channel_id) = setup_protocol_state(
+        "responses",
+        &format!("http://{addr}"),
+        octonexus::db::models::PROTOCOL_OPENAI_RESPONSE as i32,
+        0,
+    )
+    .await;
+    let result = run_capability_benchmark(
+        &state,
+        CapabilityRunRequest {
+            channel_id,
+            model: "cap-responses-model".into(),
+            effort: "high".into(),
+            case_ids: vec!["ifeval1075".into()],
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("responses run");
+    assert_eq!(result.status, "completed");
+    assert_eq!(result.protocol, octonexus::db::models::PROTOCOL_OPENAI_RESPONSE);
+    assert_eq!(result.cases[0].score.as_ref().map(|s| s.status.as_str()), Some("passed"));
+    assert_eq!(result.cases[0].response_model, "responses-model");
+    assert_eq!(result.cases[0].usage.as_ref().map(|u| u.total_tokens), Some(25));
+    let requests = captured.lock().await;
+    let request = &requests[0];
+    assert!(request["instructions"].as_str().is_some_and(|text| text.contains("Do not use external tools")));
+    assert_eq!(request["stream"], false);
+    assert_eq!(request["store"], false);
+    assert_eq!(request["reasoning"]["effort"], "high");
+    assert!(request["input"][0]["content"][0]["text"].as_str().is_some());
+    drop(requests);
+
+    // Anthropic Messages API
+    let captured_anthropic: Captured = Arc::default();
+    async fn mock_anthropic(
+        State((captured, reply)): State<(Captured, String)>,
+        headers: HeaderMap,
+        Json(body): Json<Value>,
+    ) -> impl IntoResponse {
+        captured.lock().await.push(json!({
+            "anchor": body,
+            "x-api-key": headers.get("x-api-key").and_then(|v| v.to_str().ok()),
+            "anthropic-version": headers.get("anthropic-version").and_then(|v| v.to_str().ok()),
+        }));
+        Json(json!({
+            "id": "msg-cap", "model": "anthropic-model",
+            "content": [{"type": "text", "text": reply}],
+            "usage": {"input_tokens": 30, "output_tokens": 10}
+        }))
+    }
+    let app = Router::new()
+        .route("/v1/messages", post(mock_anthropic))
+        .with_state((captured_anthropic.clone(), choice_reply));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
+    let (state, channel_id) = setup_protocol_state(
+        "anthropic",
+        &format!("http://{addr}"),
+        octonexus::db::models::PROTOCOL_ANTHROPIC_MESSAGE as i32,
+        0,
+    )
+    .await;
+    let result = run_capability_benchmark(
+        &state,
+        CapabilityRunRequest {
+            channel_id,
+            model: "cap-anthropic-model".into(),
+            effort: "high".into(),
+            case_ids: vec!["simple1".into()],
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("anthropic run");
+    assert_eq!(result.status, "completed");
+    assert_eq!(result.protocol, octonexus::db::models::PROTOCOL_ANTHROPIC_MESSAGE);
+    let score = result.cases[0].score.as_ref().expect("score");
+    assert_eq!(score.status, "passed");
+    assert_eq!(score.answer.as_deref(), Some("passed"));
+    assert_eq!(result.cases[0].response_model, "anthropic-model");
+    assert_eq!(result.cases[0].usage.as_ref().map(|u| u.total_tokens), Some(40));
+    let requests = captured_anthropic.lock().await;
+    let envelope = &requests[0];
+    assert_eq!(envelope["x-api-key"], "upstream-secret");
+    assert!(envelope["anthropic-version"].as_str().is_some());
+    let body = &envelope["anchor"];
+    assert_eq!(body["stream"], false);
+    assert!(body["max_tokens"].as_i64().is_some());
+    assert!(body["system"].as_str().is_some_and(|text| text.contains("Do not use external tools")));
+    assert_eq!(body["thinking"]["type"], "adaptive");
+    assert_eq!(body["output_config"]["effort"], "high");
+}
+
+#[tokio::test]
+async fn capability_protocol_fallback_and_key_concurrency_limit() {
+    let ifeval = case_by_id("ifeval1075").expect("case");
+    let simple = case_by_id("simple1").expect("case");
+    let simple4 = case_by_id("simple4").expect("case");
+    let json_reply = mock_reply(&ifeval, "");
+
+    // Protocol fallback: Chat returns 404, Responses succeeds.
+    type FallbackState = (Arc<HashMap<String, String>>, Arc<(AtomicI32, AtomicI32)>);
+    async fn mock_fallback(
+        State((replies, calls)): State<FallbackState>,
+        axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+        Json(body): Json<Value>,
+    ) -> impl IntoResponse {
+        if uri.path() == "/v1/chat/completions" {
+            calls.0.fetch_add(1, Ordering::SeqCst);
+            return (
+                axum::http::StatusCode::NOT_FOUND,
+                Json(json!({"error": {"message": "endpoint not found"}})),
+            )
+                .into_response();
+        }
+        if uri.path() == "/v1/responses" {
+            calls.1.fetch_add(1, Ordering::SeqCst);
+            let prompt = body["input"][0]["content"][0]["text"].as_str().unwrap_or("");
+            let reply = replies.get(prompt).cloned().unwrap_or_default();
+            return Json(json!({
+                "id": "resp-fallback", "model": "fallback-model",
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": reply}]}]
+            }))
+            .into_response();
+        }
+        (axum::http::StatusCode::NOT_FOUND, "not found").into_response()
+    }
+    let fallback_calls: Arc<(AtomicI32, AtomicI32)> = Arc::default();
+    let fallback_app = Router::new().fallback(mock_fallback).with_state((
+        Arc::new(HashMap::from([(ifeval.prompt.clone(), json_reply.clone())])) as Arc<HashMap<String, String>>,
+        fallback_calls.clone(),
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fallback_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { let _ = axum::serve(listener, fallback_app).await; });
+    let (state, channel_id) = setup_protocol_state(
+        "fallback",
+        &format!("http://{fallback_addr}"),
+        octonexus::db::models::PROTOCOL_OPENAI_CHAT_COMPLETION as i32
+            | octonexus::db::models::PROTOCOL_OPENAI_RESPONSE as i32,
+        0,
+    )
+    .await;
+    let result = run_capability_benchmark(
+        &state,
+        CapabilityRunRequest {
+            channel_id,
+            model: "cap-fallback-model".into(),
+            case_ids: vec!["ifeval1075".into()],
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("fallback run");
+    assert_eq!(result.status, "completed");
+    assert_eq!(result.protocol, octonexus::db::models::PROTOCOL_OPENAI_RESPONSE);
+    assert_eq!(result.cases[0].score.as_ref().map(|s| s.status.as_str()), Some("passed"));
+    assert_eq!(fallback_calls.0.load(Ordering::SeqCst), 1);
+    assert_eq!(fallback_calls.1.load(Ordering::SeqCst), 1);
+
+    // Key max_concurrency=1 must serialize the 3 benchmark cases.
+    type ConcState = (Arc<HashMap<String, String>>, Arc<AtomicI32>, Arc<AtomicI32>);
+    async fn mock_conc(
+        State((replies, in_flight, max_in_flight)): State<ConcState>,
+        Json(body): Json<Value>,
+    ) -> impl IntoResponse {
+        let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        max_in_flight.fetch_max(current, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        let prompt = body["messages"]
+            .as_array()
+            .and_then(|messages| messages.last())
+            .and_then(|message| message["content"].as_str())
+            .unwrap_or("");
+        let reply = replies.get(prompt).cloned().unwrap_or_default();
+        in_flight.fetch_sub(1, Ordering::SeqCst);
+        Json(json!({
+            "id": "chatcmpl-conc", "model": "conc-model",
+            "choices": [{"message": {"role": "assistant", "content": reply}}]
+        }))
+    }
+    let conc_replies: Arc<HashMap<String, String>> = Arc::new(HashMap::from([
+        (ifeval.prompt.clone(), json_reply),
+        (simple.prompt.clone(), mock_reply(&simple, "")),
+        (simple4.prompt.clone(), mock_reply(&simple4, "")),
+    ]));
+    let in_flight = Arc::new(AtomicI32::new(0));
+    let max_in_flight = Arc::new(AtomicI32::new(0));
+    let conc_app = Router::new().route("/v1/chat/completions", post(mock_conc)).with_state((
+        conc_replies,
+        in_flight,
+        max_in_flight.clone(),
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let conc_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { let _ = axum::serve(listener, conc_app).await; });
+    let (state, channel_id) = setup_protocol_state(
+        "conc",
+        &format!("http://{conc_addr}"),
+        octonexus::db::models::PROTOCOL_OPENAI_CHAT_COMPLETION as i32,
+        1,
+    )
+    .await;
+    let result = run_capability_benchmark(
+        &state,
+        CapabilityRunRequest {
+            channel_id,
+            model: "cap-conc-model".into(),
+            case_ids: vec!["ifeval1075".into(), "simple1".into(), "simple4".into()],
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("concurrency run");
+    assert_eq!(result.aggregate.completed_cases, 3);
+    assert_eq!(max_in_flight.load(Ordering::SeqCst), 1);
 }

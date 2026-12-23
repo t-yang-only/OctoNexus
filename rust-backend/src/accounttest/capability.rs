@@ -16,7 +16,7 @@ use crate::db::models::*;
 use crate::relay::probe::{
     apply_param_overrides, build_probe_protocol_candidates, is_protocol_incompatibility_status,
     message_indicates_protocol_incompatibility, protocol_bit_to_proto, sanitize_probe_message,
-    ProbeError, PROBE_BIT_ANTHROPIC,
+    strip_client_header_placeholders, ProbeError, PROBE_BIT_ANTHROPIC,
 };
 use crate::relay::transformer::Protocol;
 use crate::state::AppState;
@@ -191,6 +191,13 @@ pub async fn run_capability_benchmark(
     let channel_config = target.channel.config.clone();
     let key_config = target.key.clone();
     let grant_config = target.grant.clone();
+    let case_concurrency = if target.key.max_concurrency > 0 {
+        usize::try_from(target.key.max_concurrency)
+            .unwrap_or(1)
+            .clamp(1, CASE_CONCURRENCY)
+    } else {
+        CASE_CONCURRENCY
+    };
     let delivered = delivery.clone();
     let model_name = result.model.clone();
     let effort_value = effort.clone();
@@ -222,7 +229,7 @@ pub async fn run_capability_benchmark(
             (index, case_result, used)
         }
     })
-    .buffer_unordered(CASE_CONCURRENCY)
+    .buffer_unordered(case_concurrency)
     .collect()
     .await;
     let mut sorted = results;
@@ -423,23 +430,6 @@ fn capability_body(
             body
         }
     }
-}
-
-fn strip_client_header_placeholders(value: &str) -> String {
-    let mut out = String::new();
-    let mut rest = value;
-    while let Some(index) = rest.find("{client_header:") {
-        out.push_str(&rest[..index]);
-        let after = &rest[index + "{client_header:".len()..];
-        if let Some(end) = after.find('}') {
-            rest = &after[end + 1..];
-        } else {
-            out.push_str(&rest[index..]);
-            return out;
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 fn capability_headers(channel: &ChannelConfig, key: &str, protocol: Protocol) -> reqwest::header::HeaderMap {

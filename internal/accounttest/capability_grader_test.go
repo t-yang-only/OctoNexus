@@ -2,6 +2,7 @@ package accounttest
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -97,6 +98,19 @@ func TestCapabilityGraderTooLongAndManual(t *testing.T) {
 	if score == nil || score.Status != "tooLong" || score.Format != nil || score.Answer != nil || score.Total != 0 || len(score.Checks) != 0 {
 		t.Fatalf("unexpected tooLong score: %+v", score)
 	}
+	asciiAtLimit := GradeCapabilityReply(entry, strings.Repeat("x", CapabilityGradingMaxChars))
+	if asciiAtLimit == nil || asciiAtLimit.Status == "tooLong" {
+		t.Fatalf("ASCII reply at UTF-16 limit must be graded: %+v", asciiAtLimit)
+	}
+	// The limit is JavaScript string length (UTF-16 code units): emoji count as two.
+	emojiAtLimit := GradeCapabilityReply(entry, strings.Repeat("😀", CapabilityGradingMaxChars/2))
+	if emojiAtLimit == nil || emojiAtLimit.Status == "tooLong" {
+		t.Fatalf("emoji reply at UTF-16 limit must be graded: %+v", emojiAtLimit)
+	}
+	emojiOverLimit := GradeCapabilityReply(entry, strings.Repeat("😀", CapabilityGradingMaxChars/2+1))
+	if emojiOverLimit == nil || emojiOverLimit.Status != "tooLong" {
+		t.Fatalf("emoji reply over UTF-16 limit must be tooLong: %+v", emojiOverLimit)
+	}
 	manual, _ := CapabilityCaseByID("candy")
 	if got := GradeCapabilityReply(manual, "21 candies"); got != nil {
 		t.Fatalf("manual case must not be graded: %+v", got)
@@ -137,5 +151,45 @@ func TestCapabilityHistoryRoundTrip(t *testing.T) {
 	}
 	if len(ListCapabilityHistory().Batches) != 0 {
 		t.Fatalf("history was not cleared")
+	}
+}
+
+func TestCapabilityHistorySanitizesRepliesAndLimitsSize(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OCTONEXUS_CAPABILITY_HISTORY", filepath.Join(dir, "capability.json"))
+	longReply := strings.Repeat("测", 3000)
+	result := CapabilityResult{
+		ID: "result-long", BatchID: "batch-long", ChannelID: 1, Model: "gpt-test", CaseIDs: []string{"ifeval1075"},
+		Status: "completed", StartedAt: "2026-12-22T00:00:00Z", FinishedAt: "2026-12-22T00:00:01Z",
+		Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Suite: "IFEval", Graded: true, Status: "completed", Reply: longReply}},
+	}
+	if err := AppendCapabilityHistory(result); err != nil {
+		t.Fatalf("append history: %v", err)
+	}
+	if len(result.Cases[0].Reply) != len(longReply) {
+		t.Fatalf("append mutated caller reply")
+	}
+	stored := ListCapabilityHistory()
+	if len(stored.Batches) != 1 || len(stored.Batches[0].Items) != 1 {
+		t.Fatalf("stored history=%+v", stored)
+	}
+	reply := stored.Batches[0].Items[0].Cases[0].Reply
+	if !strings.HasSuffix(reply, "…") || len(reply) > capabilityHistoryReplyLimit+3 {
+		t.Fatalf("history reply not truncated safely: bytes=%d suffix=%q", len(reply), reply[len(reply)-3:])
+	}
+
+	file := capabilityHistoryFile{}
+	for i := 0; i < 3; i++ {
+		file.Batches = append(file.Batches, CapabilityHistoryBatch{
+			ID:         fmt.Sprintf("batch-%d", i),
+			CreatedAt:  fmt.Sprintf("2026-12-22T00:00:0%dZ", i),
+			Items:      []CapabilityResult{{ID: fmt.Sprintf("r%d", i), BatchID: fmt.Sprintf("batch-%d", i), Cases: []CapabilityCaseResult{{CaseID: "ifeval1075", Reply: strings.Repeat("x", 600)}}}},
+		})
+	}
+	single := capabilityHistoryFile{Batches: file.Batches[:1]}
+	singleData, _ := json.MarshalIndent(single, "", "  ")
+	trimCapabilityHistorySize(&file, len(singleData)+16)
+	if len(file.Batches) != 1 || file.Batches[0].ID != "batch-0" {
+		t.Fatalf("expected only newest batch, got %+v", file.Batches)
 	}
 }

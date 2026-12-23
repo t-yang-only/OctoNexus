@@ -8,11 +8,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
 	capabilityHistoryMaxBatches       = 30
 	capabilityHistoryMaxItemsPerBatch = 50
+	capabilityHistoryReplyLimit       = 4 * 1024
+	capabilityHistoryMaxBytes         = 16 * 1024 * 1024
 )
 
 var capabilityHistoryMu sync.Mutex
@@ -66,6 +69,7 @@ func AppendCapabilityHistory(result CapabilityResult) error {
 	capabilityHistoryMu.Lock()
 	defer capabilityHistoryMu.Unlock()
 	file := readCapabilityHistoryLocked()
+	result = sanitizeCapabilityResultForHistory(result)
 	batchID := result.BatchID
 	if batchID == "" {
 		batchID = result.ID
@@ -99,6 +103,7 @@ func AppendCapabilityHistory(result CapabilityResult) error {
 	if len(file.Batches) > capabilityHistoryMaxBatches {
 		file.Batches = file.Batches[:capabilityHistoryMaxBatches]
 	}
+	trimCapabilityHistorySize(&file, capabilityHistoryMaxBytes)
 	return writeCapabilityHistoryLocked(file)
 }
 
@@ -110,6 +115,7 @@ func ListCapabilityHistory() CapabilityHistoryResponse {
 	sort.SliceStable(file.Batches, func(i, j int) bool {
 		return file.Batches[i].CreatedAt > file.Batches[j].CreatedAt
 	})
+	trimCapabilityHistorySize(&file, capabilityHistoryMaxBytes)
 	return CapabilityHistoryResponse{Batches: file.Batches}
 }
 
@@ -136,4 +142,39 @@ func ClearCapabilityHistory() error {
 		return err
 	}
 	return nil
+}
+
+func sanitizeCapabilityResultForHistory(result CapabilityResult) CapabilityResult {
+	sanitized := result
+	sanitized.Cases = append([]CapabilityCaseResult(nil), result.Cases...)
+	for i := range sanitized.Cases {
+		if len(sanitized.Cases[i].Reply) > capabilityHistoryReplyLimit {
+			sanitized.Cases[i].Reply = truncateHistoryReply(sanitized.Cases[i].Reply, capabilityHistoryReplyLimit)
+		}
+	}
+	return sanitized
+}
+
+func truncateHistoryReply(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	if cut <= 0 {
+		cut = limit
+	}
+	return text[:cut] + "…"
+}
+
+func trimCapabilityHistorySize(file *capabilityHistoryFile, maxBytes int) {
+	for len(file.Batches) > 1 {
+		data, err := json.MarshalIndent(file, "", "  ")
+		if err != nil || len(data) <= maxBytes {
+			return
+		}
+		file.Batches = file.Batches[:len(file.Batches)-1]
+	}
 }

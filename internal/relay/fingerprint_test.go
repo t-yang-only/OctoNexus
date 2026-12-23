@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bestruirui/octopus/internal/accounttest"
 	"github.com/bestruirui/octopus/internal/accounttest/dubias"
@@ -69,6 +70,10 @@ func TestFingerprintHelpers(t *testing.T) {
 	if got := normalizeFingerprintEffort(" high "); got != "high" {
 		t.Fatalf("high effort=%q", got)
 	}
+	longEffort := normalizeFingerprintEffort(strings.Repeat("高", 40))
+	if !utf8.ValidString(longEffort) || utf8.RuneCountInString(longEffort) != 32 {
+		t.Fatalf("unicode effort must be truncated by runes, got %q (%d bytes)", longEffort, len(longEffort))
+	}
 
 	incompatible := &dubias.DetectResult{Samples: []dubias.Sample{
 		{State: "failed", Error: stringPtr("HTTP 404: not found")},
@@ -87,6 +92,32 @@ func TestFingerprintHelpers(t *testing.T) {
 	}
 	if fingerprintHTTPStatus("HTTP 429: slow down") != 429 || fingerprintHTTPStatus("request failed") != 0 {
 		t.Fatalf("http status parsing failed")
+	}
+}
+
+func TestFingerprintSamplesIncludeLanguageAndMedianOnFailure(t *testing.T) {
+	ttftA := int64(120)
+	ttftB := int64(200)
+	detect := &dubias.DetectResult{
+		Challenges: []dubias.Challenge{
+			{Prompt: "prompt-en", ExpectedCount: 3, Lang: "en"},
+			{Prompt: "prompt-zh", ExpectedCount: 4, Lang: "zh"},
+		},
+		Samples: []dubias.Sample{
+			{State: "complete", Count: 3, ExpectedCount: 3, FirstByteMs: &ttftA, RawText: "1 2 3", Text: "1 2 3"},
+			{State: "failed", Error: stringPtr("upstream failed"), FirstByteMs: &ttftB},
+		},
+	}
+	result := accounttest.FingerprintResult{}
+	fillFingerprintResult(&result, detect, &dubias.Detector{})
+	if result.Status != "failed" {
+		t.Fatalf("status=%q", result.Status)
+	}
+	if len(result.Samples) != 2 || result.Samples[0].Lang != "en" || result.Samples[1].Lang != "zh" {
+		t.Fatalf("samples lang=%+v", result.Samples)
+	}
+	if result.MedianTTFTMS == nil || *result.MedianTTFTMS != 160 {
+		t.Fatalf("median ttft on failed result=%v", result.MedianTTFTMS)
 	}
 }
 
