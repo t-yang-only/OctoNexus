@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate, TimeZone, Utc};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
@@ -574,7 +575,7 @@ impl BucketAcc {
 /// pressure a monitor refresh could take seconds to minutes.
 pub async fn summary(state: &AppState, filter: &LogQuery) -> Result<LogSummary, String> {
     let where_sql = filter_query(state, filter, true);
-    let rows = sqlx::query(&format!(
+    let summary_sql = format!(
         "SELECT status, target_model, channel_name, started_at, \
          COALESCE(prompt_tokens, 0) AS prompt_tokens, \
          COALESCE(cached_tokens, 0) AS cached_tokens, \
@@ -583,10 +584,8 @@ pub async fn summary(state: &AppState, filter: &LogQuery) -> Result<LogSummary, 
          COALESCE(duration, 0) AS duration, \
          COALESCE(first_token_duration, 0) AS first_token_duration \
          FROM request_logs{where_sql}"
-    ))
-    .fetch_all(&state.db)
-    .await
-    .map_err(|e| format!("summarize request logs: {e}"))?;
+    );
+    let mut rows = sqlx::query(&summary_sql).fetch(&state.db);
 
     let mut summary = LogSummary::default();
     let mut model_acc: HashMap<Option<String>, BucketAcc> = HashMap::new();
@@ -600,7 +599,11 @@ pub async fn summary(state: &AppState, filter: &LogQuery) -> Result<LogSummary, 
     let mut first_started_at: Option<i64> = None;
     let mut last_started_at: Option<i64> = None;
 
-    for row in &rows {
+    while let Some(row) = rows
+        .try_next()
+        .await
+        .map_err(|e| format!("summarize request logs: {e}"))?
+    {
         let status: String = row
             .try_get::<Option<String>, _>("status")
             .ok()
