@@ -262,6 +262,10 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         .route("/responses", post(handlers::relay::forward_responses))
         .route("/responses", get(handlers::relay::ws_responses))
         .route("/messages", post(handlers::relay::forward_messages))
+        .route(
+            "/search",
+            post(handlers::search::search_post).get(handlers::search::search_get),
+        )
         .route("/images/generations", post(handlers::relay::forward_image_generations))
         .route("/images/edits", post(handlers::relay::forward_image_edits))
         .route("/images/variations", post(handlers::relay::forward_image_variations))

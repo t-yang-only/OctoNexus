@@ -11,6 +11,7 @@ pub mod proxyengine;
 pub mod resp;
 pub mod rhttp;
 pub mod schedule;
+pub mod search;
 pub mod settings;
 pub mod state;
 pub mod relay;

@@ -86,6 +86,8 @@ pub struct AppState {
     pub protocol_compat: Mutex<ProtocolCompatMap>,
     /// Group route states for relay.
     pub route_states: Mutex<HashMap<i32, crate::relay::route::RouteState>>,
+    /// Round-robin cursor for unified search API keys.
+    pub search_key_cursor: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -121,6 +123,7 @@ impl AppState {
             proxy_node_cache: RwLock::new(HashMap::new()),
             protocol_compat: Mutex::new(HashMap::new()),
             route_states: Mutex::new(HashMap::new()),
+            search_key_cursor: std::sync::atomic::AtomicUsize::new(0),
         };
         // Refresh caches (inserts missing default settings).
         state.init_cache().await?;

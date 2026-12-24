@@ -501,17 +501,52 @@ pub async fn forward_text(state: Arc<AppState>, req: Request<Body>, client: Prot
 
     let mut guard = RequestGuard::new(state.clone(), req_arc.clone());
 
-    let result = run_relay_loop(
-        &state,
-        client,
-        &raw_body,
-        streaming,
-        &client_headers,
-        &raw_query,
-        &req_arc,
-        &mut guard,
-    )
-    .await;
+    let search_tool_requested = crate::search::enabled(&state)
+        && crate::search::force_replace(&state)
+        && !crate::search::configured_keys(&state).is_empty()
+        && crate::relay::search_tools::has_native_search_request(client, &raw_body);
+    let result = if search_tool_requested {
+        let mut search_body = raw_body.clone();
+        if crate::relay::search_tools::prepare_request(client, &mut search_body) {
+            run_search_relay_loop(
+                &state,
+                client,
+                search_body,
+                streaming,
+                &client_headers,
+                &raw_query,
+                &req_arc,
+                &mut guard,
+            )
+            .await
+        } else {
+            run_relay_loop(
+                &state,
+                client,
+                &raw_body,
+                streaming,
+                &client_headers,
+                &raw_query,
+                &req_arc,
+                &mut guard,
+                false,
+            )
+            .await
+        }
+    } else {
+        run_relay_loop(
+            &state,
+            client,
+            &raw_body,
+            streaming,
+            &client_headers,
+            &raw_query,
+            &req_arc,
+            &mut guard,
+            false,
+        )
+        .await
+    };
     match result {
         RelayOutcome::Buffered {
             status,
@@ -578,6 +613,173 @@ enum RelayOutcome {
     },
 }
 
+/// Run a search-enabled request as a sequence of buffered upstream rounds:
+/// native search is replaced by the `web_search` function tool, each call is
+/// executed through the unified search API, and the final answer is returned
+/// (synthesizing an SSE stream when the client asked for streaming).
+#[allow(clippy::too_many_arguments)]
+async fn run_search_relay_loop(
+    state: &Arc<AppState>,
+    client: Protocol,
+    mut current_body: Value,
+    original_streaming: bool,
+    client_headers: &HeaderMap,
+    raw_query: &str,
+    req_arc: &Arc<std::sync::Mutex<RequestState>>,
+    guard: &mut RequestGuard,
+) -> RelayOutcome {
+    let client_model = current_body
+        .get("model")
+        .and_then(|m| m.as_str())
+        .unwrap_or("")
+        .to_string();
+    let max_rounds = crate::search::max_rounds(state);
+    let mut total_usage = crate::relay::state::LlmUsage::default();
+
+    for _ in 0..max_rounds {
+        if let Some(obj) = current_body.as_object_mut() {
+            obj.remove("stream");
+            obj.remove("stream_options");
+        }
+        let outcome = run_relay_loop(
+            state,
+            client,
+            &current_body,
+            false,
+            client_headers,
+            raw_query,
+            req_arc,
+            guard,
+            true,
+        )
+        .await;
+        let (status, body) = match outcome {
+            RelayOutcome::Buffered { status, body, .. } => (status, body),
+            RelayOutcome::Error {
+                status,
+                message,
+                guard_done,
+            } => {
+                return RelayOutcome::Error {
+                    status,
+                    message,
+                    guard_done,
+                };
+            }
+            RelayOutcome::Stream { .. } => {
+                let message = "unexpected stream during unified search round".to_string();
+                guard.finish("failed", &message);
+                return RelayOutcome::Error {
+                    status: 502,
+                    message,
+                    guard_done: true,
+                };
+            }
+        };
+        if status != StatusCode::OK {
+            let message = format!("unexpected search round status {status}");
+            guard.finish("failed", &message);
+            return RelayOutcome::Error {
+                status: 502,
+                message,
+                guard_done: true,
+            };
+        }
+        let response: Value = match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(e) => {
+                let message = format!("upstream returned invalid JSON: {e}");
+                guard.finish("failed", &message);
+                return RelayOutcome::Error {
+                    status: 502,
+                    message,
+                    guard_done: true,
+                };
+            }
+        };
+        let usage = extract_usage_from_json(client, &response);
+        total_usage = crate::relay::state::LlmUsage {
+            prompt_tokens: total_usage.prompt_tokens + usage.prompt_tokens,
+            completion_tokens: total_usage.completion_tokens + usage.completion_tokens,
+            total_tokens: total_usage.total_tokens + usage.total_tokens,
+            cached_tokens: total_usage.cached_tokens + usage.cached_tokens,
+            write_cached_tokens: total_usage.write_cached_tokens + usage.write_cached_tokens,
+        };
+        let (calls, _other_tools) =
+            crate::relay::search_tools::extract_search_calls(client, &response);
+        if calls.is_empty() {
+            let final_bytes = if original_streaming {
+                crate::relay::search_tools::response_to_sse(client, &client_model, &response)
+            } else {
+                body
+            };
+            let final_text = String::from_utf8_lossy(&final_bytes).to_string();
+            update_state(state, req_arc, |r| {
+                r.usage = total_usage;
+                r.response_body = final_text;
+            });
+            guard.finish(STATUS_SUCCESS, "");
+            if original_streaming {
+                let stream = futures_util::stream::once(async move {
+                    Ok::<Bytes, std::convert::Infallible>(Bytes::from(final_bytes))
+                });
+                return RelayOutcome::Stream {
+                    stream: Box::pin(stream),
+                    content_type: "text/event-stream",
+                };
+            }
+            return RelayOutcome::Buffered {
+                status: StatusCode::OK,
+                content_type: "application/json",
+                body: final_bytes,
+            };
+        }
+        let mut result_texts = Vec::with_capacity(calls.len());
+        for call in &calls {
+            if call.query.trim().is_empty() {
+                result_texts.push(crate::relay::search_tools::format_results(
+                    "",
+                    &[],
+                    Some("empty search query"),
+                ));
+                continue;
+            }
+            match crate::search::search_results(state, &call.query, call.max_results).await {
+                Ok((query, results)) => result_texts.push(
+                    crate::relay::search_tools::format_results(&query, &results, None),
+                ),
+                Err(err) => result_texts.push(crate::relay::search_tools::format_results(
+                    &call.query,
+                    &[],
+                    Some(&err.message),
+                )),
+            }
+        }
+        if !crate::relay::search_tools::append_search_round(
+            client,
+            &mut current_body,
+            &response,
+            &calls,
+            &result_texts,
+        ) {
+            let message = "failed to append unified search results".to_string();
+            guard.finish("failed", &message);
+            return RelayOutcome::Error {
+                status: 502,
+                message,
+                guard_done: true,
+            };
+        }
+    }
+    let message = "unified web search exceeded the maximum number of rounds".to_string();
+    guard.finish("failed", &message);
+    RelayOutcome::Error {
+        status: 502,
+        message,
+        guard_done: true,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_relay_loop(
     state: &Arc<AppState>,
@@ -588,6 +790,7 @@ async fn run_relay_loop(
     raw_query: &str,
     req_arc: &Arc<std::sync::Mutex<RequestState>>,
     guard: &mut RequestGuard,
+    defer_finalize: bool,
 ) -> RelayOutcome {
     let model_name = raw_body
         .get("model")
@@ -1030,7 +1233,9 @@ async fn run_relay_loop(
                         record_route_success(&group, item.id, policy.clone());
                         slot.release();
                         update_state(state, req_arc, |r| r.response_body = String::from_utf8_lossy(&out_bytes).to_string());
-                        guard.finish(STATUS_SUCCESS, "");
+                        if !defer_finalize {
+                            guard.finish(STATUS_SUCCESS, "");
+                        }
                         return RelayOutcome::Buffered {
                             status: StatusCode::OK,
                             content_type: "application/json",

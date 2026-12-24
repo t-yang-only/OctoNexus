@@ -6,6 +6,7 @@ pub mod log;
 pub mod model;
 pub mod monitor;
 pub mod proxy;
+pub mod search;
 pub mod setting;
 pub mod site;
 pub mod site_channel;

@@ -5,5 +5,6 @@ pub mod image;
 pub mod probe;
 pub mod protocol_compat;
 pub mod route;
+pub mod search_tools;
 pub mod state;
 pub mod transformer;

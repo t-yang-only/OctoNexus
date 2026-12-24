@@ -23,9 +23,16 @@ pub const KEY_STATS_MONITOR_BACKFILLED: &str = "stats_monitor_backfilled";
 pub const KEY_MONITOR_CHANNEL_STATUS_TARGETS: &str = "monitor_channel_status_targets";
 pub const KEY_MONITOR_CHANNEL_STATUS_MODE: &str = "monitor_channel_status_mode";
 pub const KEY_MONITOR_CHANNEL_STATUS_DISMISSED: &str = "monitor_channel_status_dismissed";
+pub const KEY_SEARCH_API_ENABLED: &str = "search_api_enabled";
+pub const KEY_SEARCH_API_FORCE_REPLACE: &str = "search_api_force_replace";
+pub const KEY_SEARCH_API_KEYS: &str = "search_api_keys";
+pub const KEY_SEARCH_API_BASE_URL: &str = "search_api_base_url";
+pub const KEY_SEARCH_API_MAX_RESULTS: &str = "search_api_max_results";
+pub const KEY_SEARCH_API_MAX_ROUNDS: &str = "search_api_max_rounds";
 
 pub const DEFAULT_SINGBOX_LISTEN_PORT: i32 = 10808;
 pub const DEFAULT_SINGBOX_URLTEST_INTERVAL: &str = "5m";
+pub const DEFAULT_SEARCH_API_BASE_URL: &str = "https://api.tavily.com/search";
 
 pub fn default_group_relay_config_json() -> String {
     serde_json::to_string(&GroupRelayConfig::defaults()).unwrap_or_else(|_| "{}".to_string())
@@ -64,6 +71,15 @@ pub fn default_settings() -> Vec<(String, String)> {
         (KEY_MONITOR_CHANNEL_STATUS_TARGETS.to_string(), "[]".to_string()),
         (KEY_MONITOR_CHANNEL_STATUS_MODE.to_string(), "auto".to_string()),
         (KEY_MONITOR_CHANNEL_STATUS_DISMISSED.to_string(), "{}".to_string()),
+        (KEY_SEARCH_API_ENABLED.to_string(), "true".to_string()),
+        (KEY_SEARCH_API_FORCE_REPLACE.to_string(), "true".to_string()),
+        (KEY_SEARCH_API_KEYS.to_string(), String::new()),
+        (
+            KEY_SEARCH_API_BASE_URL.to_string(),
+            DEFAULT_SEARCH_API_BASE_URL.to_string(),
+        ),
+        (KEY_SEARCH_API_MAX_RESULTS.to_string(), "5".to_string()),
+        (KEY_SEARCH_API_MAX_ROUNDS.to_string(), "6".to_string()),
     ];
     out.shrink_to_fit();
     out
@@ -191,6 +207,44 @@ pub fn validate_setting(key: &str, value: &str) -> Result<String, String> {
         KEY_MONITOR_CHANNEL_STATUS_DISMISSED => {
             let map = parse_monitor_dismissed(value)?;
             serde_json::to_string(&map).map_err(|e| e.to_string())
+        }
+        KEY_SEARCH_API_ENABLED | KEY_SEARCH_API_FORCE_REPLACE => {
+            if value != "true" && value != "false" {
+                return Err(format!("{key} must be true or false"));
+            }
+            Ok(value.to_string())
+        }
+        KEY_SEARCH_API_KEYS => Ok(value.trim().to_string()),
+        KEY_SEARCH_API_BASE_URL => {
+            let parsed = url::Url::parse(value.trim())
+                .map_err(|e| format!("search API base URL is invalid: {e}"))?;
+            if parsed.scheme() != "http" && parsed.scheme() != "https" {
+                return Err("search API base URL must be http or https".into());
+            }
+            if parsed.host_str().map(|h| h.is_empty()).unwrap_or(true) {
+                return Err("search API base URL must have a host".into());
+            }
+            Ok(value.trim().to_string())
+        }
+        KEY_SEARCH_API_MAX_RESULTS => {
+            let v: i64 = value
+                .trim()
+                .parse()
+                .map_err(|_| "search_api_max_results must be an integer".to_string())?;
+            if !(1..=20).contains(&v) {
+                return Err("search_api_max_results must be between 1 and 20".into());
+            }
+            Ok(v.to_string())
+        }
+        KEY_SEARCH_API_MAX_ROUNDS => {
+            let v: i64 = value
+                .trim()
+                .parse()
+                .map_err(|_| "search_api_max_rounds must be an integer".to_string())?;
+            if !(1..=12).contains(&v) {
+                return Err("search_api_max_rounds must be between 1 and 12".into());
+            }
+            Ok(v.to_string())
         }
         _ => Ok(value.to_string()),
     }
