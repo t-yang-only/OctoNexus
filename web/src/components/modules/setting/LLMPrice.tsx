@@ -1,11 +1,11 @@
 import { useEffect, useState, useRef } from 'react';
 import { useTranslations } from 'use-intl';
-import { Clock, DatabaseBackup, DollarSign, RefreshCw } from 'lucide-react';
+import { Clock, DatabaseBackup, DollarSign, RefreshCw, Trash2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
-import { useRebuildModelPrice, useUpdateModelPrice, useLastUpdateTime } from '@/api/model';
+import { useClearModelPrice, useRebuildModelPrice, useUpdateModelPrice, useLastUpdateTime } from '@/api/model';
 import { toast } from 'sonner';
 
 export function SettingLLMPrice() {
@@ -14,11 +14,14 @@ export function SettingLLMPrice() {
     const setSetting = useSetSetting();
     const updatePrice = useUpdateModelPrice();
     const rebuildPrice = useRebuildModelPrice();
+    const clearPrice = useClearModelPrice();
     const { data: lastUpdateTime } = useLastUpdateTime();
 
     const [updateInterval, setUpdateInterval] = useState('');
     const [confirmRebuild, setConfirmRebuild] = useState(false);
     const [rebuildCountdown, setRebuildCountdown] = useState(0);
+    const [confirmClear, setConfirmClear] = useState(false);
+    const [clearCountdown, setClearCountdown] = useState(0);
     const initialUpdateInterval = useRef('');
 
     useEffect(() => {
@@ -36,6 +39,12 @@ export function SettingLLMPrice() {
         const timer = window.setTimeout(() => setRebuildCountdown((seconds) => seconds - 1), 1000);
         return () => window.clearTimeout(timer);
     }, [confirmRebuild, rebuildCountdown]);
+
+    useEffect(() => {
+        if (!confirmClear || clearCountdown <= 0) return;
+        const timer = window.setTimeout(() => setClearCountdown((seconds) => seconds - 1), 1000);
+        return () => window.clearTimeout(timer);
+    }, [confirmClear, clearCountdown]);
 
     const handleSave = (key: string, value: string, initialValue: string) => {
         if (value === initialValue) return;
@@ -75,6 +84,22 @@ export function SettingLLMPrice() {
         });
     };
 
+    const handleClear = () => {
+        if (clearCountdown > 0) return;
+        clearPrice.mutate(undefined, {
+            onSuccess: ({ count }) => {
+                setConfirmClear(false);
+                setClearCountdown(0);
+                toast.success(t('llmPrice.clear.success', { count }));
+            },
+            onError: () => {
+                setConfirmClear(false);
+                setClearCountdown(0);
+                toast.error(t('llmPrice.clear.failed'));
+            }
+        });
+    };
+
     const formatLastUpdateTime = (timeStr: string | undefined) => {
         if (!timeStr) return t('llmPrice.neverUpdated');
         const date = new Date(timeStr);
@@ -90,6 +115,7 @@ export function SettingLLMPrice() {
                 </span>
                 {t('llmPrice.title')}
             </h2>
+            <p className="text-xs text-muted-foreground">{t('llmPrice.sourcesHint')}</p>
 
             {/* 更新间隔 */}
             <div className="flex items-center justify-between gap-4">
@@ -182,6 +208,65 @@ export function SettingLLMPrice() {
                             </TooltipTrigger>
                             <TooltipContent side="top" sideOffset={10} align="center" className="whitespace-pre-line text-center">
                                 {t('llmPrice.rebuild.description')}
+                            </TooltipContent>
+                        </Tooltip>
+                    </div>
+                )}
+            </div>
+
+            {/* 清空全部价格 */}
+            <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                    <Trash2 className="h-5 w-5 text-muted-foreground" />
+                    <span className="text-sm font-medium">{t('llmPrice.clear.label')}</span>
+                </div>
+                {!confirmClear ? (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                            setClearCountdown(3);
+                            setConfirmClear(true);
+                        }}
+                        disabled={clearPrice.isPending}
+                        className="rounded-xl"
+                    >
+                        {t('llmPrice.clear.button')}
+                    </Button>
+                ) : (
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                                setConfirmClear(false);
+                                setClearCountdown(0);
+                            }}
+                            disabled={clearPrice.isPending}
+                            className="rounded-xl"
+                        >
+                            {t('llmPrice.clear.cancel')}
+                        </Button>
+                        <Tooltip open>
+                            <TooltipTrigger asChild>
+                                <span className="inline-flex">
+                                    <Button
+                                        variant="destructive"
+                                        size="sm"
+                                        onClick={handleClear}
+                                        disabled={clearCountdown > 0 || clearPrice.isPending}
+                                        className="min-w-24 rounded-xl"
+                                    >
+                                        {clearPrice.isPending
+                                            ? t('llmPrice.clear.clearing')
+                                            : clearCountdown > 0
+                                                ? `${clearCountdown}s`
+                                                : t('llmPrice.clear.confirm')}
+                                    </Button>
+                                </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" sideOffset={10} align="center" className="whitespace-pre-line text-center">
+                                {t('llmPrice.clear.description')}
                             </TooltipContent>
                         </Tooltip>
                     </div>

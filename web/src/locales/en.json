@@ -42,6 +42,7 @@
   "navbar": {
     "home": "Home",
     "status": "Channel Status",
+    "account-test": "Account Test",
     "monitor": "Monitor",
     "channel": "Channel",
     "group": "Group",
@@ -422,6 +423,44 @@
       "placeholder": "Enter filter regex",
       "hint": "Applied along with the channel's own filter when fetching models (AND); empty means no filter"
     },
+    "searchApi": {
+      "title": "Web Search",
+      "description": "Unified search API (Tavily): gives model requests web search and replaces native model search APIs.",
+      "enabled": {
+        "label": "Enable unified search",
+        "hint": "When off, /v1/search is unavailable and native model search requests are left untouched"
+      },
+      "forceReplace": {
+        "label": "Force replace model search",
+        "hint": "Rewrite web_search / web_search_options into the unified search tool, run search rounds, then return the final answer"
+      },
+      "keys": {
+        "label": "Tavily API Keys",
+        "placeholder": "tvly-xxxx,tvly-yyyy",
+        "hint": "Separate multiple keys with commas or newlines; requests rotate across keys and fail over automatically. Leave blank to read TAVILY_API_KEYS from the environment",
+        "save": "Save keys",
+        "saving": "Saving..."
+      },
+      "baseUrl": {
+        "label": "Search API URL",
+        "hint": "Defaults to the Tavily Search endpoint",
+        "invalid": "Enter a URL starting with http:// or https://"
+      },
+      "maxResults": {
+        "label": "Default results",
+        "hint": "1-20, used when the model does not specify a count"
+      },
+      "maxRounds": {
+        "label": "Max search rounds",
+        "hint": "1-12, prevents endless search loops"
+      },
+      "endpoint": {
+        "label": "Unified search endpoint"
+      },
+      "numberInvalid": "Enter an integer between {min} and {max}",
+      "saved": "Saved",
+      "saveFailed": "Save failed"
+    },
     "saved": "Saved",
     "data": {
       "title": "Data Management"
@@ -512,6 +551,17 @@
       "neverUpdated": "Never updated",
       "updateSuccess": "Price updated successfully",
       "updateFailed": "Failed to update price",
+      "sourcesHint": "Prices are fetched automatically from models.dev / LiteLLM / OpenRouter, with date/preview suffixes normalized",
+      "clear": {
+        "label": "Clear all prices",
+        "description": "Clear all stored model price records\nUse rebuild to rematch prices afterwards",
+        "button": "Clear",
+        "cancel": "Cancel",
+        "confirm": "Confirm clear",
+        "clearing": "Clearing...",
+        "success": "Cleared {count} model price records",
+        "failed": "Failed to clear model prices"
+      },
       "rebuild": {
         "label": "Rebuild price data",
         "description": "Rematch and clean up model prices\nManually configured prices will be reset",
@@ -1855,6 +1905,301 @@
       "confirmDeleteTitle": "Delete subscription",
       "confirmDeleteDesc": "Delete \"{name}\"?",
       "confirmDeleteReferenced": "\"{name}\" is used by {channels} channel(s) and {keys} key(s). Delete anyway?"
+    }
+  },
+  "accountTest": {
+    "header": {
+      "fingerprintSetup": "Model fingerprint test",
+      "capabilitySetup": "Capability benchmark",
+      "history": "Test records"
+    },
+    "actions": {
+      "cancel": "Cancel test",
+      "newTest": "New test",
+      "history": "Test records"
+    },
+    "mode": {
+      "capability": "Capability",
+      "fingerprint": "Model fingerprint"
+    },
+    "description": {
+      "fingerprint": "Identifies the underlying model from Dubias three-round random number output preferences. Supports mixed comparison across multiple channels and credentials in one batch.",
+      "capability": "Compare accounts on the same prompts in parallel. Covers the full Cockpit Tools fixed benchmark bank (IFEval, SimpleBench, LiveBench, Cockpit originals) and manual comparison cases, with local strict grading and an aggregate account/model capability verdict (not an official leaderboard)."
+    },
+    "reference": {
+      "title": "Dubias reference bank",
+      "loading": "Reading reference bank status…",
+      "ready": "{models} reference models · updated {date}",
+      "missing": "Not downloaded yet (~7.5 MB, downloaded automatically on first run)",
+      "stale": "Update available",
+      "refresh": "Check for updates",
+      "download": "Download reference bank",
+      "downloadFailed": "Failed to download reference bank",
+      "refreshWarning": "Update check completed with warnings",
+      "refreshed": "Reference bank is up to date"
+    },
+    "form": {
+      "model": "Model",
+      "modelPlaceholder": "Select a test model",
+      "loadingModels": "Loading models…",
+      "effort": "Reasoning effort",
+      "concurrency": "Concurrency"
+    },
+    "effort": {
+      "default": "Default (not sent)",
+      "minimal": "Minimal",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "none": "Thinking off (none)"
+    },
+    "accounts": {
+      "title": "Test accounts",
+      "hint": "Runs in parallel up to the concurrency limit.",
+      "searchPlaceholder": "Search channels or keys",
+      "clearSearch": "Clear search",
+      "selectAll": "Select all",
+      "unselectAll": "Unselect all",
+      "loading": "Loading channel credentials…",
+      "empty": "No testable channel credentials expose the selected model",
+      "noModel": "Select a test model first",
+      "unavailable": "Unavailable"
+    },
+    "start": {
+      "fingerprint": "Start fingerprint test",
+      "capability": "Start capability benchmark",
+      "summaryFingerprint": "{count} accounts selected · 3 random challenges each",
+      "summaryCapability": "{accounts} accounts · {cases} cases · {requests} requests"
+    },
+    "results": {
+      "titleFingerprint": "Model fingerprint results",
+      "titleCapability": "Capability benchmark results",
+      "progress": "Testing {done}/{total}",
+      "summary": "{total} accounts · {completed} completed · {failed} failed",
+      "matched": "Matched {count}",
+      "failedCount": "Failed {count}",
+      "cancelledCount": "Cancelled {count}",
+      "capabilityHint": "Fixed cases are graded locally with Cockpit Tools strict rules; format and answers are counted separately. Aggregate verdicts are for comparison only and are not official leaderboard results.",
+      "avgScore": "Avg score {score}"
+    },
+    "card": {
+      "requested": "Requested",
+      "returned": "Returned",
+      "status": {
+        "queued": "Queued",
+        "running": "Running",
+        "completed": "Completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "runningHint": "Sending three random-number challenges in parallel; analyzing the model fingerprint when they finish.",
+      "queuedHint": "Waiting for a concurrency slot.",
+      "failed": "Test failed",
+      "cancelled": "Cancelled",
+      "retry": "Retry",
+      "prediction": "Predicted model",
+      "family": "Family: {family}",
+      "candidates": "Candidates",
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "probUnavailable": "Probability unavailable",
+      "probabilityHint": "Closed-set relative probability within the reference bank",
+      "probabilityUnavailableHint": "No calibrated reference probability",
+      "sequencePassed": "Sequence passed",
+      "notModelHint": "The output sequence does not look like model sampling, so the underlying model cannot be determined.",
+      "unscorableHint": "Not enough valid samples to score.",
+      "referenceMeta": "Dubias reference bank: {count} models · built {date}",
+      "verdict": {
+        "neutral": "Pending",
+        "match": "Match",
+        "same_family": "Same family",
+        "mismatch": "Mismatch",
+        "low_confidence": "Low confidence",
+        "unlisted": "Not listed",
+        "not_model": "Not model-like",
+        "unscorable": "Unscorable"
+      },
+      "warning": {
+        "response_model_changed": "Response model changed",
+        "claimed_model_unlisted": "Requested model not listed",
+        "partial_samples": "Partial samples",
+        "calibration_unavailable": "Calibration unavailable",
+        "sequence_rejected": "Sequence rejected",
+        "low_confidence": "Confidence below 75%"
+      },
+      "metrics": {
+        "duration": "Duration",
+        "ttft": "First token",
+        "samples": "Used samples",
+        "speed": "Throughput"
+      },
+      "samples": {
+        "title": "Sampling details",
+        "completed": "{completed}/{total} completed",
+        "challenge": "Round {index}",
+        "accepted": "{accepted}/{expected} numbers",
+        "detail": "View prompt and raw reply",
+        "prompt": "Prompt",
+        "rawReply": "Raw reply",
+        "status": {
+          "queued": "Queued",
+          "running": "Sampling",
+          "completed": "Completed",
+          "failed": "Failed",
+          "cancelled": "Cancelled"
+        }
+      }
+    },
+    "capability": {
+      "ok": "Available",
+      "failed": "Failed",
+      "latency": "Latency",
+      "statusCode": "Status",
+      "protocol": "Protocol",
+      "checkedAt": "Checked at",
+      "catalogTitle": "Capability benchmark catalog",
+      "catalogHint": "Pick cases by category. Defaults to Cockpit Tools' selectable suite (8 cases); switch to the full bank (16) or manual comparison prompts. Format and answers are graded separately; the aggregate verdict is for comparison and is not an official leaderboard result.",
+      "selectedCount": "{selected}/{total} cases selected",
+      "presetDefault": "Cockpit suite (8)",
+      "presetFull": "Full bank (16)",
+      "presetClear": "Clear",
+      "catalogLoading": "Loading capability catalog…",
+      "catalogUnavailable": "Capability catalog is unavailable",
+      "suiteHint": "Check cases in this suite, or pick individual tests.",
+      "selectSuite": "Select suite",
+      "clearSuite": "Clear suite",
+      "legacy": "Legacy case",
+      "manualBadge": "Manual",
+      "showDetails": "View prompt and rubric",
+      "promptLabel": "Prompt",
+      "referenceLabel": "Reference solution",
+      "customPlaceholder": "Enter a custom prompt to compare accounts and review manually…",
+      "customRequired": "Custom case is selected; enter the prompt.",
+      "candyReference": "21 candies: take 12 stars, then 9 circles. The stars must include apple and peach; the circles must include apple or peach. 20 cannot guarantee success. Shapes can be chosen, flavors cannot.",
+      "runningHint": "Running the selected capability cases against the upstream model; local grading and aggregation will follow.",
+      "suites": {
+        "IFEval": "IFEval",
+        "SimpleBench": "SimpleBench",
+        "LiveBench": "LiveBench",
+        "Cockpit": "Cockpit original",
+        "Manual": "Manual comparison"
+      },
+      "cases": {
+        "ifeval1075": "JSON output",
+        "ifeval102": "Bullet count",
+        "ifeval1005": "Placeholders",
+        "ifeval1001": "No commas",
+        "simple1": "Common sense · melting ice",
+        "simple2": "Common sense · motion timing",
+        "simple4": "Logic · liars",
+        "simple8": "Reasoning · quantity conservation",
+        "livezebra2": "Zebra · 2 people",
+        "livezebra5": "Zebra · 5 people",
+        "livetriangle": "Triangle cuts",
+        "livesquare": "Square cuts",
+        "cockpitMathExactV1": "Math · exact probability",
+        "cockpitCodeTraceV1": "Code · edge-case tracing",
+        "cockpitContextLedgerV1": "Long context · event ledger",
+        "cockpitMultiStepV1": "Reasoning · dependencies",
+        "animation": "Pelican animation",
+        "candy": "Candy reasoning",
+        "custom": "Custom"
+      },
+      "gradeRules": {
+        "jsonFields": "Exact JSON answers",
+        "json": "Valid JSON",
+        "noComma": "No ASCII commas",
+        "bullets": "Exactly {count} bullets",
+        "placeholders": "At least {count} placeholders",
+        "choice": "Final option",
+        "boldInteger": "Final bold integer",
+        "solution": "Individual answers"
+      },
+      "grading": {
+        "formatPassed": "Format valid",
+        "formatFailed": "Format invalid",
+        "answerPassed": "Answer correct",
+        "answerPartial": "Answer partly correct",
+        "answerFailed": "Answer incorrect",
+        "answerUnavailable": "Answer ungraded",
+        "formatOnly": "Format only; review the content manually.",
+        "answerScope": "Only final answers are checked, not the reasoning. Code cases check execution results without running generated code.",
+        "checkPassed": "Met",
+        "checkFailed": "Not met",
+        "passed": "Pass",
+        "failed": "Fail",
+        "partial": "Partial",
+        "invalid": "Invalid format",
+        "tooLong": "Reply too long; ungraded",
+        "manual": "Manual review",
+        "expected": "Expected: {value}",
+        "actual": "Actual: {value}"
+      },
+      "verdict": {
+        "excellent": "Excellent",
+        "good": "Good",
+        "average": "Average",
+        "weak": "Weak",
+        "poor": "Poor",
+        "manual_only": "Manual only",
+        "unavailable": "Unavailable",
+        "neutral": "Pending"
+      },
+      "card": {
+        "aggregate": "Aggregate verdict",
+        "checks": "{passed}/{total} checks",
+        "completed": "{completed}/{total} cases completed",
+        "passedCases": "{count} passed",
+        "partialCases": "{count} partial",
+        "failedCases": "{count} failed",
+        "manualCases": "{count} manual",
+        "format": "Format",
+        "answer": "Answer",
+        "categories": "Category results",
+        "casesTitle": "Case details",
+        "expandAllChecks": "Expand all checks",
+        "collapseChecks": "Collapse checks",
+        "moreChecks": "{count} more checks; expand to view all",
+        "manualHint": "Manual comparison case: not included in the aggregate verdict; review the reply manually.",
+        "reply": "Raw reply",
+        "noReply": "No reply content",
+        "previewHtml": "Preview HTML",
+        "downloadHtml": "Download HTML",
+        "previewHint": "Rendered in an isolated sandbox without parent-page or storage access.",
+        "prompt": "Prompt",
+        "reference": "Reference",
+        "responseModel": "Response model: {model}",
+        "usage": "{input} input / {output} output tokens",
+        "noScore": "No score produced",
+        "failed": "Request failed"
+      },
+      "history": {
+        "title": "Capability test records",
+        "description": "Keeps the latest 30 capability batches so category and per-case scores can be reviewed.",
+        "items": "{count} accounts",
+        "cases": "{count} cases",
+        "empty": "Completed capability benchmarks will appear here."
+      },
+      "licenseLabel": "Licenses & credits"
+    },
+    "history": {
+      "title": "Test records",
+      "description": "Keeps the latest 30 fingerprint batches so results can be reviewed later.",
+      "loading": "Loading test records…",
+      "emptyTitle": "No test records yet",
+      "empty": "Completed model fingerprint tests will appear here.",
+      "items": "{count} accounts",
+      "effort": "Effort: {effort}",
+      "view": "View results",
+      "delete": "Delete record",
+      "deleteFailed": "Failed to delete test record",
+      "clear": "Clear records",
+      "clearConfirm": "Clear all test records? This cannot be undone.",
+      "clearFailed": "Failed to clear test records",
+      "cleared": "Test records cleared",
+      "tabFingerprint": "Model fingerprint records",
+      "tabCapability": "Capability records"
     }
   }
 }

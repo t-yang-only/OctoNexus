@@ -19,6 +19,12 @@ export const SettingKey = {
     SiteSyncInterval: 'site_sync_interval',
     SiteCheckinInterval: 'site_checkin_interval',
     RoutePolicyDefaults: 'route_policy_defaults',
+    SearchAPIEnabled: 'search_api_enabled',
+    SearchAPIFORCEReplace: 'search_api_force_replace',
+    SearchAPIKeys: 'search_api_keys',
+    SearchAPIBaseURL: 'search_api_base_url',
+    SearchAPIMaxResults: 'search_api_max_results',
+    SearchAPIMaxRounds: 'search_api_max_rounds',
 } as const;
 
 /**

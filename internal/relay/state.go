@@ -11,6 +11,7 @@ import (
 
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
+	"github.com/bestruirui/octopus/internal/price"
 	"github.com/looplj/axonhub/llm"
 )
 
@@ -460,9 +461,13 @@ func usageMetrics(modelName string, usage *llm.Usage) model.StatsMetrics {
 		return model.StatsMetrics{}
 	}
 	metrics := model.StatsMetrics{InputToken: usage.PromptTokens, OutputToken: usage.CompletionTokens}
-	price, err := op.LLMGet(modelName)
-	if err != nil {
-		return metrics
+	modelPrice, err := op.LLMGet(modelName)
+	if err != nil || (modelPrice.Input == 0 && modelPrice.Output == 0 && modelPrice.CacheRead == 0 && modelPrice.CacheWrite == 0) {
+		if fallback := price.GetLLMPrice(modelName); fallback != nil {
+			modelPrice = *fallback
+		} else if err != nil {
+			return metrics
+		}
 	}
 	cachedTokens, writeCachedTokens := int64(0), int64(0)
 	if usage.PromptTokensDetails != nil {
@@ -470,8 +475,8 @@ func usageMetrics(modelName string, usage *llm.Usage) model.StatsMetrics {
 		writeCachedTokens = usage.PromptTokensDetails.WriteCachedTokens
 	}
 	inputTokens := max(int64(0), usage.PromptTokens-cachedTokens-writeCachedTokens)
-	metrics.InputCost = (float64(inputTokens)*price.Input + float64(cachedTokens)*price.CacheRead + float64(writeCachedTokens)*price.CacheWrite) / 1_000_000
-	metrics.OutputCost = float64(usage.CompletionTokens) * price.Output / 1_000_000
+	metrics.InputCost = (float64(inputTokens)*modelPrice.Input + float64(cachedTokens)*modelPrice.CacheRead + float64(writeCachedTokens)*modelPrice.CacheWrite) / 1_000_000
+	metrics.OutputCost = float64(usage.CompletionTokens) * modelPrice.Output / 1_000_000
 	return metrics
 }
 

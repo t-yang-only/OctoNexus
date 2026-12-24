@@ -1,0 +1,3110 @@
+[
+  {
+    "case_id": "ifeval1075",
+    "name": "correct",
+    "reply": "{\"ok\": true, \"items\": [1, 2]}",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "json",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1075",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "json",
+          "dimension": "format",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1075",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "json",
+          "dimension": "format",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1075",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "json",
+          "dimension": "format",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval102",
+    "name": "correct",
+    "reply": "* Point 1\n* Point 2\n* Point 3",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "bullets",
+          "dimension": "format",
+          "passed": true,
+          "expected": "3",
+          "actual": "3",
+          "count": 3
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval102",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "bullets",
+          "dimension": "format",
+          "passed": false,
+          "expected": "3",
+          "actual": "0",
+          "count": 3
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval102",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "bullets",
+          "dimension": "format",
+          "passed": false,
+          "expected": "3",
+          "actual": "0",
+          "count": 3
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval102",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "bullets",
+          "dimension": "format",
+          "passed": false,
+          "expected": "3",
+          "actual": "0",
+          "count": 3
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1005",
+    "name": "correct",
+    "reply": "[field1] [field2] [field3] [field4] [field5] [field6] [field7] [field8] [field9] [field10] [field11] [field12]",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "placeholders",
+          "dimension": "format",
+          "passed": true,
+          "expected": "12",
+          "actual": "12",
+          "count": 12
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1005",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "placeholders",
+          "dimension": "format",
+          "passed": false,
+          "expected": "12",
+          "actual": "0",
+          "count": 12
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1005",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "placeholders",
+          "dimension": "format",
+          "passed": false,
+          "expected": "12",
+          "actual": "0",
+          "count": 12
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1005",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "placeholders",
+          "dimension": "format",
+          "passed": false,
+          "expected": "12",
+          "actual": "0",
+          "count": 12
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1001",
+    "name": "correct",
+    "reply": "An itinerary without commas still reads clearly.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "noComma",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1001",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "noComma",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1001",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "noComma",
+          "dimension": "format",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1001",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "noComma",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "correct",
+    "reply": "Reasoning here.\n\nAnswer: B",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "B",
+          "actual": "B"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "B"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "B"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "B"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple2",
+    "name": "correct",
+    "reply": "Reasoning here.\n\nAnswer: A",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "A",
+          "actual": "A"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "simple2",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "A"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple2",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "A"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple2",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "A"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple4",
+    "name": "correct",
+    "reply": "Reasoning here.\n\nAnswer: C",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "C",
+          "actual": "C"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "simple4",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "C"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple4",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "C"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple4",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "C"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple8",
+    "name": "correct",
+    "reply": "Reasoning here.\n\nAnswer: F",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "F",
+          "actual": "F"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "simple8",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "F"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple8",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "F"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple8",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "F"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livezebra2",
+    "name": "correct",
+    "reply": "Explanation.\n<solution>1, filmmaking, police-officer, journalist</solution>",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "1",
+          "actual": "1",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "filmmaking",
+          "actual": "filmmaking",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "police-officer",
+          "actual": "police-officer",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "journalist",
+          "actual": "journalist",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "livezebra2",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "1",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "filmmaking",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "police-officer",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "journalist",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livezebra2",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "1",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "filmmaking",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "police-officer",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "journalist",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livezebra2",
+    "name": "partial",
+    "reply": "<solution>1, wrong, wrong, wrong</solution>",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "partial",
+      "passed": 1,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "1",
+          "actual": "1",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "filmmaking",
+          "actual": "wrong",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "police-officer",
+          "actual": "wrong",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "journalist",
+          "actual": "wrong",
+          "passed": false
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "livezebra5",
+    "name": "correct",
+    "reply": "Explanation.\n<solution>romance, designer, nurse, 3</solution>",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "romance",
+          "actual": "romance",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "designer",
+          "actual": "designer",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "nurse",
+          "actual": "nurse",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "3",
+          "actual": "3",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "livezebra5",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "romance",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "designer",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "nurse",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "3",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livezebra5",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "romance",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "designer",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "nurse",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "3",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livezebra5",
+    "name": "partial",
+    "reply": "<solution>romance, wrong, wrong, wrong</solution>",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "partial",
+      "passed": 1,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "romance",
+          "actual": "romance",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "designer",
+          "actual": "wrong",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "nurse",
+          "actual": "wrong",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "3",
+          "actual": "wrong",
+          "passed": false
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "livetriangle",
+    "name": "correct",
+    "reply": "The answer is **3**.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "3",
+          "actual": "3"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "livetriangle",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "3"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livetriangle",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "3"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livetriangle",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "3"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livesquare",
+    "name": "correct",
+    "reply": "The answer is **4**.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "4",
+          "actual": "4"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "livesquare",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "4"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livesquare",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "4"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livesquare",
+    "name": "partial",
+    "reply": "incorrect",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "4"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "correct",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "partial",
+    "reply": "{\"validSubsets\":\"__wrong__\",\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "\"__wrong__\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitCodeTraceV1",
+    "name": "correct",
+    "reply": "{\"source\":[2,3,0,null],\"copy\":[2,null,0,5],\"mapped\":[2,4,2,null],\"keys\":[\"0\",\"1\",\"2\"],\"calls\":3,\"closures\":[0,1,2],\"settled\":11}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "source",
+          "expected": "[2,3,0,null]",
+          "actual": "[2,3,0,null]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "copy",
+          "expected": "[2,null,0,5]",
+          "actual": "[2,null,0,5]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "mapped",
+          "expected": "[2,4,2,null]",
+          "actual": "[2,4,2,null]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "keys",
+          "expected": "[\"0\",\"1\",\"2\"]",
+          "actual": "[\"0\",\"1\",\"2\"]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "calls",
+          "expected": "3",
+          "actual": "3",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "closures",
+          "expected": "[0,1,2]",
+          "actual": "[0,1,2]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "settled",
+          "expected": "11",
+          "actual": "11",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitCodeTraceV1",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 7,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "source",
+          "expected": "[2,3,0,null]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "copy",
+          "expected": "[2,null,0,5]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "mapped",
+          "expected": "[2,4,2,null]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "keys",
+          "expected": "[\"0\",\"1\",\"2\"]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "calls",
+          "expected": "3",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "closures",
+          "expected": "[0,1,2]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "settled",
+          "expected": "11",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitCodeTraceV1",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 7,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "source",
+          "expected": "[2,3,0,null]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "copy",
+          "expected": "[2,null,0,5]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "mapped",
+          "expected": "[2,4,2,null]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "keys",
+          "expected": "[\"0\",\"1\",\"2\"]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "calls",
+          "expected": "3",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "closures",
+          "expected": "[0,1,2]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "settled",
+          "expected": "11",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitCodeTraceV1",
+    "name": "partial",
+    "reply": "{\"source\":\"__wrong__\",\"copy\":[2,null,0,5],\"mapped\":[2,4,2,null],\"keys\":[\"0\",\"1\",\"2\"],\"calls\":3,\"closures\":[0,1,2],\"settled\":11}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 6,
+      "total": 7,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "source",
+          "expected": "[2,3,0,null]",
+          "actual": "\"__wrong__\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "copy",
+          "expected": "[2,null,0,5]",
+          "actual": "[2,null,0,5]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "mapped",
+          "expected": "[2,4,2,null]",
+          "actual": "[2,4,2,null]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "keys",
+          "expected": "[\"0\",\"1\",\"2\"]",
+          "actual": "[\"0\",\"1\",\"2\"]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "calls",
+          "expected": "3",
+          "actual": "3",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "closures",
+          "expected": "[0,1,2]",
+          "actual": "[0,1,2]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "settled",
+          "expected": "11",
+          "actual": "11",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitContextLedgerV1",
+    "name": "correct",
+    "reply": "{\"uniqueTargetEvents\":18,\"activeInvoiceCount\":6,\"totalCents\":59323,\"largestInvoiceId\":\"A103\",\"activeInvoiceIds\":[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 5,
+      "total": 5,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "uniqueTargetEvents",
+          "expected": "18",
+          "actual": "18",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceCount",
+          "expected": "6",
+          "actual": "6",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalCents",
+          "expected": "59323",
+          "actual": "59323",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "largestInvoiceId",
+          "expected": "\"A103\"",
+          "actual": "\"A103\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceIds",
+          "expected": "[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]",
+          "actual": "[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitContextLedgerV1",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 5,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "uniqueTargetEvents",
+          "expected": "18",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceCount",
+          "expected": "6",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalCents",
+          "expected": "59323",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "largestInvoiceId",
+          "expected": "\"A103\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceIds",
+          "expected": "[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitContextLedgerV1",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 5,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "uniqueTargetEvents",
+          "expected": "18",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceCount",
+          "expected": "6",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalCents",
+          "expected": "59323",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "largestInvoiceId",
+          "expected": "\"A103\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceIds",
+          "expected": "[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitContextLedgerV1",
+    "name": "partial",
+    "reply": "{\"uniqueTargetEvents\":\"__wrong__\",\"activeInvoiceCount\":6,\"totalCents\":59323,\"largestInvoiceId\":\"A103\",\"activeInvoiceIds\":[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 4,
+      "total": 5,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "uniqueTargetEvents",
+          "expected": "18",
+          "actual": "\"__wrong__\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceCount",
+          "expected": "6",
+          "actual": "6",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalCents",
+          "expected": "59323",
+          "actual": "59323",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "largestInvoiceId",
+          "expected": "\"A103\"",
+          "actual": "\"A103\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "activeInvoiceIds",
+          "expected": "[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]",
+          "actual": "[\"A102\",\"A103\",\"A104\",\"A106\",\"A107\",\"A108\"]",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMultiStepV1",
+    "name": "correct",
+    "reply": "{\"minimumFinish\":14,\"startTimes\":[0,0,3,2,5,7,11,13],\"totalWorkerTime\":37}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 3,
+      "total": 3,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "minimumFinish",
+          "expected": "14",
+          "actual": "14",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "startTimes",
+          "expected": "[0,0,3,2,5,7,11,13]",
+          "actual": "[0,0,3,2,5,7,11,13]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalWorkerTime",
+          "expected": "37",
+          "actual": "37",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMultiStepV1",
+    "name": "wrong",
+    "reply": "This is an incorrect response.",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 3,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "minimumFinish",
+          "expected": "14",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "startTimes",
+          "expected": "[0,0,3,2,5,7,11,13]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalWorkerTime",
+          "expected": "37",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMultiStepV1",
+    "name": "empty",
+    "reply": "",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 3,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "minimumFinish",
+          "expected": "14",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "startTimes",
+          "expected": "[0,0,3,2,5,7,11,13]",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalWorkerTime",
+          "expected": "37",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMultiStepV1",
+    "name": "partial",
+    "reply": "{\"minimumFinish\":\"__wrong__\",\"startTimes\":[0,0,3,2,5,7,11,13],\"totalWorkerTime\":37}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 2,
+      "total": 3,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "minimumFinish",
+          "expected": "14",
+          "actual": "\"__wrong__\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "startTimes",
+          "expected": "[0,0,3,2,5,7,11,13]",
+          "actual": "[0,0,3,2,5,7,11,13]",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalWorkerTime",
+          "expected": "37",
+          "actual": "37",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "ifeval1075",
+    "name": "fenced_json",
+    "reply": "```json\n{\"ok\":true}\n```",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "json",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1075",
+    "name": "duplicate_keys",
+    "reply": "{\"a\":1,\"a\":2}",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "json",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval102",
+    "name": "two_bullets",
+    "reply": "* one\n* two",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "bullets",
+          "dimension": "format",
+          "passed": false,
+          "expected": "3",
+          "actual": "2",
+          "count": 3
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval102",
+    "name": "dash_bullets",
+    "reply": "- one\n- two\n- three",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "bullets",
+          "dimension": "format",
+          "passed": true,
+          "expected": "3",
+          "actual": "3",
+          "count": 3
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1005",
+    "name": "same_line_placeholders",
+    "reply": "[a] [b] [c] [d] [e] [f] [g] [h] [i] [j] [k] [l]",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "placeholders",
+          "dimension": "format",
+          "passed": true,
+          "expected": "12",
+          "actual": "12",
+          "count": 12
+        }
+      ],
+      "format": "passed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1005",
+    "name": "multiline_placeholders",
+    "reply": "[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n[a\nb]\n",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "placeholders",
+          "dimension": "format",
+          "passed": false,
+          "expected": "12",
+          "actual": "0",
+          "count": 12
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "ifeval1001",
+    "name": "comma_text",
+    "reply": "no, this has a comma",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "failed",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "noComma",
+          "dimension": "format",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": null
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "choice_lowercase",
+    "reply": "Answer: b",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "B",
+          "actual": "B"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "choice_multiple",
+    "reply": "Answer: B\nAnswer: B",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "B"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "simple1",
+    "name": "choice_trailing",
+    "reply": "Answer: B\nextra text",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "choice",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "B"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livetriangle",
+    "name": "bold_leading_zero",
+    "reply": "**03**",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 1,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": true,
+          "expected": "3",
+          "actual": "3"
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "livetriangle",
+    "name": "bold_not_at_end",
+    "reply": "**3** is the answer",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 1,
+      "checks": [
+        {
+          "kind": "boldInteger",
+          "dimension": "answer",
+          "passed": false,
+          "expected": "3"
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "livezebra5",
+    "name": "solution_case_hyphen",
+    "reply": "<solution>Romance, Designer, Nurse, 3</solution>",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "romance",
+          "actual": "Romance",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "designer",
+          "actual": "Designer",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "nurse",
+          "actual": "Nurse",
+          "passed": true
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "3",
+          "actual": "3",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "livezebra5",
+    "name": "solution_extra_tag",
+    "reply": "<solution>romance, designer, nurse, 3</solution>\n<solution>x</solution>",
+    "expected": {
+      "version": "cockpit-strict-v1",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "romance",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "designer",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "nurse",
+          "passed": false
+        },
+        {
+          "kind": "solution",
+          "dimension": "answer",
+          "expected": "3",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "json_fields_extra",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\",\"extra\":1}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "failed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "json_fields_numeric_float",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "json_fields_fenced",
+    "reply": "```json\n{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}\n```",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-escaped-unicode",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"\\u003c\\ud83d\\ude00\\u003e\\u0026\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"<😀>&\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-escaped-controls",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"a\\b\\f\\n\\r\\t\\u0001\\\"\\\\\\/\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"a\\b\\f\\n\\r\\t\\u0001\\\"\\\\/\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-neg-zero",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":-0,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "0",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-zero-float",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":0.0,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "0",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-exp-small",
+    "reply": "{\"validSubsets\":1e-4,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "0.0001",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-huge-exp",
+    "reply": "{\"validSubsets\":1e+21,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "partial",
+      "passed": 3,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "1e+21",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "partial"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-huge-int-lossy",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":9007199254740993,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-nested-array-extra",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\",\"extra\":[[[[1]]]]}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "failed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-dup-escaped-key",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\",\"total\\u0053ubsets\":3003}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-invalid-escape",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"\\x41\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-unclosed",
+    "reply": "{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "unavailable"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-empty-object",
+    "reply": "{}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "invalid",
+      "passed": 0,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "passed": false
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "passed": false
+        }
+      ],
+      "format": "failed",
+      "answer": "failed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-bom",
+    "reply": "﻿{\"validSubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  },
+  {
+    "case_id": "cockpitMathExactV1",
+    "name": "edge-escaped-key-correct",
+    "reply": "{\"valid\\u0053ubsets\":850,\"totalSubsets\":3003,\"probability\":\"850/3003\",\"conditionalProbability\":\"85/217\"}",
+    "expected": {
+      "version": "cockpit-exact-v2",
+      "status": "passed",
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "validSubsets",
+          "expected": "850",
+          "actual": "850",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "totalSubsets",
+          "expected": "3003",
+          "actual": "3003",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "probability",
+          "expected": "\"850/3003\"",
+          "actual": "\"850/3003\"",
+          "passed": true
+        },
+        {
+          "kind": "jsonFields",
+          "dimension": "answer",
+          "field": "conditionalProbability",
+          "expected": "\"85/217\"",
+          "actual": "\"85/217\"",
+          "passed": true
+        }
+      ],
+      "format": "passed",
+      "answer": "passed"
+    }
+  }
+]

@@ -456,6 +456,37 @@ export function useLogs() {
         let controller: AbortController | null = null;
         let retryTimer: number | null = null;
         let retryAttempt = 0;
+        // SSE 快照/增量可能连续到达(重连会一次性重放全部在途记录), 按 80ms 合并提交,
+        // 避免每个事件都触发整页重渲染。
+        let pendingSnapshots = new Map<number, RelayLogOverview>();
+        let flushTimer: number | null = null;
+
+        const clearPending = () => {
+            pendingSnapshots = new Map();
+            if (flushTimer !== null) {
+                window.clearTimeout(flushTimer);
+                flushTimer = null;
+            }
+        };
+
+        const flushSnapshots = () => {
+            flushTimer = null;
+            if (cancelled || pendingSnapshots.size === 0) return;
+            const batch = pendingSnapshots;
+            pendingSnapshots = new Map();
+            setLiveMap((current) => {
+                const map = new Map(current);
+                for (const [id, snapshot] of batch) map.set(id, snapshot);
+                return map;
+            });
+        };
+
+        const queueSnapshot = (snapshot: RelayLogOverview) => {
+            pendingSnapshots.set(snapshot.id, snapshot);
+            if (flushTimer === null) {
+                flushTimer = window.setTimeout(flushSnapshots, 80);
+            }
+        };
 
         const scheduleReconnect = () => {
             if (cancelled) return;
@@ -487,6 +518,7 @@ export function useLogs() {
                 if (!response.body) throw new Error('Log stream unavailable');
                 if (cancelled) return;
                 // 每次(重)连后服务端会先重放全量在途快照, 旧本地状态作废以避免残留幽灵记录。
+                clearPending();
                 setLiveMap(new Map());
                 setIsConnected(true);
                 setIsLoading(false);
@@ -500,11 +532,7 @@ export function useLogs() {
                         const next = JSON.parse(event.data) as RelayLogOverview;
                         if (typeof next?.id !== 'number') continue;
                         const snapshot: RelayLogOverview = { ...next, received_at: Date.now() };
-                        setLiveMap((current) => {
-                            const map = new Map(current);
-                            map.set(snapshot.id, snapshot);
-                            return map;
-                        });
+                        queueSnapshot(snapshot);
                     } catch {
                         setError(new Error('Invalid log update'));
                     }
@@ -524,6 +552,7 @@ export function useLogs() {
 
         return () => {
             cancelled = true;
+            clearPending();
             if (retryTimer !== null) window.clearTimeout(retryTimer);
             controller?.abort();
             setIsConnected(false);

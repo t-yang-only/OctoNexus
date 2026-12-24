@@ -42,6 +42,7 @@
   "navbar": {
     "home": "主頁",
     "status": "渠道監控",
+    "account-test": "帳號測智",
     "monitor": "監控",
     "channel": "供應源",
     "group": "分組",
@@ -422,6 +423,44 @@
       "placeholder": "請輸入過濾表達式",
       "hint": "渠道獲取模型時與渠道自身的過濾表達式同時生效（AND），留空不過濾"
     },
+    "searchApi": {
+      "title": "聯網搜尋",
+      "description": "統一搜尋 API（Tavily）：為模型請求提供搜尋能力，並強制替換模型自帶搜尋 API。",
+      "enabled": {
+        "label": "啟用統一搜尋",
+        "hint": "關閉後 /v1/search 不可用，模型原生搜尋請求也不再被替換"
+      },
+      "forceReplace": {
+        "label": "強制替換模型搜尋",
+        "hint": "識別到 web_search / web_search_options 時改用統一搜尋 API 執行，多輪搜尋後返回最終回答"
+      },
+      "keys": {
+        "label": "Tavily API Keys",
+        "placeholder": "tvly-xxxx,tvly-yyyy",
+        "hint": "多個 Key 用逗號或換行分隔，按請求輪詢並在失敗時自動切換到下一個 Key；留空則從環境變數 TAVILY_API_KEYS 讀取",
+        "save": "儲存 Key",
+        "saving": "儲存中..."
+      },
+      "baseUrl": {
+        "label": "搜尋 API 位址",
+        "hint": "預設使用 Tavily Search 端點",
+        "invalid": "請輸入 http:// 或 https:// 開頭的位址"
+      },
+      "maxResults": {
+        "label": "預設結果數",
+        "hint": "1-20，模型未指定時使用"
+      },
+      "maxRounds": {
+        "label": "最大搜尋輪次",
+        "hint": "1-12，防止模型無限呼叫搜尋"
+      },
+      "endpoint": {
+        "label": "統一搜尋介面"
+      },
+      "numberInvalid": "請輸入 {min}-{max} 之間的整數",
+      "saved": "已儲存",
+      "saveFailed": "儲存失敗"
+    },
     "saved": "已儲存",
     "data": {
       "title": "資料管理"
@@ -512,6 +551,17 @@
       "neverUpdated": "從未更新",
       "updateSuccess": "價格更新成功",
       "updateFailed": "價格更新失敗",
+      "sourcesHint": "價格自動從 models.dev / LiteLLM / OpenRouter 取得，並正規化模型名稱中的日期、預覽等後綴",
+      "clear": {
+        "label": "清空全部價格",
+        "description": "清空目前所有模型價格記錄\n可透過重建價格資料重新匹配",
+        "button": "清空",
+        "cancel": "取消",
+        "confirm": "確認清空",
+        "clearing": "清空中...",
+        "success": "已清空 {count} 筆模型價格",
+        "failed": "清空模型價格失敗"
+      },
       "rebuild": {
         "label": "重建價格資料",
         "description": "重新匹配並清理模型價格\n會重置手動設定的價格",
@@ -1855,6 +1905,301 @@
       "confirmDeleteTitle": "刪除訂閱",
       "confirmDeleteDesc": "確定刪除「{name}」？",
       "confirmDeleteReferenced": "「{name}」正被 {channels} 個渠道與 {keys} 個 Key 使用，確定刪除？"
+    }
+  },
+  "accountTest": {
+    "header": {
+      "fingerprintSetup": "模型指紋測試",
+      "capabilitySetup": "能力評測",
+      "history": "測試記錄"
+    },
+    "actions": {
+      "cancel": "取消測試",
+      "newTest": "新建測試",
+      "history": "測試記錄"
+    },
+    "mode": {
+      "capability": "能力測智",
+      "fingerprint": "模型指紋"
+    },
+    "description": {
+      "fingerprint": "基於 Dubias 三輪隨機數字輸出偏好識別底層模型。支援在同一批次中混合對比多個渠道與憑據。",
+      "capability": "同題並行評測所選帳號。涵蓋 Cockpit Tools 完整固定題庫（IFEval、SimpleBench、LiveBench、Cockpit 原創）及人工對比題，本地嚴格判分並聚合為帳號/模型能力判定（非官方榜單）。"
+    },
+    "reference": {
+      "title": "Dubias 參考庫",
+      "loading": "正在讀取參考庫狀態…",
+      "ready": "{models} 個參考模型 · 更新於 {date}",
+      "missing": "尚未下載（約 7.5 MB，首次執行自動下載）",
+      "stale": "可檢查更新",
+      "refresh": "檢查更新",
+      "download": "下載參考庫",
+      "downloadFailed": "參考庫下載失敗",
+      "refreshWarning": "檢查更新完成，但存在警告",
+      "refreshed": "參考庫已是最新版本"
+    },
+    "form": {
+      "model": "模型",
+      "modelPlaceholder": "選擇測試模型",
+      "loadingModels": "載入模型…",
+      "effort": "思考強度",
+      "concurrency": "並發數"
+    },
+    "effort": {
+      "default": "預設（不發送）",
+      "minimal": "極低 (minimal)",
+      "low": "低 (low)",
+      "medium": "中 (medium)",
+      "high": "高 (high)",
+      "xhigh": "超高 (xhigh)",
+      "none": "關閉思考 (none)"
+    },
+    "accounts": {
+      "title": "測試帳號",
+      "hint": "同一批次內按並發數並行測試。",
+      "searchPlaceholder": "搜尋渠道或憑據",
+      "clearSearch": "清除搜尋",
+      "selectAll": "全選",
+      "unselectAll": "取消全選",
+      "loading": "正在載入渠道憑據…",
+      "empty": "目前模型下沒有可測試的渠道憑據",
+      "noModel": "請先選擇測試模型",
+      "unavailable": "不可用"
+    },
+    "start": {
+      "fingerprint": "開始指紋測試",
+      "capability": "開始能力評測",
+      "summaryFingerprint": "已選 {count} 個帳號 · 每帳號 3 輪隨機挑戰",
+      "summaryCapability": "已選 {accounts} 個帳號 · {cases} 道題 · 共 {requests} 次請求"
+    },
+    "results": {
+      "titleFingerprint": "模型指紋結果",
+      "titleCapability": "能力評測結果",
+      "progress": "正在測試 {done}/{total}",
+      "summary": "共 {total} 個帳號 · 完成 {completed} · 失敗 {failed}",
+      "matched": "匹配 {count}",
+      "failedCount": "失敗 {count}",
+      "cancelledCount": "取消 {count}",
+      "capabilityHint": "固定題庫按 Cockpit Tools 嚴格規則本地判分，格式與答案分別統計；綜合判定僅供參考，不等同官方榜單。",
+      "avgScore": "平均分 {score}"
+    },
+    "card": {
+      "requested": "請求模型",
+      "returned": "回傳模型",
+      "status": {
+        "queued": "排隊中",
+        "running": "測試中",
+        "completed": "已完成",
+        "failed": "失敗",
+        "cancelled": "已取消"
+      },
+      "runningHint": "正在並行發送 3 輪隨機數字挑戰，完成後自動分析模型指紋。",
+      "queuedHint": "等待並發槽位空閒後開始。",
+      "failed": "測試失敗",
+      "cancelled": "已取消",
+      "retry": "重測",
+      "prediction": "預測模型",
+      "family": "所屬家族：{family}",
+      "candidates": "候選模型",
+      "showAll": "展開全部 {count} 個",
+      "showLess": "收起",
+      "probUnavailable": "機率不可用",
+      "probabilityHint": "參考庫內閉集相對機率",
+      "probabilityUnavailableHint": "未獲得參考庫校準機率",
+      "sequencePassed": "序列通過",
+      "notModelHint": "輸出序列不像模型採樣，無法判定底層模型。",
+      "unscorableHint": "有效樣本不足，無法評分。",
+      "referenceMeta": "Dubias 參考庫：{count} 個模型 · 更新於 {date}",
+      "verdict": {
+        "neutral": "待判定",
+        "match": "匹配",
+        "same_family": "同家族",
+        "mismatch": "不匹配",
+        "low_confidence": "低置信度",
+        "unlisted": "未收錄",
+        "not_model": "非模型輸出",
+        "unscorable": "無法評分"
+      },
+      "warning": {
+        "response_model_changed": "回傳模型不一致",
+        "claimed_model_unlisted": "請求模型未收錄",
+        "partial_samples": "樣本不完整",
+        "calibration_unavailable": "校準不可用",
+        "sequence_rejected": "序列未通過",
+        "low_confidence": "置信度低於 75%"
+      },
+      "metrics": {
+        "duration": "總耗時",
+        "ttft": "首字延遲",
+        "samples": "有效樣本",
+        "speed": "生成速度"
+      },
+      "samples": {
+        "title": "採樣詳情",
+        "completed": "{completed}/{total} 完成",
+        "challenge": "第 {index} 輪",
+        "accepted": "{accepted}/{expected} 個數字",
+        "detail": "查看提示詞與原始回覆",
+        "prompt": "提示詞",
+        "rawReply": "原始回覆",
+        "status": {
+          "queued": "排隊中",
+          "running": "採樣中",
+          "completed": "已完成",
+          "failed": "失敗",
+          "cancelled": "已取消"
+        }
+      }
+    },
+    "capability": {
+      "ok": "可用",
+      "failed": "失敗",
+      "latency": "延遲",
+      "statusCode": "狀態碼",
+      "protocol": "協議",
+      "checkedAt": "探測時間",
+      "catalogTitle": "能力評測題庫",
+      "catalogHint": "按分類選擇題目；預設選中 Cockpit Tools 可選套件（8 題），可切換完整題庫（16 題）或人工對比題。格式與答案分別判分，聚合為帳號/模型能力判定，不等同官方榜單。",
+      "selectedCount": "已選 {selected}/{total} 題",
+      "presetDefault": "Cockpit 必測 (8)",
+      "presetFull": "完整題庫 (16)",
+      "presetClear": "清空",
+      "catalogLoading": "正在載入能力題庫…",
+      "catalogUnavailable": "能力題庫暫不可用",
+      "suiteHint": "勾選本類題目，或單獨選擇需要的測試題。",
+      "selectSuite": "全選本類",
+      "clearSuite": "取消本類",
+      "legacy": "歷史題目",
+      "manualBadge": "人工對比",
+      "showDetails": "查看題目與評分規則",
+      "promptLabel": "提示詞",
+      "referenceLabel": "參考解法",
+      "customPlaceholder": "輸入自訂題目，將與其他帳號同題對比並人工評估…",
+      "customRequired": "已選自訂題，請填寫題目內容。",
+      "candyReference": "21 顆：先取 12 顆五角星，再取 9 顆圓形。五角星必含蘋果和桃子，圓形必含蘋果或桃子。20 顆不能保證。可選形狀、不可選口味。",
+      "runningHint": "正在按所選題庫並發請求上游模型，完成後自動本地判分並聚合。",
+      "suites": {
+        "IFEval": "IFEval",
+        "SimpleBench": "SimpleBench",
+        "LiveBench": "LiveBench",
+        "Cockpit": "Cockpit 原創",
+        "Manual": "人工對比"
+      },
+      "cases": {
+        "ifeval1075": "JSON 輸出",
+        "ifeval102": "列表約束",
+        "ifeval1005": "佔位符",
+        "ifeval1001": "禁用逗號",
+        "simple1": "常識·冰塊融化",
+        "simple2": "常識·運動時序",
+        "simple4": "邏輯·說謊者",
+        "simple8": "推理·數量守恆",
+        "livezebra2": "斑馬謎題·2人",
+        "livezebra5": "斑馬謎題·5人",
+        "livetriangle": "三角形切割",
+        "livesquare": "正方形切割",
+        "cockpitMathExactV1": "數學·精確機率",
+        "cockpitCodeTraceV1": "程式·邊界追蹤",
+        "cockpitContextLedgerV1": "長文·事件帳本",
+        "cockpitMultiStepV1": "推理·依賴規劃",
+        "animation": "鵜鶘動畫",
+        "candy": "糖果推理",
+        "custom": "自訂"
+      },
+      "gradeRules": {
+        "jsonFields": "精確 JSON 答案",
+        "json": "有效 JSON",
+        "noComma": "無英文逗號",
+        "bullets": "恰好 {count} 項列表",
+        "placeholders": "至少 {count} 個佔位符",
+        "choice": "最終選項",
+        "boldInteger": "最終加粗整數",
+        "solution": "逐項答案"
+      },
+      "grading": {
+        "formatPassed": "格式符合",
+        "formatFailed": "格式不符",
+        "answerPassed": "答案正確",
+        "answerPartial": "答案部分正確",
+        "answerFailed": "答案不符",
+        "answerUnavailable": "答案未判定",
+        "formatOnly": "僅檢查格式，內容需人工評估。",
+        "answerScope": "僅核對最終答案，不自動驗證推理過程；程式題核對執行結果，不執行生成程式碼。",
+        "checkPassed": "符合",
+        "checkFailed": "不符",
+        "passed": "通過",
+        "failed": "未通過",
+        "partial": "部分通過",
+        "invalid": "格式不符",
+        "tooLong": "回覆過長，未判分",
+        "manual": "人工對比",
+        "expected": "參考：{value}",
+        "actual": "實際：{value}"
+      },
+      "verdict": {
+        "excellent": "優秀",
+        "good": "良好",
+        "average": "一般",
+        "weak": "較弱",
+        "poor": "較差",
+        "manual_only": "人工題",
+        "unavailable": "不可用",
+        "neutral": "待判定"
+      },
+      "card": {
+        "aggregate": "綜合判定",
+        "checks": "{passed}/{total} 項",
+        "completed": "完成 {completed}/{total} 題",
+        "passedCases": "通過 {count} 題",
+        "partialCases": "部分通過 {count} 題",
+        "failedCases": "未達標 {count} 題",
+        "manualCases": "人工題 {count} 道",
+        "format": "格式",
+        "answer": "答案",
+        "categories": "分類結果",
+        "casesTitle": "題目明細",
+        "expandAllChecks": "展開全部判分",
+        "collapseChecks": "收起判分",
+        "moreChecks": "還有 {count} 項判分，展開查看全部",
+        "manualHint": "本題為人工對比題，不計入自動判定，請人工評估回覆品質。",
+        "reply": "原始回覆",
+        "noReply": "無回覆內容",
+        "previewHtml": "預覽 HTML",
+        "downloadHtml": "下載 HTML",
+        "previewHint": "在隔離沙箱中渲染，無法存取父頁面或本機儲存。",
+        "prompt": "題目",
+        "reference": "參考",
+        "responseModel": "回傳模型：{model}",
+        "usage": "{input} 輸入 / {output} 輸出 tokens",
+        "noScore": "未產生判分結果",
+        "failed": "請求失敗"
+      },
+      "history": {
+        "title": "能力評測記錄",
+        "description": "儲存最近 30 個能力評測批次，可回看各分類與逐題判分。",
+        "items": "{count} 個帳號",
+        "cases": "{count} 道題",
+        "empty": "完成一次能力評測後會顯示在這裡。"
+      },
+      "licenseLabel": "授權與署名"
+    },
+    "history": {
+      "title": "測試記錄",
+      "description": "儲存最近 30 個指紋測試批次，可隨時回看結果。",
+      "loading": "正在載入測試記錄…",
+      "emptyTitle": "暫無測試記錄",
+      "empty": "完成一次模型指紋測試後會顯示在這裡。",
+      "items": "{count} 個帳號",
+      "effort": "思考強度：{effort}",
+      "view": "查看結果",
+      "delete": "刪除記錄",
+      "deleteFailed": "刪除測試記錄失敗",
+      "clear": "清空記錄",
+      "clearConfirm": "確定清空全部測試記錄？此操作不可復原。",
+      "clearFailed": "清空測試記錄失敗",
+      "cleared": "測試記錄已清空",
+      "tabFingerprint": "模型指紋記錄",
+      "tabCapability": "能力評測記錄"
     }
   }
 }
