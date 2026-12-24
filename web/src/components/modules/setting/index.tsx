@@ -8,6 +8,7 @@ import { SettingInfo } from './Info';
 import { SettingLog } from './Log';
 import { SettingBackup } from './Backup';
 import { SettingSyncTasks } from './SyncTasks';
+import { SettingSearch } from './Search';
 
 // Setting 渲染设置页面正文。
 export function Setting() {
@@ -18,6 +19,7 @@ export function Setting() {
                 <SettingAppearance />
                 <SettingAccount />
                 <SettingSystem />
+                <SettingSearch />
                 <SettingRoutePolicy />
                 <SettingLog />
                 <SettingSyncTasks />

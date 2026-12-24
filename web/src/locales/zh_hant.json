@@ -423,6 +423,44 @@
       "placeholder": "請輸入過濾表達式",
       "hint": "渠道獲取模型時與渠道自身的過濾表達式同時生效（AND），留空不過濾"
     },
+    "searchApi": {
+      "title": "聯網搜尋",
+      "description": "統一搜尋 API（Tavily）：為模型請求提供搜尋能力，並強制替換模型自帶搜尋 API。",
+      "enabled": {
+        "label": "啟用統一搜尋",
+        "hint": "關閉後 /v1/search 不可用，模型原生搜尋請求也不再被替換"
+      },
+      "forceReplace": {
+        "label": "強制替換模型搜尋",
+        "hint": "識別到 web_search / web_search_options 時改用統一搜尋 API 執行，多輪搜尋後返回最終回答"
+      },
+      "keys": {
+        "label": "Tavily API Keys",
+        "placeholder": "tvly-xxxx,tvly-yyyy",
+        "hint": "多個 Key 用逗號或換行分隔，按請求輪詢並在失敗時自動切換到下一個 Key；留空則從環境變數 TAVILY_API_KEYS 讀取",
+        "save": "儲存 Key",
+        "saving": "儲存中..."
+      },
+      "baseUrl": {
+        "label": "搜尋 API 位址",
+        "hint": "預設使用 Tavily Search 端點",
+        "invalid": "請輸入 http:// 或 https:// 開頭的位址"
+      },
+      "maxResults": {
+        "label": "預設結果數",
+        "hint": "1-20，模型未指定時使用"
+      },
+      "maxRounds": {
+        "label": "最大搜尋輪次",
+        "hint": "1-12，防止模型無限呼叫搜尋"
+      },
+      "endpoint": {
+        "label": "統一搜尋介面"
+      },
+      "numberInvalid": "請輸入 {min}-{max} 之間的整數",
+      "saved": "已儲存",
+      "saveFailed": "儲存失敗"
+    },
     "saved": "已儲存",
     "data": {
       "title": "資料管理"

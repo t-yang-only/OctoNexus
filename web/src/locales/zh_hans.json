@@ -423,6 +423,44 @@
       "placeholder": "请输入过滤表达式",
       "hint": "渠道获取模型时与渠道自身的过滤表达式同时生效（AND），留空不过滤"
     },
+    "searchApi": {
+      "title": "联网搜索",
+      "description": "统一搜索 API（Tavily）：为模型请求提供搜索能力，并强制替换模型自带搜索 API。",
+      "enabled": {
+        "label": "启用统一搜索",
+        "hint": "关闭后 /v1/search 不可用，模型原生搜索请求也不再被替换"
+      },
+      "forceReplace": {
+        "label": "强制替换模型搜索",
+        "hint": "识别到 web_search / web_search_options 时改用统一搜索 API 执行，多轮搜索后返回最终回答"
+      },
+      "keys": {
+        "label": "Tavily API Keys",
+        "placeholder": "tvly-xxxx,tvly-yyyy",
+        "hint": "多个 Key 用逗号或换行分隔，按请求轮询并在失败时自动切换到下一个 Key；留空则从环境变量 TAVILY_API_KEYS 读取",
+        "save": "保存 Key",
+        "saving": "保存中..."
+      },
+      "baseUrl": {
+        "label": "搜索 API 地址",
+        "hint": "默认使用 Tavily Search 端点",
+        "invalid": "请输入 http:// 或 https:// 开头的地址"
+      },
+      "maxResults": {
+        "label": "默认结果数",
+        "hint": "1-20，模型未指定时使用"
+      },
+      "maxRounds": {
+        "label": "最大搜索轮次",
+        "hint": "1-12，防止模型无限调用搜索"
+      },
+      "endpoint": {
+        "label": "统一搜索接口"
+      },
+      "numberInvalid": "请输入 {min}-{max} 之间的整数",
+      "saved": "已保存",
+      "saveFailed": "保存失败"
+    },
     "saved": "已保存",
     "data": {
       "title": "数据管理"

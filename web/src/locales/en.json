@@ -423,6 +423,44 @@
       "placeholder": "Enter filter regex",
       "hint": "Applied along with the channel's own filter when fetching models (AND); empty means no filter"
     },
+    "searchApi": {
+      "title": "Web Search",
+      "description": "Unified search API (Tavily): gives model requests web search and replaces native model search APIs.",
+      "enabled": {
+        "label": "Enable unified search",
+        "hint": "When off, /v1/search is unavailable and native model search requests are left untouched"
+      },
+      "forceReplace": {
+        "label": "Force replace model search",
+        "hint": "Rewrite web_search / web_search_options into the unified search tool, run search rounds, then return the final answer"
+      },
+      "keys": {
+        "label": "Tavily API Keys",
+        "placeholder": "tvly-xxxx,tvly-yyyy",
+        "hint": "Separate multiple keys with commas or newlines; requests rotate across keys and fail over automatically. Leave blank to read TAVILY_API_KEYS from the environment",
+        "save": "Save keys",
+        "saving": "Saving..."
+      },
+      "baseUrl": {
+        "label": "Search API URL",
+        "hint": "Defaults to the Tavily Search endpoint",
+        "invalid": "Enter a URL starting with http:// or https://"
+      },
+      "maxResults": {
+        "label": "Default results",
+        "hint": "1-20, used when the model does not specify a count"
+      },
+      "maxRounds": {
+        "label": "Max search rounds",
+        "hint": "1-12, prevents endless search loops"
+      },
+      "endpoint": {
+        "label": "Unified search endpoint"
+      },
+      "numberInvalid": "Enter an integer between {min} and {max}",
+      "saved": "Saved",
+      "saveFailed": "Save failed"
+    },
     "saved": "Saved",
     "data": {
       "title": "Data Management"
