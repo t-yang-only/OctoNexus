@@ -59,8 +59,8 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         .layer(auth.clone());
     let apikey_user = Router::new()
         .route("/stats", get(handlers::apikey::stats))
-        .route("/login", get(handlers::apikey::login_api_key))
         .layer(api_key_auth.clone());
+    let apikey_login = Router::new().route("/login", get(handlers::apikey::login_api_key));
 
     // --- /api/v1/channel ---
     let channel_json = Router::new()
@@ -273,7 +273,7 @@ pub fn build_app(state: Arc<AppState>) -> Router {
 
     let api = Router::new()
         .nest("/api/v1/user", user_public.merge(user_auth))
-        .nest("/api/v1/apikey", apikey_admin.merge(apikey_user))
+        .nest("/api/v1/apikey", apikey_admin.merge(apikey_user).merge(apikey_login))
         .nest("/api/v1/channel", channel_json.merge(channel_balance))
         .nest("/api/v1/group/auto-group", group_auto)
         .nest("/api/v1/group", group_routes)

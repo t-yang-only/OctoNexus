@@ -1,4 +1,4 @@
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
@@ -68,6 +68,15 @@ pub fn invalid_param() -> Response {
 
 pub fn unauthorized(message: impl Into<String>) -> Response {
     error(401, message)
+}
+
+pub fn too_many_requests(message: impl Into<String>, retry_after_secs: u64) -> Response {
+    let mut res = error(429, message);
+    let secs = retry_after_secs.max(1);
+    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+        res.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    res
 }
 
 pub fn internal(message: impl Into<String>) -> Response {

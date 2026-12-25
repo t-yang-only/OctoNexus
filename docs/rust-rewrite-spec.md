@@ -160,6 +160,26 @@ Pool: max 100 connections, max idle 10, lifetime 1h, idle timeout 10min (sqlx po
 - `octonexus version` (built-at, rust version, commit, version)
 Banner on start (ASCII optional, preserve version string `v0.13.13`).
 
+### 4.5 Login Anti-Bruteforce Guard (`src/login_guard.rs`)
+Protects `POST /api/v1/user/login`, `GET /api/v1/apikey/login`, and `POST /api/v1/user/change-password` with bounded in-memory failure tracking (paired with reverse-proxy/nginx rate limiting, avoiding SQLite write-amplification and schema divergence):
+
+- **Buckets**:
+  1. Per `(scope, SHA-256(normalized_account_or_key), client_ip)` with progressive exponential lockout (`base * 2^(strikes - 1)`, capped at `max_lockout`); cleared on successful auth.
+  2. Aggregate per `client_ip` bucket across all three auth endpoints to stop multi-account / multi-key spraying.
+- **Response**: HTTP `429 Too Many Requests` + `Retry-After` header + `{"code":429,"message":"Too many failed authentication attempts. Please try again later."}`. Active lockouts reject requests before credential verification (including valid credentials).
+- **Safe client IP extraction**: `X-Real-IP` and rightmost untrusted `X-Forwarded-For` are honored **only** when the direct TCP peer matches `OCTOPUS_AUTH_TRUSTED_PROXIES` (default loopback `127.0.0.1/32,::1/128`); untrusted peers cannot spoof proxy headers.
+- **Secret hygiene & bounded memory**: Raw usernames, passwords, and API keys are never stored in guard maps or logs (SHA-256 digests only). Each map is capped at `OCTOPUS_AUTH_MAX_TRACKED_ENTRIES` with expiration pruning and unlocked-first eviction.
+- **Environment overrides**:
+  - `OCTOPUS_AUTH_LOCKOUT_ENABLED` (default `true`)
+  - `OCTOPUS_AUTH_MAX_FAILURES` (default `5`)
+  - `OCTOPUS_AUTH_FAILURE_WINDOW_SECS` (default `600`)
+  - `OCTOPUS_AUTH_BASE_LOCKOUT_SECS` (default `30`)
+  - `OCTOPUS_AUTH_MAX_LOCKOUT_SECS` (default `900`)
+  - `OCTOPUS_AUTH_IP_MAX_FAILURES` (default `20`)
+  - `OCTOPUS_AUTH_IP_BASE_LOCKOUT_SECS` (default `60`)
+  - `OCTOPUS_AUTH_MAX_TRACKED_ENTRIES` (default `10000`, min `16`)
+  - `OCTOPUS_AUTH_TRUSTED_PROXIES` (default `127.0.0.1/32,::1/128`; `none` disables proxy header trust)
+
 ---
 
 ## 5. Database Contract

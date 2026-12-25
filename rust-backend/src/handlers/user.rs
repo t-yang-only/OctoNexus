@@ -1,12 +1,14 @@
 use axum::extract::State;
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::auth;
-use crate::error::{AppError, ERR_DATABASE, ERR_INTERNAL_SERVER};
+use crate::error::{AppError, ERR_DATABASE, ERR_INTERNAL_SERVER, ERR_TOO_MANY_REQUESTS, ERR_UNAUTHORIZED};
+use crate::login_guard::{self, AuthScope, PeerAddr};
+use crate::op::user::ChangePasswordError;
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -21,14 +23,36 @@ pub struct LoginRequest {
 
 pub async fn login(
     State(state): State<std::sync::Arc<AppState>>,
+    headers: HeaderMap,
+    PeerAddr(peer): PeerAddr,
     body: Result<Json<LoginRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let Ok(Json(req)) = body else {
         return crate::resp::invalid_json();
     };
-    if !crate::op::user::verify(&state, &req.username, &req.password) {
-        return crate::resp::unauthorized(crate::error::ERR_UNAUTHORIZED);
+    let client_ip = state.login_guard.extract_client_ip(&headers, peer);
+    let account_digest = login_guard::digest_username(&req.username);
+    if let Some(lock) = state
+        .login_guard
+        .check(AuthScope::UserLogin, &account_digest, &client_ip)
+    {
+        return crate::resp::too_many_requests(ERR_TOO_MANY_REQUESTS, lock.retry_after_secs);
     }
+
+    if !crate::op::user::verify(&state, &req.username, &req.password) {
+        if let Some(lock) = state
+            .login_guard
+            .record_failure(AuthScope::UserLogin, &account_digest, &client_ip)
+        {
+            return crate::resp::too_many_requests(ERR_TOO_MANY_REQUESTS, lock.retry_after_secs);
+        }
+        return crate::resp::unauthorized(ERR_UNAUTHORIZED);
+    }
+
+    state
+        .login_guard
+        .record_success(AuthScope::UserLogin, &account_digest, &client_ip);
+
     match auth::generate_jwt(req.expire, &state.jwt_secret) {
         Ok((token, max_age)) => {
             let cookie = format!("auth={token}; Path=/; Max-Age={max_age}");
@@ -52,14 +76,47 @@ pub struct ChangePasswordRequest {
 
 pub async fn change_password(
     State(state): State<std::sync::Arc<AppState>>,
+    headers: HeaderMap,
+    PeerAddr(peer): PeerAddr,
     body: Result<Json<ChangePasswordRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let Ok(Json(req)) = body else {
         return crate::resp::invalid_json();
     };
+    let client_ip = state.login_guard.extract_client_ip(&headers, peer);
+    let current_username = crate::op::user::get(&state)
+        .map(|u| u.username)
+        .unwrap_or_default();
+    let account_digest = login_guard::digest_username(&current_username);
+
+    if let Some(lock) = state
+        .login_guard
+        .check(AuthScope::ChangePassword, &account_digest, &client_ip)
+    {
+        return crate::resp::too_many_requests(ERR_TOO_MANY_REQUESTS, lock.retry_after_secs);
+    }
+
     match crate::op::user::change_password(&state, &req.old_password, &req.new_password).await {
-        Ok(()) => crate::resp::success("password changed successfully"),
-        Err(_) => crate::resp::error(500, ERR_DATABASE),
+        Ok(()) => {
+            state
+                .login_guard
+                .record_success(AuthScope::ChangePassword, &account_digest, &client_ip);
+            crate::resp::success("password changed successfully")
+        }
+        Err(ChangePasswordError::InvalidOldPassword) => {
+            if let Some(lock) = state.login_guard.record_failure(
+                AuthScope::ChangePassword,
+                &account_digest,
+                &client_ip,
+            ) {
+                return crate::resp::too_many_requests(
+                    ERR_TOO_MANY_REQUESTS,
+                    lock.retry_after_secs,
+                );
+            }
+            crate::resp::error(500, ERR_DATABASE)
+        }
+        Err(ChangePasswordError::Internal(_)) => crate::resp::error(500, ERR_DATABASE),
     }
 }
 

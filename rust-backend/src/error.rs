@@ -11,6 +11,8 @@ pub const ERR_RESOURCE_NOT_FOUND: &str = "Resource not found";
 pub const ERR_INTERNAL_SERVER: &str = "An unexpected error occurred";
 pub const ERR_DATABASE: &str = "Database operation failed";
 pub const ERR_UNAUTHORIZED: &str = "Authentication failed";
+pub const ERR_TOO_MANY_REQUESTS: &str =
+    "Too many failed authentication attempts. Please try again later.";
 
 /// Application error used across handlers and operations.
 #[derive(Debug, Clone)]
