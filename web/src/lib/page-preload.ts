@@ -4,9 +4,9 @@ import type { Page } from '@/stores/app';
 export const pageImports = {
     home: () => import('@/components/modules/home'),
     status: () => import('@/components/modules/status'),
-    'account-test': () => import('@/components/modules/account-test'),
     monitor: () => import('@/components/modules/monitor'),
     channel: () => import('@/components/modules/channel'),
+    search: () => import('@/components/modules/search'),
     group: () => import('@/components/modules/group'),
     model: () => import('@/components/modules/model'),
     log: () => import('@/components/modules/log'),

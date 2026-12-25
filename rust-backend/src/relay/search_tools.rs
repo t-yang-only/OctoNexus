@@ -31,185 +31,329 @@ fn tool_parameters() -> Value {
                 "minimum": 1,
                 "maximum": 10,
                 "description": "Optional maximum number of results to return."
+            },
+            "include_domains": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional domains to restrict results to."
+            },
+            "exclude_domains": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional domains to exclude from results."
+            },
+            "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365,
+                "description": "Optional recency window in days."
             }
         },
         "required": ["query"]
     })
 }
 
-fn is_native_search_type(ty: &str) -> bool {
-    let lower = ty.trim().to_ascii_lowercase();
-    lower == "web_search"
-        || lower.starts_with("web_search_")
-        || lower == "web_search_preview"
-        || lower.starts_with("web_search_preview_")
-        || lower == "google_search"
-        || lower == "google_search_retrieval"
+/// Normalize a tool name for loose matching: lowercase, strip common namespace
+/// prefixes and treat separators (`.`, `-`, spaces, `/`) as `_`.
+pub fn normalize_tool_name(name: &str) -> String {
+    let lower = name.trim().to_ascii_lowercase();
+    let stripped = lower
+        .strip_prefix("functions.")
+        .or_else(|| lower.strip_prefix("tools."))
+        .or_else(|| lower.strip_prefix("tool."))
+        .unwrap_or(&lower);
+    let mut out = String::new();
+    let mut pending_sep = false;
+    for ch in stripped.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if pending_sep && !out.is_empty() {
+                out.push('_');
+            }
+            pending_sep = false;
+            out.push(ch);
+        } else {
+            pending_sep = true;
+        }
+    }
+    out
 }
 
-fn is_web_search_function_tool(tool: &Value) -> bool {
-    tool.get("name").and_then(Value::as_str) == Some(WEB_SEARCH_TOOL_NAME)
-        || tool
-            .pointer("/function/name")
-            .and_then(Value::as_str)
-            == Some(WEB_SEARCH_TOOL_NAME)
+/// True when a tool/call name looks like a web-search tool (built-in aliases or
+/// the user-configurable `search_api_tool_aliases` list).
+pub fn is_search_tool_name(name: &str, aliases: &[String]) -> bool {
+    let normalized = normalize_tool_name(name);
+    if normalized.is_empty() {
+        return false;
+    }
+    if normalized == "websearch"
+        || normalized.starts_with("web_search")
+        || normalized.starts_with("google_search")
+    {
+        return true;
+    }
+    aliases
+        .iter()
+        .any(|alias| normalize_tool_name(alias) == normalized)
+}
+
+fn is_native_search_type(ty: &str) -> bool {
+    let normalized = normalize_tool_name(ty);
+    normalized == "websearch"
+        || normalized.starts_with("web_search")
+        || normalized.starts_with("google_search")
+}
+
+fn is_search_tool_object(tool: &Value, aliases: &[String]) -> bool {
+    let ty = tool.get("type").and_then(Value::as_str).unwrap_or("");
+    if is_native_search_type(ty) {
+        return true;
+    }
+    for key in [
+        "google_search",
+        "google_search_retrieval",
+        "googleSearch",
+        "googleSearchRetrieval",
+        "web_search",
+        "web_search_preview",
+    ] {
+        if tool.get(key).is_some() {
+            return true;
+        }
+    }
+    let name = tool
+        .get("name")
+        .or_else(|| tool.pointer("/function/name"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    !name.is_empty() && is_search_tool_name(name, aliases)
+}
+
+fn take_tools(obj: &mut Map<String, Value>) -> Vec<Value> {
+    match obj.remove("tools") {
+        Some(Value::Array(tools)) => tools,
+        Some(value @ Value::Object(_)) => vec![value],
+        _ => Vec::new(),
+    }
+}
+
+fn extra_body_has_search_option(obj: &Map<String, Value>) -> bool {
+    obj.get("extra_body")
+        .and_then(Value::as_object)
+        .and_then(|extra| extra.get("web_search_options"))
+        .map(|v| !v.is_null())
+        .unwrap_or(false)
+}
+
+fn remove_extra_body_search_option(obj: &mut Map<String, Value>) -> bool {
+    let Some(extra) = obj.get_mut("extra_body").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    extra.remove("web_search_options").is_some()
+}
+
+fn anthropic_history_has_server_search(obj: &Map<String, Value>, aliases: &[String]) -> bool {
+    let Some(messages) = obj.get("messages").and_then(Value::as_array) else {
+        return false;
+    };
+    messages.iter().any(|message| {
+        message
+            .get("content")
+            .and_then(Value::as_array)
+            .map(|blocks| {
+                blocks.iter().any(|block| {
+                    let ty = block.get("type").and_then(Value::as_str).unwrap_or("");
+                    if ty == "web_search_tool_result" || ty == "web_search_tool_result_error" {
+                        return true;
+                    }
+                    if ty == "server_tool_use" {
+                        let name = block.get("name").and_then(Value::as_str).unwrap_or("");
+                        return is_search_tool_name(name, aliases);
+                    }
+                    false
+                })
+            })
+            .unwrap_or(false)
+    })
 }
 
 /// Cheap pre-check so ordinary requests never clone their body for search handling.
-pub fn has_native_search_request(protocol: Protocol, body: &Value) -> bool {
-    let _ = protocol;
+pub fn has_native_search_request(protocol: Protocol, body: &Value, aliases: &[String]) -> bool {
+    let Some(obj) = body.as_object() else {
+        return false;
+    };
     if body
         .get("web_search_options")
         .map(|v| !v.is_null())
         .unwrap_or(false)
+        || extra_body_has_search_option(obj)
     {
         return true;
     }
-    body.get("tools")
-        .and_then(Value::as_array)
-        .map(|tools| {
-            tools.iter().any(|tool| {
-                let ty = tool.get("type").and_then(Value::as_str).unwrap_or("");
-                is_native_search_type(ty)
+    let tools_have_search = match obj.get("tools") {
+        Some(Value::Array(tools)) => tools.iter().any(|tool| is_search_tool_object(tool, aliases)),
+        Some(tool @ Value::Object(_)) => is_search_tool_object(tool, aliases),
+        _ => false,
+    };
+    if tools_have_search {
+        return true;
+    }
+    if protocol == Protocol::Anthropic {
+        return anthropic_history_has_server_search(obj, aliases);
+    }
+    if protocol == Protocol::OpenAIResponse {
+        return obj
+            .get("include")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items.iter().any(|item| {
+                    item.as_str()
+                        .map(|s| s.to_ascii_lowercase().contains("web_search"))
+                        .unwrap_or(false)
+                })
             })
-        })
-        .unwrap_or(false)
+            .unwrap_or(false);
+    }
+    false
 }
 
 /// Replace native web-search tools/options with the unified local function tool.
 /// Returns true when a native search request was found and rewritten.
-pub fn prepare_request(protocol: Protocol, body: &mut Value) -> bool {
+pub fn prepare_request(protocol: Protocol, body: &mut Value, aliases: &[String]) -> bool {
     let Some(obj) = body.as_object_mut() else {
         return false;
     };
     match protocol {
-        Protocol::Anthropic => prepare_anthropic(obj),
-        Protocol::OpenAIResponse => prepare_responses(obj),
-        Protocol::OpenAIChat => prepare_chat(obj),
+        Protocol::Anthropic => prepare_anthropic(obj, aliases),
+        Protocol::OpenAIResponse => prepare_responses(obj, aliases),
+        Protocol::OpenAIChat => prepare_chat(obj, aliases),
     }
 }
 
-fn prepare_anthropic(obj: &mut Map<String, Value>) -> bool {
-    let mut found = false;
+fn prepare_anthropic(obj: &mut Map<String, Value>, aliases: &[String]) -> bool {
+    let mut found = normalize_anthropic_history(obj, aliases);
     let mut kept: Vec<Value> = Vec::new();
-    if let Some(tools) = obj.get_mut("tools").and_then(Value::as_array_mut) {
-        for tool in tools.drain(..) {
-            let ty = tool.get("type").and_then(Value::as_str).unwrap_or("");
-            if is_native_search_type(ty) {
-                found = true;
-                continue;
-            }
-            kept.push(tool);
+    for tool in take_tools(obj) {
+        if is_search_tool_object(&tool, aliases) {
+            found = true;
+            continue;
         }
+        kept.push(tool);
     }
     if !found {
         return false;
     }
-    let had_web_search = kept.iter().any(is_web_search_function_tool);
-    if !had_web_search {
-        kept.insert(
-            0,
-            json!({
-                "name": WEB_SEARCH_TOOL_NAME,
-                "description": tool_description(),
-                "input_schema": tool_parameters(),
-            }),
-        );
-    }
+    kept.insert(
+        0,
+        json!({
+            "name": WEB_SEARCH_TOOL_NAME,
+            "description": tool_description(),
+            "input_schema": tool_parameters(),
+        }),
+    );
     obj.insert("tools".into(), Value::Array(kept));
-    relax_search_tool_choice(obj, Protocol::Anthropic);
+    relax_search_tool_choice(obj, Protocol::Anthropic, aliases);
     true
 }
 
-fn prepare_responses(obj: &mut Map<String, Value>) -> bool {
-    let mut found = obj.remove("web_search_options").is_some();
-    let mut kept: Vec<Value> = Vec::new();
-    if let Some(tools) = obj.get_mut("tools").and_then(Value::as_array_mut) {
-        for tool in tools.drain(..) {
-            let ty = tool.get("type").and_then(Value::as_str).unwrap_or("");
-            if is_native_search_type(ty) {
-                found = true;
-                continue;
-            }
-            kept.push(tool);
+fn prepare_responses(obj: &mut Map<String, Value>, aliases: &[String]) -> bool {
+    let mut found = obj.remove("web_search_options").is_some()
+        || remove_extra_body_search_option(obj);
+    if let Some(include) = obj.get_mut("include").and_then(Value::as_array_mut) {
+        let before = include.len();
+        include.retain(|item| {
+            !item
+                .as_str()
+                .map(|s| s.to_ascii_lowercase().contains("web_search"))
+                .unwrap_or(false)
+        });
+        if include.len() != before {
+            found = true;
         }
+    }
+    let mut kept: Vec<Value> = Vec::new();
+    for tool in take_tools(obj) {
+        if is_search_tool_object(&tool, aliases) {
+            found = true;
+            continue;
+        }
+        kept.push(tool);
     }
     if !found {
         return false;
     }
-    let had_web_search = kept.iter().any(is_web_search_function_tool);
-    if !had_web_search {
-        kept.insert(
-            0,
-            json!({
-                "type": "function",
+    kept.insert(
+        0,
+        json!({
+            "type": "function",
+            "name": WEB_SEARCH_TOOL_NAME,
+            "description": tool_description(),
+            "parameters": tool_parameters(),
+        }),
+    );
+    obj.insert("tools".into(), Value::Array(kept));
+    relax_search_tool_choice(obj, Protocol::OpenAIResponse, aliases);
+    true
+}
+
+fn prepare_chat(obj: &mut Map<String, Value>, aliases: &[String]) -> bool {
+    let mut found = obj.remove("web_search_options").is_some()
+        || remove_extra_body_search_option(obj);
+    let mut kept: Vec<Value> = Vec::new();
+    for tool in take_tools(obj) {
+        if is_search_tool_object(&tool, aliases) {
+            found = true;
+            continue;
+        }
+        kept.push(tool);
+    }
+    if !found {
+        return false;
+    }
+    kept.insert(
+        0,
+        json!({
+            "type": "function",
+            "function": {
                 "name": WEB_SEARCH_TOOL_NAME,
                 "description": tool_description(),
                 "parameters": tool_parameters(),
-            }),
-        );
-    }
-    obj.insert("tools".into(), Value::Array(kept));
-    relax_search_tool_choice(obj, Protocol::OpenAIResponse);
-    true
-}
-
-fn prepare_chat(obj: &mut Map<String, Value>) -> bool {
-    let mut found = obj.remove("web_search_options").is_some();
-    let mut kept: Vec<Value> = Vec::new();
-    if let Some(tools) = obj.get_mut("tools").and_then(Value::as_array_mut) {
-        for tool in tools.drain(..) {
-            let ty = tool.get("type").and_then(Value::as_str).unwrap_or("");
-            if is_native_search_type(ty) {
-                found = true;
-                continue;
             }
-            kept.push(tool);
-        }
-    }
-    if !found {
-        return false;
-    }
-    let had_web_search = kept.iter().any(is_web_search_function_tool);
-    if !had_web_search {
-        kept.insert(
-            0,
-            json!({
-                "type": "function",
-                "function": {
-                    "name": WEB_SEARCH_TOOL_NAME,
-                    "description": tool_description(),
-                    "parameters": tool_parameters(),
-                }
-            }),
-        );
-    }
+        }),
+    );
     obj.insert("tools".into(), Value::Array(kept));
-    relax_search_tool_choice(obj, Protocol::OpenAIChat);
+    relax_search_tool_choice(obj, Protocol::OpenAIChat, aliases);
     true
 }
 
-fn relax_search_tool_choice(obj: &mut Map<String, Value>, protocol: Protocol) {
+fn relax_search_tool_choice(
+    obj: &mut Map<String, Value>,
+    protocol: Protocol,
+    aliases: &[String],
+) {
     let Some(choice) = obj.get("tool_choice").cloned() else {
         return;
     };
+    let choice_name = choice
+        .get("name")
+        .or_else(|| choice.pointer("/function/name"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let choice_type = choice
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let forced_search = match protocol {
         Protocol::Anthropic => {
-            let ty = choice.get("type").and_then(Value::as_str).unwrap_or("");
-            ty == "any"
-                || (ty == "tool"
-                    && choice.get("name").and_then(Value::as_str) == Some(WEB_SEARCH_TOOL_NAME))
+            choice_type == "any"
+                || (choice_type == "tool"
+                    && !choice_name.is_empty()
+                    && is_search_tool_name(choice_name, aliases))
         }
         _ => {
             choice.as_str() == Some("required")
-                || choice
-                    .get("name")
-                    .and_then(Value::as_str)
-                    == Some(WEB_SEARCH_TOOL_NAME)
-                || choice
-                    .pointer("/function/name")
-                    .and_then(Value::as_str)
-                    == Some(WEB_SEARCH_TOOL_NAME)
+                || choice.as_str() == Some("web_search")
+                || (!choice_name.is_empty() && is_search_tool_name(choice_name, aliases))
+                || is_native_search_type(choice_type)
         }
     };
     if forced_search {
@@ -221,131 +365,400 @@ fn relax_search_tool_choice(obj: &mut Map<String, Value>, protocol: Protocol) {
     }
 }
 
+fn summarize_web_search_tool_result(block: &Value) -> String {
+    let content = block.get("content").unwrap_or(&Value::Null);
+    match content {
+        Value::Array(items) => {
+            let mut lines = Vec::new();
+            for item in items {
+                let ty = item.get("type").and_then(Value::as_str).unwrap_or("");
+                if ty == "web_search_tool_result_error" {
+                    let code = item
+                        .get("error_code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("search_error");
+                    lines.push(format!("Web search error: {code}"));
+                    continue;
+                }
+                let title = item.get("title").and_then(Value::as_str).unwrap_or("");
+                let url = item.get("url").and_then(Value::as_str).unwrap_or("");
+                if url.is_empty() && title.is_empty() {
+                    continue;
+                }
+                lines.push(if title.is_empty() {
+                    url.to_string()
+                } else {
+                    format!("{title} ({url})")
+                });
+            }
+            if lines.is_empty() {
+                "Web search returned no results.".to_string()
+            } else {
+                format!("Web search results:\n{}", lines.join("\n"))
+            }
+        }
+        Value::Object(map) => {
+            let ty = map.get("type").and_then(Value::as_str).unwrap_or("");
+            if ty == "web_search_tool_result_error" {
+                let code = map
+                    .get("error_code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("search_error");
+                format!("Web search error: {code}")
+            } else {
+                content
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Web search completed.")
+                    .to_string()
+            }
+        }
+        Value::String(text) => text.clone(),
+        _ => "Web search completed.".to_string(),
+    }
+}
+
+fn normalize_anthropic_history(obj: &mut Map<String, Value>, aliases: &[String]) -> bool {
+    let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    for message in messages {
+        let Some(blocks) = message.get_mut("content").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for block in blocks.iter_mut() {
+            let ty = block
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if ty == "server_tool_use" {
+                let name = block.get("name").and_then(Value::as_str).unwrap_or("");
+                if is_search_tool_name(name, aliases) {
+                    let id = block
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("toolu_ws")
+                        .to_string();
+                    let input = block.get("input").cloned().unwrap_or_else(|| json!({}));
+                    *block = json!({
+                        "type": "tool_use",
+                        "id": id,
+                        "name": WEB_SEARCH_TOOL_NAME,
+                        "input": input,
+                    });
+                    changed = true;
+                }
+            } else if ty == "web_search_tool_result" || ty == "web_search_tool_result_error" {
+                let id = block
+                    .get("tool_use_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let text = summarize_web_search_tool_result(block);
+                *block = json!({
+                    "type": "tool_result",
+                    "tool_use_id": id,
+                    "content": text,
+                });
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 #[derive(Debug, Clone)]
 pub struct SearchCall {
     pub id: String,
     pub query: String,
     pub max_results: Option<usize>,
+    pub include_domains: Vec<String>,
+    pub exclude_domains: Vec<String>,
+    pub days: Option<i64>,
 }
 
-fn parse_call_arguments(raw: &Value) -> (String, Option<usize>) {
-    let parsed: Value = match raw {
-        Value::String(text) => serde_json::from_str(text).unwrap_or(Value::Null),
-        other => other.clone(),
-    };
-    let query = parsed
+#[derive(Debug, Default)]
+struct ParsedSearchArgs {
+    query: String,
+    max_results: Option<usize>,
+    include_domains: Vec<String>,
+    exclude_domains: Vec<String>,
+    days: Option<i64>,
+}
+
+fn value_to_usize(value: &Value) -> Option<usize> {
+    value
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .or_else(|| value.as_str().and_then(|s| s.trim().parse::<usize>().ok()))
+}
+
+fn value_to_string_list(value: &Value) -> Vec<String> {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        Value::String(text) => text
+            .split(|c: char| c == ',' || c == ' ' || c == '\n' || c == ';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn value_to_days(value: &Value) -> Option<i64> {
+    crate::search::parse_days_value(value)
+}
+
+fn parse_call_object(map: &Map<String, Value>) -> ParsedSearchArgs {
+    let query = map
         .get("query")
-        .or_else(|| parsed.get("q"))
-        .or_else(|| parsed.get("input"))
-        .or_else(|| parsed.get("search_query"))
+        .or_else(|| map.get("q"))
+        .or_else(|| map.get("input"))
+        .or_else(|| map.get("search_query"))
+        .or_else(|| map.get("searchQuery"))
+        .or_else(|| map.get("query_text"))
+        .or_else(|| map.get("queryText"))
+        .or_else(|| map.get("text"))
+        .or_else(|| map.get("keywords"))
+        .or_else(|| map.get("term"))
+        .or_else(|| map.get("prompt"))
+        .and_then(|v| match v {
+            Value::String(s) => Some(s.trim().to_string()),
+            Value::Object(inner) => inner
+                .get("query")
+                .or_else(|| inner.get("q"))
+                .or_else(|| inner.get("text"))
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let max_results = map
+        .get("max_results")
+        .or_else(|| map.get("maxResults"))
+        .or_else(|| map.get("count"))
+        .or_else(|| map.get("limit"))
+        .or_else(|| map.get("num_results"))
+        .or_else(|| map.get("numResults"))
+        .or_else(|| map.get("top_k"))
+        .or_else(|| map.get("k"))
+        .and_then(value_to_usize)
+        .map(|n| n.clamp(1, 20));
+    let include_domains = map
+        .get("include_domains")
+        .or_else(|| map.get("includeDomains"))
+        .or_else(|| map.get("allowed_domains"))
+        .or_else(|| map.get("allowedDomains"))
+        .or_else(|| map.get("sites"))
+        .or_else(|| map.get("include_sites"))
+        .map(value_to_string_list)
+        .unwrap_or_default();
+    let exclude_domains = map
+        .get("exclude_domains")
+        .or_else(|| map.get("excludeDomains"))
+        .or_else(|| map.get("blocked_domains"))
+        .or_else(|| map.get("blockedDomains"))
+        .or_else(|| map.get("exclude_sites"))
+        .map(value_to_string_list)
+        .unwrap_or_default();
+    let days = map
+        .get("days")
+        .or_else(|| map.get("recency_days"))
+        .or_else(|| map.get("recencyDays"))
+        .or_else(|| map.get("recent_days"))
+        .or_else(|| map.get("time_range"))
+        .and_then(value_to_days);
+    ParsedSearchArgs {
+        query,
+        max_results,
+        include_domains,
+        exclude_domains,
+        days,
+    }
+}
+
+fn parse_call_arguments(raw: &Value) -> ParsedSearchArgs {
+    match raw {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return ParsedSearchArgs::default();
+            }
+            if let Ok(parsed) = serde_json::from_str::<Value>(trimmed) {
+                match parsed {
+                    Value::Object(map) => return parse_call_object(&map),
+                    Value::String(query) => {
+                        return ParsedSearchArgs {
+                            query: query.trim().to_string(),
+                            ..Default::default()
+                        };
+                    }
+                    _ => {}
+                }
+            }
+            ParsedSearchArgs {
+                query: trimmed.to_string(),
+                ..Default::default()
+            }
+        }
+        Value::Object(map) => parse_call_object(map),
+        Value::Null => ParsedSearchArgs::default(),
+        other => ParsedSearchArgs {
+            query: other.to_string().trim().to_string(),
+            ..Default::default()
+        },
+    }
+}
+
+fn make_search_call(id: String, raw_args: &Value) -> SearchCall {
+    let parsed = parse_call_arguments(raw_args);
+    SearchCall {
+        id,
+        query: parsed.query,
+        max_results: parsed.max_results,
+        include_domains: parsed.include_domains,
+        exclude_domains: parsed.exclude_domains,
+        days: parsed.days,
+    }
+}
+
+fn call_arguments_value(call: &SearchCall) -> Value {
+    let mut args = Map::new();
+    args.insert("query".into(), json!(call.query));
+    if let Some(max_results) = call.max_results {
+        args.insert("max_results".into(), json!(max_results));
+    }
+    if !call.include_domains.is_empty() {
+        args.insert("include_domains".into(), json!(call.include_domains));
+    }
+    if !call.exclude_domains.is_empty() {
+        args.insert("exclude_domains".into(), json!(call.exclude_domains));
+    }
+    if let Some(days) = call.days {
+        args.insert("days".into(), json!(days));
+    }
+    Value::Object(args)
+}
+
+fn call_id_of(value: &Value, fallback: String) -> String {
+    value
+        .get("call_id")
+        .or_else(|| value.get("id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or(fallback)
+}
+
+fn call_name_of(value: &Value) -> &str {
+    value
+        .pointer("/function/name")
+        .or_else(|| value.get("name"))
         .and_then(Value::as_str)
         .unwrap_or("")
-        .trim()
-        .to_string();
-    let max_results = parsed
-        .get("max_results")
-        .or_else(|| parsed.get("maxResults"))
-        .or_else(|| parsed.get("count"))
-        .and_then(|v| {
-            v.as_u64()
-                .and_then(|n| usize::try_from(n).ok())
-                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<usize>().ok()))
-        })
-        .map(|n| n.clamp(1, 20));
-    (query, max_results)
 }
 
-/// Extract `web_search` tool calls from a client-protocol response.
+fn call_arguments_of(value: &Value) -> Value {
+    value
+        .pointer("/function/arguments")
+        .or_else(|| value.get("arguments"))
+        .or_else(|| value.get("input"))
+        .cloned()
+        .unwrap_or_else(|| json!("{}"))
+}
+
+/// Extract web-search tool calls from a client-protocol response.
+/// Accepts built-in names, configured aliases, legacy `function_call`, content
+/// blocks and Anthropic `server_tool_use` shapes.
 /// Also returns whether the response contains other (client-side) tool calls.
-pub fn extract_search_calls(protocol: Protocol, response: &Value) -> (Vec<SearchCall>, bool) {
+pub fn extract_search_calls(
+    protocol: Protocol,
+    response: &Value,
+    aliases: &[String],
+) -> (Vec<SearchCall>, bool) {
     let mut calls = Vec::new();
     let mut other_tools = false;
     match protocol {
         Protocol::OpenAIChat => {
-            if let Some(tool_calls) = response
-                .pointer("/choices/0/message/tool_calls")
-                .and_then(Value::as_array)
-            {
+            let message = response.pointer("/choices/0/message").cloned().unwrap_or(Value::Null);
+            if let Some(tool_calls) = message.get("tool_calls").and_then(Value::as_array) {
                 for (index, call) in tool_calls.iter().enumerate() {
-                    let name = call
-                        .pointer("/function/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    if name != WEB_SEARCH_TOOL_NAME {
+                    let name = call_name_of(call);
+                    if !is_search_tool_name(name, aliases) {
                         other_tools = true;
                         continue;
                     }
-                    let id = call
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("call_ws_{index}"));
-                    let raw_args = call
-                        .pointer("/function/arguments")
-                        .cloned()
-                        .unwrap_or_else(|| json!("{}"));
-                    let (query, max_results) = parse_call_arguments(&raw_args);
-                    calls.push(SearchCall {
-                        id,
-                        query,
-                        max_results,
-                    });
+                    let id = call_id_of(call, format!("call_ws_{index}"));
+                    calls.push(make_search_call(id, &call_arguments_of(call)));
+                }
+            }
+            if let Some(legacy) = message.get("function_call").filter(|v| v.is_object()) {
+                let name = call_name_of(legacy);
+                if is_search_tool_name(name, aliases) {
+                    calls.push(make_search_call(
+                        "call_ws_legacy".into(),
+                        &call_arguments_of(legacy),
+                    ));
+                } else if !name.is_empty() {
+                    other_tools = true;
+                }
+            }
+            if let Some(blocks) = message.get("content").and_then(Value::as_array) {
+                for (index, block) in blocks.iter().enumerate() {
+                    let ty = block.get("type").and_then(Value::as_str).unwrap_or("");
+                    if !matches!(ty, "tool_use" | "server_tool_use" | "function_call") {
+                        continue;
+                    }
+                    let name = call_name_of(block);
+                    if !is_search_tool_name(name, aliases) {
+                        other_tools = true;
+                        continue;
+                    }
+                    let id = call_id_of(block, format!("call_ws_block_{index}"));
+                    calls.push(make_search_call(id, &call_arguments_of(block)));
                 }
             }
         }
         Protocol::Anthropic => {
             if let Some(blocks) = response.get("content").and_then(Value::as_array) {
                 for (index, block) in blocks.iter().enumerate() {
-                    if block.get("type").and_then(Value::as_str) != Some("tool_use") {
+                    let ty = block.get("type").and_then(Value::as_str).unwrap_or("");
+                    if !matches!(ty, "tool_use" | "server_tool_use") {
                         continue;
                     }
-                    let name = block.get("name").and_then(Value::as_str).unwrap_or("");
-                    if name != WEB_SEARCH_TOOL_NAME {
+                    let name = call_name_of(block);
+                    if !is_search_tool_name(name, aliases) {
                         other_tools = true;
                         continue;
                     }
-                    let id = block
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("toolu_ws_{index}"));
-                    let raw_args = block.get("input").cloned().unwrap_or_else(|| json!({}));
-                    let (query, max_results) = parse_call_arguments(&raw_args);
-                    calls.push(SearchCall {
-                        id,
-                        query,
-                        max_results,
-                    });
+                    let id = call_id_of(block, format!("toolu_ws_{index}"));
+                    calls.push(make_search_call(id, &call_arguments_of(block)));
                 }
             }
         }
         Protocol::OpenAIResponse => {
             if let Some(items) = response.get("output").and_then(Value::as_array) {
                 for (index, item) in items.iter().enumerate() {
-                    if item.get("type").and_then(Value::as_str) != Some("function_call") {
+                    let ty = item.get("type").and_then(Value::as_str).unwrap_or("");
+                    if !matches!(ty, "function_call" | "custom_tool_call") {
                         continue;
                     }
-                    let name = item.get("name").and_then(Value::as_str).unwrap_or("");
-                    if name != WEB_SEARCH_TOOL_NAME {
+                    let name = call_name_of(item);
+                    if !is_search_tool_name(name, aliases) {
                         other_tools = true;
                         continue;
                     }
-                    let id = item
-                        .get("call_id")
-                        .or_else(|| item.get("id"))
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("call_ws_{index}"));
-                    let raw_args = item.get("arguments").cloned().unwrap_or_else(|| json!("{}"));
-                    let (query, max_results) = parse_call_arguments(&raw_args);
-                    calls.push(SearchCall {
-                        id,
-                        query,
-                        max_results,
-                    });
+                    let id = call_id_of(item, format!("call_ws_{index}"));
+                    calls.push(make_search_call(id, &call_arguments_of(item)));
                 }
             }
         }
@@ -366,7 +779,7 @@ pub fn append_search_round(
         return false;
     }
     match protocol {
-        Protocol::OpenAIChat => append_chat_round(request_body, calls, result_texts),
+        Protocol::OpenAIChat => append_chat_round(request_body, response, calls, result_texts),
         Protocol::Anthropic => append_anthropic_round(request_body, response, calls, result_texts),
         Protocol::OpenAIResponse => append_responses_round(request_body, calls, result_texts),
     }
@@ -374,6 +787,7 @@ pub fn append_search_round(
 
 fn append_chat_round(
     request_body: &mut Value,
+    response: &Value,
     calls: &[SearchCall],
     result_texts: &[String],
 ) -> bool {
@@ -386,24 +800,24 @@ fn append_chat_round(
     let tool_calls: Vec<Value> = calls
         .iter()
         .map(|call| {
-            let mut args = Map::new();
-            args.insert("query".into(), json!(call.query));
-            if let Some(max_results) = call.max_results {
-                args.insert("max_results".into(), json!(max_results));
-            }
             json!({
                 "id": call.id,
                 "type": "function",
                 "function": {
                     "name": WEB_SEARCH_TOOL_NAME,
-                    "arguments": Value::Object(args).to_string(),
+                    "arguments": call_arguments_value(call).to_string(),
                 }
             })
         })
         .collect();
+    let content = response
+        .pointer("/choices/0/message/content")
+        .cloned()
+        .filter(|v| !v.is_null())
+        .unwrap_or(Value::Null);
     messages.push(json!({
         "role": "assistant",
-        "content": Value::Null,
+        "content": content,
         "tool_calls": tool_calls,
     }));
     for (call, text) in calls.iter().zip(result_texts) {
@@ -428,7 +842,6 @@ fn append_anthropic_round(
     let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut) else {
         return false;
     };
-    let call_ids: std::collections::HashSet<&str> = calls.iter().map(|call| call.id.as_str()).collect();
     let mut assistant_blocks: Vec<Value> = response
         .get("content")
         .and_then(Value::as_array)
@@ -436,37 +849,22 @@ fn append_anthropic_round(
             blocks
                 .iter()
                 .filter(|block| {
-                    match block.get("type").and_then(Value::as_str) {
-                        Some("text") | Some("thinking") => true,
-                        Some("tool_use") => block
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .map(|id| call_ids.contains(id))
-                            .unwrap_or(false),
-                        _ => false,
-                    }
+                    matches!(
+                        block.get("type").and_then(Value::as_str),
+                        Some("text") | Some("thinking")
+                    )
                 })
                 .cloned()
                 .collect()
         })
         .unwrap_or_default();
-    if assistant_blocks.is_empty() {
-        assistant_blocks = calls
-            .iter()
-            .map(|call| {
-                let mut input = Map::new();
-                input.insert("query".into(), json!(call.query));
-                if let Some(max_results) = call.max_results {
-                    input.insert("max_results".into(), json!(max_results));
-                }
-                json!({
-                    "type": "tool_use",
-                    "id": call.id,
-                    "name": WEB_SEARCH_TOOL_NAME,
-                    "input": Value::Object(input),
-                })
-            })
-            .collect();
+    for call in calls {
+        assistant_blocks.push(json!({
+            "type": "tool_use",
+            "id": call.id,
+            "name": WEB_SEARCH_TOOL_NAME,
+            "input": call_arguments_value(call),
+        }));
     }
     messages.push(json!({"role": "assistant", "content": assistant_blocks}));
     let tool_results: Vec<Value> = calls
@@ -501,16 +899,11 @@ fn append_responses_round(
         return false;
     };
     for (call, text) in calls.iter().zip(result_texts) {
-        let mut args = Map::new();
-        args.insert("query".into(), json!(call.query));
-        if let Some(max_results) = call.max_results {
-            args.insert("max_results".into(), json!(max_results));
-        }
         items.push(json!({
             "type": "function_call",
             "call_id": call.id,
             "name": WEB_SEARCH_TOOL_NAME,
-            "arguments": Value::Object(args).to_string(),
+            "arguments": call_arguments_value(call).to_string(),
         }));
         items.push(json!({
             "type": "function_call_output",
@@ -1031,14 +1424,19 @@ fn responses_response_to_sse(model: &str, response: &Value, out: &mut String) {
 mod tests {
     use super::*;
 
+    fn test_aliases() -> Vec<String> {
+        crate::search::split_keys(crate::settings::DEFAULT_SEARCH_API_TOOL_ALIASES)
+    }
+
     #[test]
     fn prepares_native_search_tools_for_each_protocol() {
+        let aliases = test_aliases();
         let mut anthropic = json!({
             "model": "m",
             "messages": [],
             "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
         });
-        assert!(prepare_request(Protocol::Anthropic, &mut anthropic));
+        assert!(prepare_request(Protocol::Anthropic, &mut anthropic, &aliases));
         assert_eq!(anthropic["tools"][0]["name"], WEB_SEARCH_TOOL_NAME);
         assert!(anthropic["tools"][0].get("input_schema").is_some());
         assert!(anthropic["tools"][0].get("type").is_none());
@@ -1046,33 +1444,45 @@ mod tests {
         let mut responses = json!({
             "model": "m",
             "input": "hi",
+            "include": ["web_search_call.action.sources", "message.output_text.logprobs"],
             "tools": [{"type": "web_search_preview"}, {"type": "function", "name": "other", "parameters": {}}]
         });
-        assert!(prepare_request(Protocol::OpenAIResponse, &mut responses));
+        assert!(prepare_request(Protocol::OpenAIResponse, &mut responses, &aliases));
         assert_eq!(responses["tools"][0]["name"], WEB_SEARCH_TOOL_NAME);
         assert_eq!(responses["tools"][0]["type"], "function");
         assert_eq!(responses["tools"][1]["name"], "other");
+        assert_eq!(responses["include"].as_array().map(Vec::len), Some(1));
 
         let mut chat = json!({
             "model": "m",
             "messages": [],
             "web_search_options": {"search_context_size": "medium"},
-            "tools": [{"type": "web_search"}]
+            "tools": [{"type": "web_search"}, {"type": "function", "function": {"name": "search_web"}}]
         });
-        assert!(prepare_request(Protocol::OpenAIChat, &mut chat));
+        assert!(prepare_request(Protocol::OpenAIChat, &mut chat, &aliases));
         assert!(chat.get("web_search_options").is_none());
         assert_eq!(chat["tools"][0]["function"]["name"], WEB_SEARCH_TOOL_NAME);
+        assert_eq!(chat["tools"].as_array().map(Vec::len), Some(1));
+
+        let mut gemini_shape = json!({
+            "model": "m",
+            "messages": [],
+            "tools": [{"google_search": {}}, {"googleSearch": {}}]
+        });
+        assert!(prepare_request(Protocol::OpenAIChat, &mut gemini_shape, &aliases));
+        assert_eq!(gemini_shape["tools"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]
     fn extracts_and_appends_search_rounds() {
+        let aliases = test_aliases();
         let mut chat_req = json!({"model":"m","messages":[{"role":"user","content":"news"}]});
         let chat_resp = json!({
             "choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{
                 "id":"call_1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"today news\"}"}
             }]}}]
         });
-        let (calls, other) = extract_search_calls(Protocol::OpenAIChat, &chat_resp);
+        let (calls, other) = extract_search_calls(Protocol::OpenAIChat, &chat_resp, &aliases);
         assert!(!other);
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].query, "today news");
@@ -1090,7 +1500,7 @@ mod tests {
         let anthropic_resp = json!({
             "content":[{"type":"text","text":"checking"},{"type":"tool_use","id":"toolu_1","name":"web_search","input":{"query":"today"}}]
         });
-        let (calls, other) = extract_search_calls(Protocol::Anthropic, &anthropic_resp);
+        let (calls, other) = extract_search_calls(Protocol::Anthropic, &anthropic_resp, &aliases);
         assert!(!other);
         assert_eq!(calls[0].id, "toolu_1");
         assert!(append_search_round(
@@ -1107,7 +1517,7 @@ mod tests {
         let resp = json!({
             "output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"web_search","arguments":"{\"query\":\"today\"}"}]
         });
-        let (calls, other) = extract_search_calls(Protocol::OpenAIResponse, &resp);
+        let (calls, other) = extract_search_calls(Protocol::OpenAIResponse, &resp, &aliases);
         assert!(!other);
         assert!(append_search_round(
             Protocol::OpenAIResponse,
@@ -1120,6 +1530,55 @@ mod tests {
         let len = items.len();
         assert_eq!(items[len - 2]["type"], "function_call");
         assert_eq!(items[len - 1]["type"], "function_call_output");
+    }
+
+    #[test]
+    fn supports_weird_search_formats_and_history() {
+        let aliases = test_aliases();
+        // Plain string arguments, legacy function_call and alias names.
+        let legacy_resp = json!({
+            "choices": [{"message": {
+                "role": "assistant",
+                "content": null,
+                "function_call": {"name": "web-search", "arguments": "latest ai news"}
+            }}]
+        });
+        let (calls, other) = extract_search_calls(Protocol::OpenAIChat, &legacy_resp, &aliases);
+        assert!(!other);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].query, "latest ai news");
+
+        // Anthropic server_tool_use history + web_search_tool_result normalize to
+        // regular tool_use/tool_result blocks and preserve domain filters.
+        let mut anthropic = json!({
+            "model": "m",
+            "messages": [
+                {"role": "user", "content": "old news"},
+                {"role": "assistant", "content": [
+                    {"type": "server_tool_use", "id": "srv_1", "name": "web_search", "input": {"query": "old", "allowed_domains": ["a.com"]}},
+                    {"type": "web_search_tool_result", "tool_use_id": "srv_1", "content": [
+                        {"type": "web_search_result", "title": "A", "url": "https://a.com"}
+                    ]}
+                ]}
+            ],
+            "tools": [{"type": "web_search_20260209", "name": "web_search"}]
+        });
+        assert!(prepare_request(Protocol::Anthropic, &mut anthropic, &aliases));
+        assert_eq!(anthropic["messages"][1]["content"][0]["type"], "tool_use");
+        assert_eq!(anthropic["messages"][1]["content"][1]["type"], "tool_result");
+        assert_eq!(anthropic["messages"][1]["content"][1]["content"], "Web search results:\nA (https://a.com)");
+
+        // Anthropic tool call with alias + filter arguments.
+        let resp = json!({
+            "content": [{"type": "server_tool_use", "id": "srv_2", "name": "web-search", "input": {
+                "searchQuery": "news", "allowed_domains": "a.com,b.com", "time_range": "week"
+            }}]
+        });
+        let (calls, other) = extract_search_calls(Protocol::Anthropic, &resp, &aliases);
+        assert!(!other);
+        assert_eq!(calls[0].query, "news");
+        assert_eq!(calls[0].include_domains, vec!["a.com", "b.com"]);
+        assert_eq!(calls[0].days, Some(7));
     }
 
     #[test]

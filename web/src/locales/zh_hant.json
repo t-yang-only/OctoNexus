@@ -42,9 +42,9 @@
   "navbar": {
     "home": "主頁",
     "status": "渠道監控",
-    "account-test": "帳號測智",
     "monitor": "監控",
     "channel": "供應源",
+    "search": "聯網搜尋",
     "group": "分組",
     "model": "價格",
     "log": "日誌",
@@ -177,6 +177,11 @@
     },
     "channelStatus": {
       "title": "渠道監控",
+      "tabs": {
+        "label": "模型檢測",
+        "fingerprint": "模型指紋",
+        "capability": "能力評測"
+      },
       "subtitle": "有呼叫自動建立監控",
       "subtitleManual": "僅監控手動新增項",
       "discoveryMode": {
@@ -456,6 +461,37 @@
       },
       "endpoint": {
         "label": "統一搜尋介面"
+      },
+      "aliases": {
+        "label": "額外搜尋工具名",
+        "hint": "逗號分隔；模型發出這些名字的 tool call 也會被當作搜尋處理（內建已含 web_search / google_search 等）"
+      },
+      "formats": {
+        "title": "呼叫格式與轉換",
+        "description": "中轉自動識別以下原生搜尋格式，統一轉換為內部 web_search 工具並執行多輪搜尋；協議間轉換與串流 SSE 也會自動補齊。",
+        "chatTitle": "OpenAI Chat",
+        "chatBody": "識別 web_search_options、tools 中的 web_search / web_search_preview / google_search，以及自訂別名函式；轉換函式呼叫與工具結果，最後回傳 Chat 格式。",
+        "responsesTitle": "OpenAI Responses",
+        "responsesBody": "識別 tools 中 web_search* / google_search / web_search_call include 等；清理 web_search_call include 項，轉換 function_call / function_call_output 與串流事件。",
+        "anthropicTitle": "Anthropic Messages",
+        "anthropicBody": "識別 web_search_20250305 / web_search_20260209 等 server tool，以及歷史裡的 server_tool_use / web_search_tool_result；自動轉為一般 tool_use / tool_result 並合成 Anthropic SSE。",
+        "weirdTitle": "奇怪工具名與 Gemini 形狀",
+        "weirdBody": "大小寫、連字號、點號、functions. 前綴正規化；支援 web-search、WebSearch、search_web、browse_web、{google_search:{}}、{googleSearch:{}} 等形狀。",
+        "endpointTitle": "統一搜尋介面請求格式",
+        "endpointBody": "POST/GET /v1/search 支援 query、q、input（字串或訊息陣列）、messages、name+input、prompt、純字串等請求體；結果同時回傳 results 與 sources。",
+        "streamTitle": "串流與多輪",
+        "streamBody": "上游多輪搜尋以非串流執行，最終按客戶端協議合成 Chat / Anthropic / Responses SSE，並支援 include_domains / exclude_domains / days 過濾參數。"
+      },
+      "test": {
+        "title": "連線測試",
+        "placeholder": "輸入測試查詢，留空使用預設查詢",
+        "run": "測試",
+        "testing": "測試中...",
+        "hint": "使用目前儲存的 Key、位址與結果數發起一次真實搜尋；不會修改任何設定。",
+        "success": "搜尋成功，回傳 {count} 條結果",
+        "failed": "搜尋測試失敗",
+        "resultCount": "回傳 {count} 條結果",
+        "untitled": "未命名結果"
       },
       "numberInvalid": "請輸入 {min}-{max} 之間的整數",
       "saved": "已儲存",
@@ -1919,7 +1955,7 @@
       "history": "測試記錄"
     },
     "mode": {
-      "capability": "能力測智",
+      "capability": "能力評測",
       "fingerprint": "模型指紋"
     },
     "description": {

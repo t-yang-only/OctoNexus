@@ -9,6 +9,7 @@ import {
     CheckCircle2,
     ChevronDown,
     Clock,
+    Fingerprint,
     FlaskConical,
     Gauge,
     Loader2,
@@ -44,6 +45,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AccountTest } from '@/components/modules/account-test';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getModelIcon } from '@/lib/model-icons';
 import { cn, formatCount, formatMoney } from '@/lib/utils';
@@ -1258,6 +1260,10 @@ function StatusDetailModal({
 // ChannelStatusPanel 默认自动模式（有调用自动建立监控），支持切换为纯手动模式，点击卡片可展开详情与删除监控。
 export function ChannelStatusPanel() {
     const t = useTranslations('monitor.channelStatus');
+    const [section, setSection] = useState<'status' | 'model'>('status');
+    // modelMounted 首次切到模型检测后才挂载（避免进页面就拉取题库/参考库），
+    // 之后保持挂载，切走标签页不会中断正在运行的测试。
+    const [modelMounted, setModelMounted] = useState(false);
     const [days, setDays] = useState<StatusMonitorDays>(7);
     const [manualTestEnabled, setManualTestEnabled] = useState(false);
     const [manageOpen, setManageOpen] = useState(false);
@@ -1367,6 +1373,43 @@ export function ChannelStatusPanel() {
 
     return (
         <div className="space-y-4">
+            {/* 顶层分区切换：渠道监控 / 模型检测（原账号测智） */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <Tabs
+                    value={section}
+                    onValueChange={(value) => {
+                        if (value === 'status' || value === 'model') {
+                            setSection(value);
+                            if (value === 'model') setModelMounted(true);
+                        }
+                    }}
+                >
+                    <TabsList className="h-10 rounded-2xl p-1">
+                        <TabsTrigger value="status" className="gap-1.5 rounded-xl px-3 text-xs sm:text-sm">
+                            <Radio aria-hidden="true" className="size-3.5" />
+                            {t('title')}
+                        </TabsTrigger>
+                        <TabsTrigger value="model" className="gap-1.5 rounded-xl px-3 text-xs sm:text-sm">
+                            <Fingerprint aria-hidden="true" className="size-3.5" />
+                            {t('tabs.label')}
+                        </TabsTrigger>
+                    </TabsList>
+                </Tabs>
+            </div>
+
+            {/* 两个分区保持挂载，只隐藏切换：模型检测运行中切走标签页不会中断测试。 */}
+            {modelMounted && (
+                <div
+                    className={cn(
+                        'rounded-3xl border border-border bg-card p-4 sm:p-5',
+                        section !== 'model' && 'hidden',
+                    )}
+                >
+                    <AccountTest />
+                </div>
+            )}
+
+            <div className={cn('space-y-4', section !== 'status' && 'hidden')}>
             {/* 顶部状态控制栏 */}
             <section className="rounded-3xl border border-border bg-card px-4 py-3.5 text-card-foreground sm:px-5">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1564,6 +1607,7 @@ export function ChannelStatusPanel() {
                 onSave={handleSaveTargets}
                 saving={saveTargets.isPending}
             />
+            </div>
         </div>
     );
 }

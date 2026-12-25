@@ -29,10 +29,13 @@ pub const KEY_SEARCH_API_KEYS: &str = "search_api_keys";
 pub const KEY_SEARCH_API_BASE_URL: &str = "search_api_base_url";
 pub const KEY_SEARCH_API_MAX_RESULTS: &str = "search_api_max_results";
 pub const KEY_SEARCH_API_MAX_ROUNDS: &str = "search_api_max_rounds";
+pub const KEY_SEARCH_API_TOOL_ALIASES: &str = "search_api_tool_aliases";
 
 pub const DEFAULT_SINGBOX_LISTEN_PORT: i32 = 10808;
 pub const DEFAULT_SINGBOX_URLTEST_INTERVAL: &str = "5m";
 pub const DEFAULT_SEARCH_API_BASE_URL: &str = "https://api.tavily.com/search";
+pub const DEFAULT_SEARCH_API_TOOL_ALIASES: &str =
+    "web_search,web-search,websearch,web_search_preview,web_search_preview_2025_03_11,web_search_20250305,web_search_20260209,web_search_2025_08_26,web_search_tool,search_web,web_search_api,google_search,google_search_retrieval,googleSearch,internet_search,online_search,browse_web,web_browse,browser_search";
 
 pub fn default_group_relay_config_json() -> String {
     serde_json::to_string(&GroupRelayConfig::defaults()).unwrap_or_else(|_| "{}".to_string())
@@ -80,6 +83,10 @@ pub fn default_settings() -> Vec<(String, String)> {
         ),
         (KEY_SEARCH_API_MAX_RESULTS.to_string(), "5".to_string()),
         (KEY_SEARCH_API_MAX_ROUNDS.to_string(), "6".to_string()),
+        (
+            KEY_SEARCH_API_TOOL_ALIASES.to_string(),
+            DEFAULT_SEARCH_API_TOOL_ALIASES.to_string(),
+        ),
     ];
     out.shrink_to_fit();
     out
@@ -245,6 +252,15 @@ pub fn validate_setting(key: &str, value: &str) -> Result<String, String> {
                 return Err("search_api_max_rounds must be between 1 and 12".into());
             }
             Ok(v.to_string())
+        }
+        KEY_SEARCH_API_TOOL_ALIASES => {
+            let aliases = value
+                .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>();
+            Ok(aliases.join(","))
         }
         _ => Ok(value.to_string()),
     }

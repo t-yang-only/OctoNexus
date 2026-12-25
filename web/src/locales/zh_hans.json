@@ -42,9 +42,9 @@
   "navbar": {
     "home": "主页",
     "status": "渠道监控",
-    "account-test": "账号测智",
     "monitor": "监控",
     "channel": "渠道",
+    "search": "联网搜索",
     "group": "分组",
     "model": "价格",
     "log": "日志",
@@ -177,6 +177,11 @@
     },
     "channelStatus": {
       "title": "渠道监控",
+      "tabs": {
+        "label": "模型检测",
+        "fingerprint": "模型指纹",
+        "capability": "能力评测"
+      },
       "subtitle": "有调用自动建立监控",
       "subtitleManual": "仅监控手动添加项",
       "discoveryMode": {
@@ -456,6 +461,37 @@
       },
       "endpoint": {
         "label": "统一搜索接口"
+      },
+      "aliases": {
+        "label": "额外搜索工具名",
+        "hint": "逗号分隔；模型发出这些名字的 tool call 也会被当作搜索处理（内置已含 web_search / google_search 等）"
+      },
+      "formats": {
+        "title": "调用格式与转换",
+        "description": "中转自动识别以下原生搜索格式，统一转换为内部 web_search 工具并执行多轮搜索；协议间转换与流式 SSE 也会自动补齐。",
+        "chatTitle": "OpenAI Chat",
+        "chatBody": "识别 web_search_options、tools 中的 web_search / web_search_preview / google_search，以及自定义别名函数；转换函数调用与工具结果，最后返回 Chat 格式。",
+        "responsesTitle": "OpenAI Responses",
+        "responsesBody": "识别 tools 中 web_search* / google_search / web_search_call include 等；清理 web_search_call include 项，转换 function_call / function_call_output 与流式事件。",
+        "anthropicTitle": "Anthropic Messages",
+        "anthropicBody": "识别 web_search_20250305 / web_search_20260209 等 server tool，以及历史里的 server_tool_use / web_search_tool_result；自动转为普通 tool_use / tool_result 并合成 Anthropic SSE。",
+        "weirdTitle": "奇怪工具名与 Gemini 形状",
+        "weirdBody": "大小写、连字符、点号、functions. 前缀归一化；支持 web-search、WebSearch、search_web、browse_web、{google_search:{}}、{googleSearch:{}} 等形状。",
+        "endpointTitle": "统一搜索接口请求格式",
+        "endpointBody": "POST/GET /v1/search 支持 query、q、input（字符串或消息数组）、messages、name+input、prompt、纯字符串等请求体；结果同时返回 results 与 sources。",
+        "streamTitle": "流式与多轮",
+        "streamBody": "上游多轮搜索以非流式执行，最终按客户端协议合成 Chat / Anthropic / Responses SSE，并支持 include_domains / exclude_domains / days 过滤参数。"
+      },
+      "test": {
+        "title": "连接测试",
+        "placeholder": "输入测试查询，留空使用默认查询",
+        "run": "测试",
+        "testing": "测试中...",
+        "hint": "使用当前保存的 Key、地址与结果数发起一次真实搜索；不会修改任何设置。",
+        "success": "搜索成功，返回 {count} 条结果",
+        "failed": "搜索测试失败",
+        "resultCount": "返回 {count} 条结果",
+        "untitled": "未命名结果"
       },
       "numberInvalid": "请输入 {min}-{max} 之间的整数",
       "saved": "已保存",
@@ -1919,7 +1955,7 @@
       "history": "测试记录"
     },
     "mode": {
-      "capability": "能力测智",
+      "capability": "能力评测",
       "fingerprint": "模型指纹"
     },
     "description": {

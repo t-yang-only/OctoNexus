@@ -21,9 +21,9 @@ import { pageImports } from '@/lib/page-preload';
 // 页面和顶栏操作共用 pageImports 中的懒加载模块。
 const Home = lazy(() => pageImports.home().then((module) => ({ default: module.Home })));
 const ChannelStatusPage = lazy(() => pageImports.status().then((module) => ({ default: module.ChannelStatusPage })));
-const AccountTest = lazy(() => pageImports['account-test']().then((module) => ({ default: module.AccountTest })));
 const Monitor = lazy(() => pageImports.monitor().then((module) => ({ default: module.Monitor })));
 const Channel = lazy(() => pageImports.channel().then((module) => ({ default: module.Channel })));
+const SearchPage = lazy(() => pageImports.search().then((module) => ({ default: module.SearchPage })));
 const Group = lazy(() => pageImports.group().then((module) => ({ default: module.Group })));
 const Model = lazy(() => pageImports.model().then((module) => ({ default: module.Model })));
 const Log = lazy(() => pageImports.log().then((module) => ({ default: module.Log })));
@@ -152,9 +152,9 @@ export function AppContainer() {
                         >
                             {visibleItem === 'home' && <Home />}
                             {visibleItem === 'status' && <ChannelStatusPage />}
-                            {visibleItem === 'account-test' && <AccountTest />}
                             {visibleItem === 'monitor' && <Monitor />}
                             {visibleItem === 'channel' && <Channel />}
+                            {visibleItem === 'search' && <SearchPage />}
                             {visibleItem === 'group' && <Group />}
                             {visibleItem === 'model' && <Model />}
                             {visibleItem === 'log' && <Log />}

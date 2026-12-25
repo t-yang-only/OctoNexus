@@ -501,13 +501,14 @@ pub async fn forward_text(state: Arc<AppState>, req: Request<Body>, client: Prot
 
     let mut guard = RequestGuard::new(state.clone(), req_arc.clone());
 
+    let search_aliases = crate::search::tool_aliases(&state);
     let search_tool_requested = crate::search::enabled(&state)
         && crate::search::force_replace(&state)
         && !crate::search::configured_keys(&state).is_empty()
-        && crate::relay::search_tools::has_native_search_request(client, &raw_body);
+        && crate::relay::search_tools::has_native_search_request(client, &raw_body, &search_aliases);
     let result = if search_tool_requested {
         let mut search_body = raw_body.clone();
-        if crate::relay::search_tools::prepare_request(client, &mut search_body) {
+        if crate::relay::search_tools::prepare_request(client, &mut search_body, &search_aliases) {
             run_search_relay_loop(
                 &state,
                 client,
@@ -705,8 +706,9 @@ async fn run_search_relay_loop(
             cached_tokens: total_usage.cached_tokens + usage.cached_tokens,
             write_cached_tokens: total_usage.write_cached_tokens + usage.write_cached_tokens,
         };
+        let aliases = crate::search::tool_aliases(state);
         let (calls, _other_tools) =
-            crate::relay::search_tools::extract_search_calls(client, &response);
+            crate::relay::search_tools::extract_search_calls(client, &response, &aliases);
         if calls.is_empty() {
             let final_bytes = if original_streaming {
                 crate::relay::search_tools::response_to_sse(client, &client_model, &response)
@@ -744,7 +746,15 @@ async fn run_search_relay_loop(
                 ));
                 continue;
             }
-            match crate::search::search_results(state, &call.query, call.max_results).await {
+            let request = crate::search::SearchRequest {
+                query: call.query.clone(),
+                max_results: call.max_results,
+                include_domains: call.include_domains.clone(),
+                exclude_domains: call.exclude_domains.clone(),
+                days: call.days,
+                ..Default::default()
+            };
+            match crate::search::search_results(state, &request).await {
                 Ok((query, results)) => result_texts.push(
                     crate::relay::search_tools::format_results(&query, &results, None),
                 ),

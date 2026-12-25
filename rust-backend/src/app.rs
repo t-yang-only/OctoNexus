@@ -117,6 +117,10 @@ pub fn build_app(state: Arc<AppState>) -> Router {
     let setting_routes = Router::new()
         .route("/list", get(handlers::setting::list))
         .route("/set", post(handlers::setting::set).layer(from_fn(middleware::require_json)))
+        .route(
+            "/search-test",
+            post(handlers::setting::search_test).layer(from_fn(middleware::require_json)),
+        )
         .route("/export", get(handlers::setting::export_db))
         .route("/import", post(handlers::setting::import_db))
         .layer(auth.clone());

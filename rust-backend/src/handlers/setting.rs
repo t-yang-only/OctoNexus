@@ -63,6 +63,28 @@ pub async fn set(
     crate::resp::success(serde_json::json!({"key": req.key, "value": normalized}))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SearchTestInput {
+    #[serde(default)]
+    pub query: String,
+}
+
+/// Test the configured unified search provider with a one-off query.
+pub async fn search_test(
+    State(state): State<std::sync::Arc<AppState>>,
+    body: Result<Json<SearchTestInput>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Ok(Json(req)) = body else {
+        return crate::resp::error(400, ERR_INVALID_JSON);
+    };
+    let query = req.query.trim();
+    let query = if query.is_empty() { "OctoNexus" } else { query };
+    match crate::search::test_connection(&state, query).await {
+        Ok(result) => crate::resp::success(result),
+        Err(err) => crate::resp::error(err.status, err.message),
+    }
+}
+
 pub async fn export_db(
     State(state): State<std::sync::Arc<AppState>>,
     uri: axum::http::Uri,

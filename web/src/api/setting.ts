@@ -25,6 +25,7 @@ export const SettingKey = {
     SearchAPIBaseURL: 'search_api_base_url',
     SearchAPIMaxResults: 'search_api_max_results',
     SearchAPIMaxRounds: 'search_api_max_rounds',
+    SearchAPIToolAliases: 'search_api_tool_aliases',
 } as const;
 
 /**
@@ -65,6 +66,25 @@ export function useSetSetting() {
         mutationFn: (data: Setting) =>
             apiRequest<Setting>('/api/v1/setting/set', { method: 'POST', body: data }),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings', 'list'] }),
+    });
+}
+
+export interface SearchTestResult {
+    object?: string;
+    provider?: string;
+    query?: string;
+    results?: Array<{ title?: string; url?: string; content?: string }>;
+    sources?: Array<{ title?: string; url?: string; content?: string }>;
+    answer?: string;
+}
+
+export function useSearchTest() {
+    return useMutation({
+        mutationFn: (query: string) =>
+            apiRequest<SearchTestResult>('/api/v1/setting/search-test', {
+                method: 'POST',
+                body: { query },
+            }),
     });
 }
 

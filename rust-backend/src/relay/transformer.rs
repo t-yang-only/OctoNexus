@@ -98,6 +98,59 @@ fn content_to_text(content: &Value) -> String {
     }
 }
 
+fn web_search_result_text(block: &Value) -> String {
+    let content = block.get("content").unwrap_or(&Value::Null);
+    match content {
+        Value::Array(items) => {
+            let mut lines = Vec::new();
+            for item in items {
+                let ty = item.get("type").and_then(Value::as_str).unwrap_or("");
+                if ty == "web_search_tool_result_error" {
+                    let code = item
+                        .get("error_code")
+                        .and_then(Value::as_str)
+                        .unwrap_or("search_error");
+                    lines.push(format!("Web search error: {code}"));
+                    continue;
+                }
+                let title = item.get("title").and_then(Value::as_str).unwrap_or("");
+                let url = item.get("url").and_then(Value::as_str).unwrap_or("");
+                if title.is_empty() && url.is_empty() {
+                    continue;
+                }
+                if title.is_empty() {
+                    lines.push(url.to_string());
+                } else if url.is_empty() {
+                    lines.push(title.to_string());
+                } else {
+                    lines.push(format!("{title} ({url})"));
+                }
+            }
+            if lines.is_empty() {
+                "Web search returned no results.".to_string()
+            } else {
+                format!("Web search results:\n{}", lines.join("\n"))
+            }
+        }
+        Value::Object(map) => {
+            if map.get("type").and_then(Value::as_str) == Some("web_search_tool_result_error") {
+                let code = map
+                    .get("error_code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("search_error");
+                format!("Web search error: {code}")
+            } else {
+                map.get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Web search completed.")
+                    .to_string()
+            }
+        }
+        Value::String(text) => text.clone(),
+        _ => "Web search completed.".to_string(),
+    }
+}
+
 /// Convert OpenAI content (string or content parts) to Anthropic content blocks.
 fn openai_content_to_anthropic(content: &Value) -> Value {
     match content {
@@ -375,7 +428,15 @@ pub fn anthropic_to_chat(body: &Value, model: &str, streaming: bool) -> Result<V
                             "content": content_to_text(&result_content)
                         }));
                     }
-                    "tool_use" => {
+                    "web_search_tool_result" | "web_search_tool_result_error" => {
+                        let id = b.get("tool_use_id").and_then(|v| v.as_str()).unwrap_or("");
+                        tool_results.push(json!({
+                            "role": "tool",
+                            "tool_call_id": id,
+                            "content": web_search_result_text(b)
+                        }));
+                    }
+                    "tool_use" | "server_tool_use" => {
                         let id = b.get("id").and_then(|v| v.as_str()).unwrap_or("");
                         let name = b.get("name").and_then(|v| v.as_str()).unwrap_or("");
                         let input = b.get("input").cloned().unwrap_or_else(|| json!({}));
@@ -393,11 +454,20 @@ pub fn anthropic_to_chat(body: &Value, model: &str, streaming: bool) -> Result<V
                     _ => {}
                 }
             }
+            let text = text_parts.join("");
             if !tool_results.is_empty() {
+                if role == "assistant" && !tool_calls.is_empty() {
+                    out_messages.push(json!({
+                        "role": "assistant",
+                        "content": if text.is_empty() { Value::Null } else { Value::String(text) },
+                        "tool_calls": tool_calls
+                    }));
+                } else if role == "assistant" && !text.is_empty() {
+                    out_messages.push(json!({"role": "assistant", "content": text}));
+                }
                 out_messages.extend(tool_results);
                 continue;
             }
-            let text = text_parts.join("");
             if role == "assistant" {
                 if !tool_calls.is_empty() {
                     out_messages.push(json!({
@@ -983,7 +1053,7 @@ fn anthropic_response_to_chat(resp: &Value, model: &str) -> Value {
                         text.push_str(t);
                     }
                 }
-                "tool_use" => {
+                "tool_use" | "server_tool_use" => {
                     let input = b.get("input").cloned().unwrap_or_else(|| json!({}));
                     tool_calls.push(json!({
                         "id": b.get("id").and_then(|v| v.as_str()).unwrap_or(""),
@@ -993,6 +1063,15 @@ fn anthropic_response_to_chat(resp: &Value, model: &str) -> Value {
                             "arguments": serde_json::to_string(&input).unwrap_or_else(|_| "{}".into())
                         }
                     }));
+                }
+                "web_search_tool_result" | "web_search_tool_result_error" => {
+                    let summary = web_search_result_text(b);
+                    if !summary.is_empty() {
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&summary);
+                    }
                 }
                 _ => {}
             }
@@ -1107,6 +1186,24 @@ fn responses_response_to_chat(resp: &Value, model: &str) -> Value {
                             "arguments": item.get("arguments").and_then(|v| v.as_str()).unwrap_or("{}")
                         }
                     }));
+                }
+                "web_search_call" => {
+                    if let Some(sources) = item
+                        .pointer("/action/sources")
+                        .and_then(|s| s.as_array())
+                    {
+                        for source in sources {
+                            let url = source.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                            if url.is_empty() {
+                                continue;
+                            }
+                            let title = source.get("title").and_then(|v| v.as_str()).unwrap_or(url);
+                            if !text.is_empty() {
+                                text.push('\n');
+                            }
+                            text.push_str(&format!("[{title}]({url})"));
+                        }
+                    }
                 }
                 _ => {}
             }

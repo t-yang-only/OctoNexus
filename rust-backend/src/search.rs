@@ -104,6 +104,18 @@ pub fn configured_keys(state: &AppState) -> Vec<String> {
     split_keys(&raw)
 }
 
+pub fn tool_aliases(state: &AppState) -> Vec<String> {
+    let raw = state
+        .setting_get_string(settings::KEY_SEARCH_API_TOOL_ALIASES)
+        .unwrap_or_default();
+    let raw = if raw.trim().is_empty() {
+        settings::DEFAULT_SEARCH_API_TOOL_ALIASES.to_string()
+    } else {
+        raw
+    };
+    split_keys(&raw)
+}
+
 pub fn split_keys(raw: &str) -> Vec<String> {
     raw.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
         .map(str::trim)
@@ -132,10 +144,20 @@ fn base_url(state: &AppState) -> String {
 
 /// Parse a JSON request body for `/v1/search` (accepts common aliases).
 pub fn parse_request_value(body: &Value) -> Result<SearchRequest, SearchError> {
+    if let Some(text) = body.as_str() {
+        let query = text.trim().to_string();
+        if query.is_empty() {
+            return Err(SearchError::bad_request("query is required"));
+        }
+        return Ok(SearchRequest {
+            query,
+            ..Default::default()
+        });
+    }
     let Some(obj) = body.as_object() else {
         return Err(SearchError::bad_request("request body must be a JSON object"));
     };
-    let query = obj
+    let mut query = obj
         .get("query")
         .or_else(|| obj.get("q"))
         .and_then(Value::as_str)
@@ -143,36 +165,80 @@ pub fn parse_request_value(body: &Value) -> Result<SearchRequest, SearchError> {
         .trim()
         .to_string();
     if query.is_empty() {
+        if let Some(input) = obj.get("input") {
+            query = query_from_input(input);
+        }
+    }
+    if query.is_empty() {
+        if let Some(messages) = obj.get("messages") {
+            query = query_from_messages(messages);
+        }
+    }
+    if query.is_empty() {
+        for key in ["prompt", "text", "search_query", "query_text", "queryText"] {
+            if let Some(text) = obj.get(key).and_then(Value::as_str) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    query = trimmed.to_string();
+                    break;
+                }
+            }
+        }
+    }
+    if query.is_empty() {
         return Err(SearchError::bad_request("query is required"));
     }
-    let max_results = obj
-        .get("max_results")
-        .or_else(|| obj.get("maxResults"))
-        .or_else(|| obj.get("count"))
-        .and_then(value_as_usize);
-    let search_depth = obj
-        .get("search_depth")
-        .or_else(|| obj.get("searchDepth"))
+    // Tool-call shaped bodies (`{"name": "web_search", "input": {...}}`) keep
+    // their search options inside `input`; fall back to that object when the
+    // top level does not carry a given field.
+    let nested_input = obj.get("input").and_then(Value::as_object);
+    let pick = |keys: &[&str]| -> Option<&Value> {
+        keys.iter().find_map(|key| {
+            obj.get(*key)
+                .or_else(|| nested_input.and_then(|inner| inner.get(*key)))
+        })
+    };
+    let max_results = pick(&[
+        "max_results",
+        "maxResults",
+        "count",
+        "limit",
+        "num_results",
+        "top_k",
+        "k",
+    ])
+    .and_then(value_as_usize);
+    let search_depth = pick(&["search_depth", "searchDepth"])
         .and_then(Value::as_str)
         .map(str::to_string);
-    let topic = obj.get("topic").and_then(Value::as_str).map(str::to_string);
-    let include_domains = obj
-        .get("include_domains")
-        .or_else(|| obj.get("includeDomains"))
-        .or_else(|| obj.get("allowed_domains"))
-        .map(parse_string_list)
-        .unwrap_or_default();
-    let exclude_domains = obj
-        .get("exclude_domains")
-        .or_else(|| obj.get("excludeDomains"))
-        .or_else(|| obj.get("blocked_domains"))
-        .map(parse_string_list)
-        .unwrap_or_default();
-    let days = obj.get("days").and_then(|v| {
-        v.as_i64()
-            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
-    });
-    let include_answer = obj.get("include_answer").and_then(Value::as_bool);
+    let topic = pick(&["topic"]).and_then(Value::as_str).map(str::to_string);
+    let include_domains = pick(&[
+        "include_domains",
+        "includeDomains",
+        "allowed_domains",
+        "allowedDomains",
+        "include_sites",
+    ])
+    .map(parse_string_list)
+    .unwrap_or_default();
+    let exclude_domains = pick(&[
+        "exclude_domains",
+        "excludeDomains",
+        "blocked_domains",
+        "blockedDomains",
+        "exclude_sites",
+    ])
+    .map(parse_string_list)
+    .unwrap_or_default();
+    let days = pick(&[
+        "days",
+        "recency_days",
+        "recencyDays",
+        "recent_days",
+        "time_range",
+    ])
+    .and_then(parse_days_value);
+    let include_answer = pick(&["include_answer"]).and_then(Value::as_bool);
     Ok(SearchRequest {
         query,
         max_results,
@@ -185,11 +251,124 @@ pub fn parse_request_value(body: &Value) -> Result<SearchRequest, SearchError> {
     })
 }
 
+fn query_from_input(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.trim().to_string(),
+        Value::Array(items) => items
+            .iter()
+            .rev()
+            .find_map(|item| {
+                let role = item.get("role").and_then(Value::as_str).unwrap_or("");
+                let is_message = item.get("type").and_then(Value::as_str) == Some("message");
+                if role != "user" && !is_message {
+                    return None;
+                }
+                let content = item.get("content").unwrap_or(item);
+                let text = value_text(content);
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            })
+            .unwrap_or_default(),
+        Value::Object(map) => {
+            if let Some(text) = map
+                .get("query")
+                .or_else(|| map.get("q"))
+                .or_else(|| map.get("text"))
+                .or_else(|| map.get("content"))
+                .and_then(Value::as_str)
+            {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
+                }
+            }
+            if let Some(inner) = map.get("input") {
+                let text = query_from_input(inner);
+                if !text.is_empty() {
+                    return text;
+                }
+            }
+            value_text(value).trim().to_string()
+        }
+        _ => String::new(),
+    }
+}
+
+fn query_from_messages(messages: &Value) -> String {
+    messages
+        .as_array()
+        .and_then(|items| {
+            items.iter().rev().find_map(|item| {
+                let role = item.get("role").and_then(Value::as_str).unwrap_or("");
+                if role != "user" {
+                    return None;
+                }
+                let text = value_text(item.get("content").unwrap_or(&Value::Null));
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn value_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|part| {
+                part.get("text")
+                    .or_else(|| part.get("content"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(map) => map
+            .get("text")
+            .or_else(|| map.get("content"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        _ => String::new(),
+    }
+}
+
 fn value_as_usize(value: &Value) -> Option<usize> {
     value
         .as_u64()
         .and_then(|v| usize::try_from(v).ok())
         .or_else(|| value.as_str().and_then(|s| s.trim().parse::<usize>().ok()))
+}
+
+/// Parse a recency window: positive integers (days) or common aliases such as
+/// `week` / `month` / `year` (also `7d`, `24h`, `today`).
+pub fn parse_days_value(value: &Value) -> Option<i64> {
+    if let Some(n) = value.as_i64() {
+        return (n > 0).then_some(n.min(365));
+    }
+    if let Some(n) = value.as_u64() {
+        return (n > 0).then_some((n as i64).min(365));
+    }
+    let text = value.as_str()?.trim().to_ascii_lowercase();
+    if let Ok(n) = text.parse::<i64>() {
+        return (n > 0).then_some(n.min(365));
+    }
+    match text.as_str() {
+        "day" | "today" | "24h" | "1d" => Some(1),
+        "week" | "7d" => Some(7),
+        "month" | "30d" => Some(30),
+        "year" | "365d" => Some(365),
+        _ => None,
+    }
 }
 
 fn parse_string_list(value: &Value) -> Vec<String> {
@@ -216,6 +395,21 @@ pub async fn search(state: &AppState, request: &SearchRequest) -> Result<Value, 
     if !enabled(state) {
         return Err(SearchError::unavailable("search API is disabled"));
     }
+    execute_search(state, request).await
+}
+
+/// Run a one-off search for the settings page connection test. Unlike `search`
+/// it does not require `search_api_enabled`, so keys and endpoint can be
+/// verified before turning unified search on.
+pub async fn test_connection(state: &AppState, query: &str) -> Result<Value, SearchError> {
+    let request = SearchRequest {
+        query: query.to_string(),
+        ..Default::default()
+    };
+    execute_search(state, &request).await
+}
+
+async fn execute_search(state: &AppState, request: &SearchRequest) -> Result<Value, SearchError> {
     let query = request.query.trim();
     if query.is_empty() {
         return Err(SearchError::bad_request("query is required"));
@@ -304,21 +498,15 @@ pub async fn search(state: &AppState, request: &SearchRequest) -> Result<Value, 
 /// Convenience wrapper for relay tool calls: returns normalized search results.
 pub async fn search_results(
     state: &AppState,
-    query: &str,
-    max_results: Option<usize>,
+    request: &SearchRequest,
 ) -> Result<(String, Vec<SearchResult>), SearchError> {
-    let request = SearchRequest {
-        query: query.to_string(),
-        max_results,
-        ..Default::default()
-    };
-    let value = search(state, &request).await?;
+    let value = search(state, request).await?;
     let results = value
         .get("results")
         .cloned()
         .and_then(|v| serde_json::from_value::<Vec<SearchResult>>(v).ok())
         .unwrap_or_default();
-    Ok((request.query, results))
+    Ok((request.query.clone(), results))
 }
 
 fn normalize_response(query: &str, body: &Value, include_answer: bool) -> Value {
@@ -365,11 +553,18 @@ fn normalize_response(query: &str, body: &Value, include_answer: bool) -> Value 
             });
         }
     }
+    let results_alias = Value::Array(
+        results
+            .iter()
+            .filter_map(|result| serde_json::to_value(result).ok())
+            .collect(),
+    );
     let mut out = json!({
         "object": "search",
         "provider": PROVIDER,
         "query": query,
-        "results": results,
+        "results": results_alias,
+        "sources": results,
     });
     if include_answer {
         if let Some(answer) = body.get("answer").filter(|v| !v.is_null()) {
@@ -508,6 +703,49 @@ mod tests {
     }
 
     #[test]
+    fn parse_request_accepts_weird_shapes() {
+        let cases = [
+            (json!("plain query"), "plain query"),
+            (json!({"input": "responses input"}), "responses input"),
+            (
+                json!({"input": [
+                    {"role": "user", "content": "first"},
+                    {"role": "assistant", "content": "reply"},
+                    {"role": "user", "content": [{"type": "input_text", "text": "latest"}]}
+                ]}),
+                "latest",
+            ),
+            (
+                json!({"messages": [
+                    {"role": "system", "content": "sys"},
+                    {"role": "user", "content": [{"type": "text", "text": "chat query"}]}
+                ]}),
+                "chat query",
+            ),
+            (
+                json!({"name": "web_search", "input": {"query": "tool call query", "top_k": 3, "recencyDays": "week"}}),
+                "tool call query",
+            ),
+            (
+                json!({"type": "web_search_20250305", "query": "typed query", "limit": "7", "allowedDomains": ["x.com"]}),
+                "typed query",
+            ),
+        ];
+        for (value, expected) in cases {
+            let req = parse_request_value(&value).unwrap_or_else(|e| panic!("parse failed: {}", e.message));
+            assert_eq!(req.query, expected);
+        }
+        let req = parse_request_value(&json!({
+            "name": "web_search",
+            "input": {"query": "tool call query", "top_k": 3, "recencyDays": "week", "allowedDomains": ["x.com"]}
+        }))
+        .unwrap_or_else(|e| panic!("parse failed: {}", e.message));
+        assert_eq!(req.max_results, Some(3));
+        assert_eq!(req.days, Some(7));
+        assert_eq!(req.include_domains, vec!["x.com"]);
+    }
+
+    #[test]
     fn normalize_response_maps_tavily_results() {
         let body = json!({
             "results": [
@@ -521,6 +759,7 @@ mod tests {
         assert_eq!(out["provider"], "tavily");
         assert_eq!(out["answer"], "short answer");
         assert_eq!(out["results"].as_array().map(Vec::len), Some(1));
+        assert_eq!(out["sources"].as_array().map(Vec::len), Some(1));
         assert_eq!(out["results"][0]["title"], "A");
         assert_eq!(out["results"][0]["url"], "https://a.example");
         assert_eq!(out["results"][0]["content"], "alpha");

@@ -42,9 +42,9 @@
   "navbar": {
     "home": "Home",
     "status": "Channel Status",
-    "account-test": "Account Test",
     "monitor": "Monitor",
     "channel": "Channel",
+    "search": "Web Search",
     "group": "Group",
     "model": "Price",
     "log": "Log",
@@ -177,6 +177,11 @@
     },
     "channelStatus": {
       "title": "Channel Status",
+      "tabs": {
+        "label": "Model Detection",
+        "fingerprint": "Model Fingerprint",
+        "capability": "Capability Benchmark"
+      },
       "subtitle": "Auto-tracks called models",
       "subtitleManual": "Manual targets only",
       "discoveryMode": {
@@ -456,6 +461,37 @@
       },
       "endpoint": {
         "label": "Unified search endpoint"
+      },
+      "aliases": {
+        "label": "Extra search tool names",
+        "hint": "Comma-separated; tool calls with these names are also treated as web search (built-in aliases already include web_search / google_search etc.)"
+      },
+      "formats": {
+        "title": "Call Formats & Conversions",
+        "description": "The relay detects the native search formats below, converts them into the internal web_search tool, runs search rounds and synthesizes protocol/streaming responses.",
+        "chatTitle": "OpenAI Chat",
+        "chatBody": "Detects web_search_options, web_search / web_search_preview / google_search tools, and alias function tools; converts tool calls/results and returns Chat format.",
+        "responsesTitle": "OpenAI Responses",
+        "responsesBody": "Detects web_search* / google_search tools and web_search_call include entries; strips web_search include entries and converts function_call / function_call_output and SSE events.",
+        "anthropicTitle": "Anthropic Messages",
+        "anthropicBody": "Detects web_search_20250305 / web_search_20260209 server tools and server_tool_use / web_search_tool_result history; normalizes them into tool_use / tool_result and synthesizes Anthropic SSE.",
+        "weirdTitle": "Weird Names & Gemini Shapes",
+        "weirdBody": "Normalizes case, hyphens, dots and functions. prefixes; accepts web-search, WebSearch, search_web, browse_web, {google_search:{}}, {googleSearch:{}} and more.",
+        "endpointTitle": "Unified Search Request Shapes",
+        "endpointBody": "POST/GET /v1/search accepts query, q, input (string or message array), messages, name+input, prompt and plain strings; returns both results and sources.",
+        "streamTitle": "Streaming & Multi-round",
+        "streamBody": "Upstream search rounds run buffered, then final Chat / Anthropic / Responses SSE is synthesized; include_domains / exclude_domains / days filters are supported."
+      },
+      "test": {
+        "title": "Connection Test",
+        "placeholder": "Enter a test query (blank uses a default query)",
+        "run": "Test",
+        "testing": "Testing...",
+        "hint": "Runs a real search with the currently saved keys, endpoint and result count; no settings are modified.",
+        "success": "Search succeeded with {count} results",
+        "failed": "Search test failed",
+        "resultCount": "{count} results returned",
+        "untitled": "Untitled result"
       },
       "numberInvalid": "Enter an integer between {min} and {max}",
       "saved": "Saved",

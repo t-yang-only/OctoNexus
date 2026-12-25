@@ -612,7 +612,7 @@ export function AccountTest() {
     const runProgress = runItems.length > 0 ? Math.round((finishedCount / runItems.length) * 100) : 0;
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1 pb-6">
+        <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     {view === 'setup' ? (

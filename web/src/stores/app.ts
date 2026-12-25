@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { LucideIcon } from 'lucide-react';
-import { Home, Radio, Sparkles, FolderTree, Settings, Logs, ChartLine, BookOpen, Activity, Globe, Fingerprint } from 'lucide-react';
+import { Home, Radio, Sparkles, FolderTree, Settings, Logs, ChartLine, BookOpen, Activity, Globe, Search } from 'lucide-react';
 
 // Page 表示应用支持的固定页面集合。
-export type Page = 'home' | 'status' | 'account-test' | 'monitor' | 'channel' | 'group' | 'model' | 'log' | 'proxy' | 'docs' | 'setting';
+export type Page = 'home' | 'status' | 'monitor' | 'channel' | 'search' | 'group' | 'model' | 'log' | 'proxy' | 'docs' | 'setting';
 
 // NavItem 描述导航按钮使用的页面标识、文案和图标。
 type NavItem = { id: Page; label: string; icon: LucideIcon };
@@ -13,9 +13,9 @@ type NavItem = { id: Page; label: string; icon: LucideIcon };
 export const NAV_ITEMS: NavItem[] = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'status', label: 'Channel Status', icon: Activity },
-    { id: 'account-test', label: 'Account Test', icon: Fingerprint },
     { id: 'monitor', label: 'Monitor', icon: ChartLine },
     { id: 'channel', label: 'Channel', icon: Radio },
+    { id: 'search', label: 'Search', icon: Search },
     { id: 'group', label: 'Group', icon: FolderTree },
     { id: 'model', label: 'Model', icon: Sparkles },
     { id: 'log', label: 'Log', icon: Logs },
@@ -46,6 +46,16 @@ export const useAppStore = create<AppState>()(
         }),
         {
             name: 'nav-storage',
+            // 旧版本把「账号测智」作为独立页面；现在并入渠道监控，旧持久化值回落到 status。
+            migrate: (persisted) => {
+                const state = persisted as Partial<AppState> | undefined;
+                const page = state?.currentPage;
+                if (page === ('account-test' as Page)) {
+                    return { ...state, currentPage: 'status' as const, direction: 0 };
+                }
+                return state as AppState;
+            },
+            version: 1,
         }
     )
 );
