@@ -70,20 +70,30 @@ pub fn verify(state: &AppState, username: &str, password: &str) -> bool {
     auth::verify_password(password, &user.password)
 }
 
-pub async fn change_password(state: &AppState, old_password: &str, new_password: &str) -> Result<(), String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangePasswordError {
+    InvalidOldPassword,
+    Internal(String),
+}
+
+pub async fn change_password(
+    state: &AppState,
+    old_password: &str,
+    new_password: &str,
+) -> Result<(), ChangePasswordError> {
     let Some(user) = get(state) else {
-        return Err("user not found".into());
+        return Err(ChangePasswordError::Internal("user not found".into()));
     };
     if !auth::verify_password(old_password, &user.password) {
-        return Err("incorrect old password".into());
+        return Err(ChangePasswordError::InvalidOldPassword);
     }
-    let hashed = auth::hash_password(new_password)?;
+    let hashed = auth::hash_password(new_password).map_err(ChangePasswordError::Internal)?;
     sqlx::query("UPDATE users SET password = ? WHERE id = ?")
         .bind(&hashed)
         .bind(user.id)
         .execute(&state.db)
         .await
-        .map_err(|e| format!("failed to update password: {e}"))?;
+        .map_err(|e| ChangePasswordError::Internal(format!("failed to update password: {e}")))?;
     if let Ok(mut guard) = state.user.write() {
         if let Some(u) = guard.as_mut() {
             u.password = hashed;

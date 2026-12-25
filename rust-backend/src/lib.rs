@@ -5,6 +5,7 @@ pub mod accounttest;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod login_guard;
 pub mod op;
 pub mod proxy_mode;
 pub mod proxyengine;

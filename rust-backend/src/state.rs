@@ -88,6 +88,8 @@ pub struct AppState {
     pub route_states: Mutex<HashMap<i32, crate::relay::route::RouteState>>,
     /// Round-robin cursor for unified search API keys.
     pub search_key_cursor: std::sync::atomic::AtomicUsize,
+    /// Application-layer anti-bruteforce guard for login/auth endpoints.
+    pub login_guard: crate::login_guard::LoginGuard,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -98,6 +100,14 @@ pub struct SiteBatchTimes {
 
 impl AppState {
     pub async fn init(db: SqlitePool, config: Config) -> Result<Arc<AppState>, String> {
+        Self::init_with_login_guard(db, config, crate::login_guard::LoginGuard::from_env()).await
+    }
+
+    pub async fn init_with_login_guard(
+        db: SqlitePool,
+        config: Config,
+        login_guard: crate::login_guard::LoginGuard,
+    ) -> Result<Arc<AppState>, String> {
         let (log_tx, log_rx) = tokio::sync::mpsc::channel::<RequestLog>(4096);
         let log_dropped = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let mut state = AppState {
@@ -124,6 +134,7 @@ impl AppState {
             protocol_compat: Mutex::new(HashMap::new()),
             route_states: Mutex::new(HashMap::new()),
             search_key_cursor: std::sync::atomic::AtomicUsize::new(0),
+            login_guard,
         };
         // Refresh caches (inserts missing default settings).
         state.init_cache().await?;

@@ -1,4 +1,5 @@
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::Json;
 use serde::Deserialize;
@@ -6,8 +7,9 @@ use serde_json::json;
 
 use crate::auth;
 use crate::db::models::APIKey;
-use crate::error::ERR_INVALID_PARAM;
-use crate::middleware::ApiKeyAuthInfo;
+use crate::error::{ERR_INVALID_PARAM, ERR_TOO_MANY_REQUESTS, ERR_UNAUTHORIZED};
+use crate::login_guard::{self, AuthScope, PeerAddr};
+use crate::middleware::{self, ApiKeyAuthInfo};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -117,6 +119,42 @@ pub async fn stats(
     crate::resp::success(json!({"stats": stats, "info": info}))
 }
 
-pub async fn login_api_key() -> Response {
-    crate::resp::success_none()
+pub async fn login_api_key(
+    State(state): State<std::sync::Arc<AppState>>,
+    headers: HeaderMap,
+    PeerAddr(peer): PeerAddr,
+) -> Response {
+    let client_ip = state.login_guard.extract_client_ip(&headers, peer);
+    let raw_key = middleware::extract_api_key(&headers);
+    let key_digest = login_guard::digest_api_key(&raw_key);
+
+    if let Some(lock) = state
+        .login_guard
+        .check(AuthScope::ApiKeyLogin, &key_digest, &client_ip)
+    {
+        return crate::resp::too_many_requests(ERR_TOO_MANY_REQUESTS, lock.retry_after_secs);
+    }
+
+    match middleware::authenticate_api_key(&state, &raw_key) {
+        Ok(_) => {
+            state
+                .login_guard
+                .record_success(AuthScope::ApiKeyLogin, &key_digest, &client_ip);
+            crate::resp::success_none()
+        }
+        Err(_) => {
+            if let Some(lock) = state
+                .login_guard
+                .record_failure(AuthScope::ApiKeyLogin, &key_digest, &client_ip)
+            {
+                return crate::resp::too_many_requests(
+                    ERR_TOO_MANY_REQUESTS,
+                    lock.retry_after_secs,
+                );
+            }
+            // Return uniform error message so /api/v1/apikey/login does not leak
+            // whether a guessed API key exists (e.g. disabled/expired vs nonexistent).
+            crate::resp::unauthorized(ERR_UNAUTHORIZED)
+        }
+    }
 }

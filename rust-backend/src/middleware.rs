@@ -61,6 +61,32 @@ pub fn extract_api_key(headers: &HeaderMap) -> String {
     String::new()
 }
 
+/// Shared API key verification helper used by `require_api_key` and
+/// `/api/v1/apikey/login`.
+pub fn authenticate_api_key(state: &AppState, key: &str) -> Result<ApiKeyAuthInfo, &'static str> {
+    if key.is_empty() {
+        return Err(crate::error::ERR_UNAUTHORIZED);
+    }
+    let Ok(api_key) = crate::op::apikey::get_by_key(state, key) else {
+        return Err(crate::error::ERR_UNAUTHORIZED);
+    };
+    if !api_key.enabled {
+        return Err("API key is disabled");
+    }
+    let now = chrono::Utc::now().timestamp();
+    if api_key.expire_at > 0 && api_key.expire_at < now {
+        return Err("API key has expired");
+    }
+    let stats = crate::op::apikey::stats_get(state, api_key.id);
+    if api_key.max_cost > 0.0 && api_key.max_cost < stats.metrics.output_cost + stats.metrics.input_cost {
+        return Err("API key has reached the max cost");
+    }
+    Ok(ApiKeyAuthInfo {
+        api_key_id: api_key.id,
+        supported_models: api_key.supported_models.clone().unwrap_or_default(),
+    })
+}
+
 /// API key authentication for `/v1/*` routes. Inserts `ApiKeyAuthInfo` extension.
 pub async fn require_api_key(
     State(state): State<std::sync::Arc<AppState>>,
@@ -68,28 +94,13 @@ pub async fn require_api_key(
     next: Next,
 ) -> Response {
     let key = extract_api_key(req.headers());
-    if key.is_empty() {
-        return resp::unauthorized(crate::error::ERR_UNAUTHORIZED);
+    match authenticate_api_key(&state, &key) {
+        Ok(info) => {
+            req.extensions_mut().insert(info);
+            next.run(req).await
+        }
+        Err(msg) => resp::unauthorized(msg),
     }
-    let Ok(api_key) = crate::op::apikey::get_by_key(&state, &key) else {
-        return resp::unauthorized(crate::error::ERR_UNAUTHORIZED);
-    };
-    if !api_key.enabled {
-        return resp::unauthorized("API key is disabled");
-    }
-    let now = chrono::Utc::now().timestamp();
-    if api_key.expire_at > 0 && api_key.expire_at < now {
-        return resp::unauthorized("API key has expired");
-    }
-    let stats = crate::op::apikey::stats_get(&state, api_key.id);
-    if api_key.max_cost > 0.0 && api_key.max_cost < stats.metrics.output_cost + stats.metrics.input_cost {
-        return resp::unauthorized("API key has reached the max cost");
-    }
-    req.extensions_mut().insert(ApiKeyAuthInfo {
-        api_key_id: api_key.id,
-        supported_models: api_key.supported_models.clone().unwrap_or_default(),
-    });
-    next.run(req).await
 }
 
 /// Require `Content-Type: application/json` for mutation methods (GET/DELETE/OPTIONS skip).
@@ -173,7 +184,7 @@ fn apply_cors_headers(headers: &mut HeaderMap, origin: Option<&str>, allowed: bo
     headers.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("*"));
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("Content-Disposition"),
+        HeaderValue::from_static("Content-Disposition, Retry-After"),
     );
     if allowed {
         headers.insert(header::ACCESS_CONTROL_ALLOW_CREDENTIALS, HeaderValue::from_static("true"));
