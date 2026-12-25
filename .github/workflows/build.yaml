@@ -2,6 +2,9 @@ name: build
 
 on:
   push:
+    branches:
+      - main
+  pull_request:
 
 permissions:
   contents: read
@@ -38,13 +41,19 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-
-      - name: Update price
-        run: python3 scripts/updatePrice.py
-
-      - name: Build backend
+      - name: Build Go backend
         run: go build -trimpath -tags=jsoniter .
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-backend
+
+      - name: Build and test Rust backend
+        working-directory: rust-backend
+        run: |
+          cargo build --locked
+          cargo test --locked
