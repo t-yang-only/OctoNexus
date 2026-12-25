@@ -431,6 +431,24 @@
     "searchApi": {
       "title": "聯網搜尋",
       "description": "統一搜尋 API（Tavily）：為模型請求提供搜尋能力，並強制替換模型自帶搜尋 API。",
+      "status": {
+        "active": "運行中",
+        "disabled": "已停用",
+        "forceReplaceOn": "已開啟原生搜尋接管",
+        "forceReplaceOff": "僅顯式搜尋生效",
+        "keysCount": "{count} 個 Key 輪詢",
+        "keysEnv": "環境變數模式",
+        "limits": "執行上限",
+        "limitsValue": "最多 {results} 條 · {rounds} 輪"
+      },
+      "sections": {
+        "routing": "路由與執行策略",
+        "routingDesc": "控制統一搜尋啟停、模型原生搜尋接管行為及單次請求上限。",
+        "provider": "上游服務與憑證",
+        "providerDesc": "管理 Tavily Key 輪詢池、自訂搜尋端點與額外工具名識別規則。",
+        "quickCall": "快速呼叫範例",
+        "quickCallDesc": "支援任意常見搜尋請求體，回傳統一 results 與 sources 結構。"
+      },
       "enabled": {
         "label": "啟用統一搜尋",
         "hint": "關閉後 /v1/search 不可用，模型原生搜尋請求也不再被替換"
@@ -444,7 +462,12 @@
         "placeholder": "tvly-xxxx,tvly-yyyy",
         "hint": "多個 Key 用逗號或換行分隔，按請求輪詢並在失敗時自動切換到下一個 Key；留空則從環境變數 TAVILY_API_KEYS 讀取",
         "save": "儲存 Key",
-        "saving": "儲存中..."
+        "saving": "儲存中...",
+        "poolBadge": "{count} 個 Key",
+        "envBadge": "ENV 回落",
+        "show": "顯示明文",
+        "hide": "隱藏明文",
+        "maskedHint": "已隱藏 {count} 個 API Key，點擊「顯示明文」進行檢視或編輯。"
       },
       "baseUrl": {
         "label": "搜尋 API 位址",
@@ -453,18 +476,23 @@
       },
       "maxResults": {
         "label": "預設結果數",
-        "hint": "1-20，模型未指定時使用"
+        "hint": "1-20，模型未指定時使用",
+        "unit": "條 / 次"
       },
       "maxRounds": {
         "label": "最大搜尋輪次",
-        "hint": "1-12，防止模型無限呼叫搜尋"
+        "hint": "1-12，防止模型無限呼叫搜尋",
+        "unit": "輪 / 請求"
       },
       "endpoint": {
         "label": "統一搜尋介面"
       },
       "aliases": {
         "label": "額外搜尋工具名",
-        "hint": "逗號分隔；模型發出這些名字的 tool call 也會被當作搜尋處理（內建已含 web_search / google_search 等）"
+        "hint": "逗號分隔；模型發出這些名字的 tool call 也會被當作搜尋處理（內建已含 web_search / google_search 等）",
+        "countBadge": "{count} 個別名",
+        "showAll": "展開全部",
+        "collapse": "收合"
       },
       "formats": {
         "title": "呼叫格式與轉換",
@@ -476,24 +504,33 @@
         "anthropicTitle": "Anthropic Messages",
         "anthropicBody": "識別 web_search_20250305 / web_search_20260209 等 server tool，以及歷史裡的 server_tool_use / web_search_tool_result；自動轉為一般 tool_use / tool_result 並合成 Anthropic SSE。",
         "weirdTitle": "奇怪工具名與 Gemini 形狀",
-        "weirdBody": "大小寫、連字號、點號、functions. 前綴正規化；支援 web-search、WebSearch、search_web、browse_web、{google_search:{}}、{googleSearch:{}} 等形狀。",
+        "weirdBody": "大小寫、連字號、點號、functions. 前綴正規化；支援 web-search、WebSearch、search_web、browse_web、'{google_search:{}}'、'{googleSearch:{}}' 等形狀。",
         "endpointTitle": "統一搜尋介面請求格式",
         "endpointBody": "POST/GET /v1/search 支援 query、q、input（字串或訊息陣列）、messages、name+input、prompt、純字串等請求體；結果同時回傳 results 與 sources。",
         "streamTitle": "串流與多輪",
         "streamBody": "上游多輪搜尋以非串流執行，最終按客戶端協議合成 Chat / Anthropic / Responses SSE，並支援 include_domains / exclude_domains / days 過濾參數。"
       },
       "test": {
-        "title": "連線測試",
+        "title": "即時連線測試",
         "placeholder": "輸入測試查詢，留空使用預設查詢",
-        "run": "測試",
-        "testing": "測試中...",
-        "hint": "使用目前儲存的 Key、位址與結果數發起一次真實搜尋；不會修改任何設定。",
+        "run": "發起測試",
+        "testing": "探測中...",
+        "hint": "使用目前儲存的 Key、位址與結果數發起真實搜尋；不會修改任何設定。",
         "success": "搜尋成功，回傳 {count} 條結果",
         "failed": "搜尋測試失敗",
         "resultCount": "回傳 {count} 條結果",
-        "untitled": "未命名結果"
+        "untitled": "未命名結果",
+        "answerLabel": "摘要回答",
+        "emptyTitle": "驗證 Tavily 搜尋鏈路",
+        "emptyHint": "輸入關鍵詞或留空直接點擊測試，即時檢查上游 Key 輪詢與回傳內容。",
+        "unsavedWarn": "偵測到未儲存的 Key 或位址修改，本次測試仍使用已儲存設定。"
       },
+      "resetDefault": "恢復預設",
+      "unsaved": "未儲存",
+      "revert": "撤銷",
       "numberInvalid": "請輸入 {min}-{max} 之間的整數",
+      "save": "儲存",
+      "saving": "儲存中...",
       "saved": "已儲存",
       "saveFailed": "儲存失敗"
     },

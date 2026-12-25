@@ -431,6 +431,24 @@
     "searchApi": {
       "title": "Web Search",
       "description": "Unified search API (Tavily): gives model requests web search and replaces native model search APIs.",
+      "status": {
+        "active": "Active",
+        "disabled": "Disabled",
+        "forceReplaceOn": "Intercepting native search",
+        "forceReplaceOff": "Explicit search only",
+        "keysCount": "{count} keys rotating",
+        "keysEnv": "Env fallback",
+        "limits": "Limits",
+        "limitsValue": "Up to {results} results · {rounds} rounds"
+      },
+      "sections": {
+        "routing": "Routing & Execution",
+        "routingDesc": "Control unified search activation, native tool interception, and per-request limits.",
+        "provider": "Provider & Credentials",
+        "providerDesc": "Manage Tavily API key rotation pool, custom search endpoint, and tool name aliases.",
+        "quickCall": "Quick API Example",
+        "quickCallDesc": "Accepts common search request shapes and returns unified results and sources."
+      },
       "enabled": {
         "label": "Enable unified search",
         "hint": "When off, /v1/search is unavailable and native model search requests are left untouched"
@@ -444,7 +462,12 @@
         "placeholder": "tvly-xxxx,tvly-yyyy",
         "hint": "Separate multiple keys with commas or newlines; requests rotate across keys and fail over automatically. Leave blank to read TAVILY_API_KEYS from the environment",
         "save": "Save keys",
-        "saving": "Saving..."
+        "saving": "Saving...",
+        "poolBadge": "{count} keys",
+        "envBadge": "ENV fallback",
+        "show": "Reveal keys",
+        "hide": "Hide keys",
+        "maskedHint": "{count} API keys hidden. Click \"Reveal keys\" to inspect or edit."
       },
       "baseUrl": {
         "label": "Search API URL",
@@ -453,18 +476,23 @@
       },
       "maxResults": {
         "label": "Default results",
-        "hint": "1-20, used when the model does not specify a count"
+        "hint": "1-20, used when the model does not specify a count",
+        "unit": "items"
       },
       "maxRounds": {
         "label": "Max search rounds",
-        "hint": "1-12, prevents endless search loops"
+        "hint": "1-12, prevents endless search loops",
+        "unit": "rounds"
       },
       "endpoint": {
         "label": "Unified search endpoint"
       },
       "aliases": {
         "label": "Extra search tool names",
-        "hint": "Comma-separated; tool calls with these names are also treated as web search (built-in aliases already include web_search / google_search etc.)"
+        "hint": "Comma-separated; tool calls with these names are also treated as web search (built-in aliases already include web_search / google_search etc.)",
+        "countBadge": "{count} aliases",
+        "showAll": "Show all",
+        "collapse": "Collapse"
       },
       "formats": {
         "title": "Call Formats & Conversions",
@@ -476,24 +504,33 @@
         "anthropicTitle": "Anthropic Messages",
         "anthropicBody": "Detects web_search_20250305 / web_search_20260209 server tools and server_tool_use / web_search_tool_result history; normalizes them into tool_use / tool_result and synthesizes Anthropic SSE.",
         "weirdTitle": "Weird Names & Gemini Shapes",
-        "weirdBody": "Normalizes case, hyphens, dots and functions. prefixes; accepts web-search, WebSearch, search_web, browse_web, {google_search:{}}, {googleSearch:{}} and more.",
+        "weirdBody": "Normalizes case, hyphens, dots and functions. prefixes; accepts web-search, WebSearch, search_web, browse_web, '{google_search:{}}', '{googleSearch:{}}' and more.",
         "endpointTitle": "Unified Search Request Shapes",
         "endpointBody": "POST/GET /v1/search accepts query, q, input (string or message array), messages, name+input, prompt and plain strings; returns both results and sources.",
         "streamTitle": "Streaming & Multi-round",
         "streamBody": "Upstream search rounds run buffered, then final Chat / Anthropic / Responses SSE is synthesized; include_domains / exclude_domains / days filters are supported."
       },
       "test": {
-        "title": "Connection Test",
+        "title": "Live Connection Test",
         "placeholder": "Enter a test query (blank uses a default query)",
-        "run": "Test",
+        "run": "Run Test",
         "testing": "Testing...",
         "hint": "Runs a real search with the currently saved keys, endpoint and result count; no settings are modified.",
         "success": "Search succeeded with {count} results",
         "failed": "Search test failed",
         "resultCount": "{count} results returned",
-        "untitled": "Untitled result"
+        "untitled": "Untitled result",
+        "answerLabel": "AI Summary",
+        "emptyTitle": "Verify Tavily search pipeline",
+        "emptyHint": "Enter any query or leave blank to run a real search and inspect key rotation and results.",
+        "unsavedWarn": "You have unsaved key or endpoint edits; this test uses currently saved settings."
       },
+      "resetDefault": "Reset default",
+      "unsaved": "Unsaved",
+      "revert": "Revert",
       "numberInvalid": "Enter an integer between {min} and {max}",
+      "save": "Save",
+      "saving": "Saving...",
       "saved": "Saved",
       "saveFailed": "Save failed"
     },
